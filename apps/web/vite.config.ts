@@ -34,7 +34,8 @@ function demoStandIns(): Plugin {
 const edition = process.env.WATCHSESH_EDITION ?? 'community';
 if (edition !== 'community' && edition !== 'hosted') throw new Error('Unknown WATCHSESH_EDITION.');
 const community = edition === 'community';
-const rawSite = community && process.env.WATCHSESH_PUBLIC_SITE_URL;
+const rawSite = community ? process.env.WATCHSESH_PUBLIC_SITE_URL : process.env.SITE_URL;
+if (!community && !rawSite) throw new Error('Set SITE_URL for a fixed-host build.');
 const site = rawSite
   ? new URL(rawSite.includes('://') ? rawSite : 'https://' + rawSite)
   : undefined;
@@ -48,8 +49,8 @@ if (
     (site.protocol !== 'https:' &&
       !(site.protocol === 'http:' && ['localhost', '127.0.0.1'].includes(site.hostname))))
 )
-  throw new Error('WATCHSESH_PUBLIC_SITE_URL must be your HTTPS origin or a loopback origin');
-const origin = community ? (site?.origin ?? '') : 'https://watchsesh.com';
+  throw new Error('The site URL must be your HTTPS origin or a loopback origin');
+const origin = site?.origin ?? '';
 
 // Links are provided by the release owner only once a public project or listing exists.
 function checkedLink(value: string | undefined, hosts: string[], path: RegExp): string {
