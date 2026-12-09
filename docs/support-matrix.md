@@ -1,14 +1,14 @@
 # Browser support
 
-| Browser                      | Build       | Needs                         | Verification                                                                                            |
-| ---------------------------- | ----------- | ----------------------------- | ------------------------------------------------------------------------------------------------------- |
-| Chrome / Chromium            | chrome-mv3  | Chrome 120+                   | Installed extension in Chromium on eight controlled players and a public YouTube video.                 |
-| Firefox                      | firefox-mv2 | Firefox 128+                  | Packaged extension. Signed-in playback and audio need a browser run.                                    |
-| Safari on macOS              | safari-mv2  | Safari 18+, Xcode app wrapper | Earlier user testing on Netflix. Recheck fullscreen and audio in the installed app after these changes. |
-| Edge                         | chrome-mv3  | Chromium 120+                 | Uses the Chromium package. An Edge-specific viewing session is pending.                                 |
-| Mobile and TV streaming apps | —           | —                             | Desktop browser extension only.                                                                         |
+| Browser                      | Build       | Needs                                                            | Verification                                                                                            |
+| ---------------------------- | ----------- | ---------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
+| Chrome / Chromium            | chrome-mv3  | Chrome 120+                                                      | Installed extension in Chromium on eight controlled players and a public YouTube video.                 |
+| Firefox                      | firefox-mv2 | Firefox 128+                                                     | Packaged extension. Signed-in playback and audio need a browser run.                                    |
+| Safari on macOS              | safari-mv2  | Safari 18+ with an app wrapper, or 18.4+ for a temporary install | Earlier user testing on Netflix. Recheck fullscreen and audio in the installed app after these changes. |
+| Edge                         | chrome-mv3  | Chromium 120+                                                    | Uses the Chromium package. An Edge-specific viewing session is pending.                                 |
+| Mobile and TV streaming apps | —           | —                                                                | Desktop browser extension only.                                                                         |
 
-Seeking on Netflix goes through Netflix's own player from a script in the page's world, which needs `world: 'MAIN'` content scripts (Chrome 111, Firefox 128, Safari 18). The build sets Chrome 120 as its minimum. The extension talks to the website only through a content script on the site's origin, fixed at build time; it uses no external messaging or side panels, so the same code runs in every browser.
+Seeking on Netflix goes through Netflix's own player from a script in the page's world, which needs `world: 'MAIN'` content scripts (Chrome 111, Firefox 128, Safari 18). The build sets Chrome 120 as its minimum. The extension talks to the website through a content script on the host address the user approves. The community build can connect to any supported HTTPS host.
 
 Netflix's player is not a public API and may change; when it can't be reached, WatchSesh can still play and pause but does not seek. Netflix ads are not detected yet. Titles differ by region, so everyone in a sesh needs access to the same one. A browser may ask for a click before it lets a page play with sound.
 

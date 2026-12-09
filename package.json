@@ -47,7 +47,7 @@
   "cloudflare": {
     "bindings": {
       "SERVICE_ADMIN_KEY": {
-        "description": "Create a unique owner key (32 to 256 characters) in your password manager. Save it to create rooms on your own site. Share only the room invite with guests."
+        "description": "This is the password for your WatchSesh dashboard. Use your password manager to generate and save a new random password (32–256 characters), then paste it here. Keep it private and share room invites with friends."
       }
     }
   }

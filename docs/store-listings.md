@@ -1,6 +1,6 @@
 # Store publication status
 
-No WatchSesh store listing has been submitted. Chrome and Firefox currently use developer installation, and Safari resources require a native app wrapper.
+The release currently offers direct ZIP downloads. Chrome supports unpacked installation. Firefox and Safari 18.4 or later on macOS support temporary installation. Safari App Store distribution requires a signed app wrapper.
 
 Before publication: verify actual Netflix in every target browser, set up support/private security-reporting contacts, review permissions and privacy disclosures, produce screenshots, and complete the browser's signing/distribution requirements. Do not describe resource compilation as verified playback support.
 

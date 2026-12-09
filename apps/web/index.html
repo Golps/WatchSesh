@@ -92,6 +92,17 @@
               Host an open-source watch party on your own Cloudflare account, or join a friend’s
               room to watch in sync.
             </p>
+            <div class="hero-links">
+              <a class="button button-accent host-own" href="/host"
+                >Host your own <span aria-hidden="true">↗</span></a
+              >
+              <a class="button button-paper" href="#inside">
+                See the demo
+                <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="m8 5 11 7-11 7Z" />
+                </svg>
+              </a>
+            </div>
           </div>
 
           <div class="bots" aria-hidden="true">
@@ -101,35 +112,27 @@
           </div>
 
           <div class="hero-copy hero-cta">
-            <div class="hero-actions">
-              <div class="hero-links">
-                <a class="button button-accent host-own" href="/host"
-                  >Host your own <span aria-hidden="true">↗</span></a
-                >
-                <a class="text-link" href="#inside">See the demo</a>
-              </div>
-              <form id="hero-join" class="hero-join" novalidate>
-                <label for="hero-join-code">Have an invite?</label>
-                <div class="join-row">
-                  <div class="input-icon">
-                    <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
-                      <path
-                        d="M10 14a4.5 4.5 0 0 0 6.4 0l3.2-3.2a4.5 4.5 0 0 0-6.4-6.4l-1 1M14 10a4.5 4.5 0 0 0-6.4 0l-3.2 3.2a4.5 4.5 0 0 0 6.4 6.4l1-1"
-                      />
-                    </svg>
-                    <input
-                      id="hero-join-code"
-                      class="input"
-                      autocomplete="off"
-                      placeholder="Invite link or room code"
-                      aria-describedby="hero-join-error"
+            <form id="hero-join" class="hero-join" novalidate>
+              <label for="hero-join-code">Have an invite?</label>
+              <div class="join-row">
+                <div class="input-icon">
+                  <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+                    <path
+                      d="M10 14a4.5 4.5 0 0 0 6.4 0l3.2-3.2a4.5 4.5 0 0 0-6.4-6.4l-1 1M14 10a4.5 4.5 0 0 0-6.4 0l-3.2 3.2a4.5 4.5 0 0 0 6.4 6.4l1-1"
                     />
-                  </div>
-                  <button type="submit" class="button button-accent">Join</button>
+                  </svg>
+                  <input
+                    id="hero-join-code"
+                    class="input"
+                    autocomplete="off"
+                    placeholder="Invite link or room code"
+                    aria-describedby="hero-join-error"
+                  />
                 </div>
-                <p id="hero-join-error" class="field-error" role="alert"></p>
-              </form>
-            </div>
+                <button type="submit" class="button button-accent">Join</button>
+              </div>
+              <p id="hero-join-error" class="field-error" role="alert"></p>
+            </form>
             <p class="hero-note">
               Works with Netflix, YouTube, Disney+, HBO Max, Hulu, Prime Video, Paramount+ and
               Peacock. Desktop extension required for synced playback.
@@ -695,45 +698,56 @@
             Host your own.
           </h1>
           <p class="lede">
-            Run WatchSesh in your Cloudflare account. Your friends join through your WatchSesh site.
+            Cloudflare gives your group its own web address. Your host dashboard and the rooms your
+            friends join both live there. Only the person hosting needs a Cloudflare account.
           </p>
         </header>
         <div class="card">
-          <h2>Set up your server</h2>
-          <p data-template-copy hidden>
-            Deploy your own copy, choose a Worker name, and set a private owner key of at least 32
-            characters. Your rooms use your Cloudflare allowance.
-          </p>
+          <h2>Set up once on Cloudflare</h2>
+          <ol class="host-steps" data-template-copy hidden>
+            <li>
+              Sign in to Cloudflare, connect GitHub or GitLab, and choose a name for your copy.
+            </li>
+            <li>
+              <code>SERVICE_ADMIN_KEY</code> is the password for your WatchSesh dashboard. Generate
+              a random 32-character password in your password manager, save it, and paste it into
+              that field.
+            </li>
+            <li>
+              Confirm deployment. Cloudflare builds the site and gives you an address ending in
+              <code>workers.dev</code>.
+            </li>
+          </ol>
           <a class="button button-accent" data-deploy hidden
             >Deploy to Cloudflare <span aria-hidden="true">↗</span></a
           >
-          <a class="text-link" data-source hidden>View the source</a>
-          <details id="host-local" open>
-            <summary>Deploy from the source</summary>
+          <details id="host-local">
+            <summary>Prefer the command line?</summary>
             <p>
-              From the project folder, install dependencies, build the app, then deploy to your own
-              Cloudflare account.
+              Follow the
+              <a
+                href="https://github.com/Golps/WatchSesh/blob/main/docs/self-hosting.md#manual-deployment-and-local-development"
+                rel="noreferrer"
+                >manual deployment guide</a
+              >
+              to build and deploy from a terminal.
             </p>
-            <pre><code>pnpm install --frozen-lockfile
-pnpm build
-pnpm --filter @watchsesh/server exec wrangler login
-pnpm run deploy
-pnpm --filter @watchsesh/server exec wrangler secret put SERVICE_ADMIN_KEY --config ../../wrangler.jsonc</code></pre>
-            <p>
-              Set <code>SERVICE_ADMIN_KEY</code> as a Worker secret using a new key of at least 32
-              characters.
-            </p>
+            <a class="text-link" data-source hidden>View the source</a>
           </details>
         </div>
         <div class="card">
-          <h2>Invite your friends</h2>
+          <h2>Start your first room</h2>
           <p>
-            Open the <strong>Host dashboard</strong> on your new site. Unlock it with the owner key,
-            choose a video, and create a room.
+            Open the address Cloudflare gave you and bookmark it. Choose
+            <strong>Host dashboard</strong>, unlock it with your saved password, and pick a video.
           </p>
           <p>
-            Share the room link, or send the room code with your site address. Friends can chat in
-            their browser or add the extension to sync playback. Keep your owner key private.
+            Send friends the room invite link. If you share just the room code, include your site
+            address too. Guests can chat in the browser or install the extension to watch in sync.
+          </p>
+          <p class="help">
+            This setup includes playback and text chat. Voice and video calls need additional
+            Cloudflare setup.
           </p>
         </div>
       </section>
@@ -744,7 +758,8 @@ pnpm --filter @watchsesh/server exec wrangler secret put SERVICE_ADMIN_KEY --con
             Host dashboard.
           </h1>
           <p class="lede">
-            Start a room on this server, then share its link or code with your friends.
+            This dashboard manages rooms on <strong id="owner-site">this site</strong>. If you
+            deployed WatchSesh elsewhere, open the dashboard at the address Cloudflare gave you.
           </p>
         </header>
         <form id="owner-auth" class="card">
@@ -754,10 +769,16 @@ pnpm --filter @watchsesh/server exec wrangler secret put SERVICE_ADMIN_KEY --con
             type="password"
             class="input"
             autocomplete="off"
+            aria-describedby="owner-key-help"
             disabled
             required
           />
-          <p class="help">Use the private key you set when deploying this server.</p>
+          <p class="help" id="owner-key-help">
+            Use the dashboard password you saved during Cloudflare setup. Your browser sends it only
+            to this site’s server. Self-hosting gives the WatchSesh maintainers no access to your
+            key.
+            <a href="/privacy">How your key is handled</a>
+          </p>
           <button class="button button-accent" type="submit" disabled>Unlock</button>
         </form>
         <div id="owner-tools" hidden>
@@ -1341,8 +1362,8 @@ pnpm --filter @watchsesh/server exec wrangler secret put SERVICE_ADMIN_KEY --con
             Get the extension.
           </h1>
           <p class="lede">
-            Add WatchSesh to the browser you watch in. You can already join a room and chat on this
-            site.
+            To watch in sync, install WatchSesh in your desktop browser. On a phone or tablet, you
+            can join the room and chat through your invite link.
           </p>
           <p id="install-status" class="install-status" role="status">
             <svg class="status-icon" viewBox="0 0 24 24" aria-hidden="true">
@@ -1406,9 +1427,11 @@ pnpm --filter @watchsesh/server exec wrangler secret put SERVICE_ADMIN_KEY --con
               alt=""
             />
             <h2 class="poster" data-lettering="WatchSesh for Chrome">WatchSesh for Chrome</h2>
-            <p class="muted">Google Chrome or Microsoft Edge on a computer.</p>
+            <p class="muted">
+              Chrome or Edge on a computer. Keep the unzipped folder where you want it to stay.
+            </p>
             <a class="button button-accent" href="/downloads/watchsesh-chrome.zip"
-              >Download the Chrome build</a
+              >Download Chrome ZIP</a
             >
           </div>
           <details class="early-build" open>
@@ -1418,9 +1441,9 @@ pnpm --filter @watchsesh/server exec wrangler secret put SERVICE_ADMIN_KEY --con
                 Unzip the download. Open <code>chrome://extensions</code> (or
                 <code>edge://extensions</code>) and turn on <strong>Developer mode</strong>.
               </li>
-              <li>Choose <strong>Load unpacked</strong> and select the unzipped folder.</li>
-              <li data-pair-step>
-                Return to your invite, or reload this page to check the installation.
+              <li>
+                Choose <strong>Load unpacked</strong> and select the folder containing
+                <code>manifest.json</code>.
               </li>
             </ol>
           </details>
@@ -1447,7 +1470,7 @@ pnpm --filter @watchsesh/server exec wrangler secret put SERVICE_ADMIN_KEY --con
               Firefox on a computer. A temporary add-on lasts until Firefox restarts.
             </p>
             <a class="button button-accent" href="/downloads/watchsesh-firefox.zip"
-              >Download the Firefox build</a
+              >Download Firefox ZIP</a
             >
           </div>
           <details class="early-build" open>
@@ -1455,9 +1478,6 @@ pnpm --filter @watchsesh/server exec wrangler secret put SERVICE_ADMIN_KEY --con
             <ol>
               <li>Open <code>about:debugging#/runtime/this-firefox</code> in Firefox.</li>
               <li>Choose <strong>Load Temporary Add-on</strong> and select the downloaded ZIP.</li>
-              <li data-pair-step>
-                Return to your invite, or reload this page to check the installation.
-              </li>
             </ol>
           </details>
         </div>
@@ -1480,11 +1500,11 @@ pnpm --filter @watchsesh/server exec wrangler secret put SERVICE_ADMIN_KEY --con
             />
             <h2 class="poster" data-lettering="WatchSesh for Safari">WatchSesh for Safari</h2>
             <p class="muted">
-              Safari on a Mac. The temporary extension is removed when you quit Safari or after 24
-              hours.
+              Safari 18.4 or later on a Mac. A temporary extension lasts until you quit Safari or 24
+              hours pass.
             </p>
             <a class="button button-accent" href="/downloads/watchsesh-safari.zip"
-              >Download the Safari build</a
+              >Download Safari ZIP</a
             >
           </div>
           <details class="early-build" open>
@@ -1499,18 +1519,14 @@ pnpm --filter @watchsesh/server exec wrangler secret put SERVICE_ADMIN_KEY --con
                 <strong>Add Temporary Extension…</strong>. Follow Safari’s prompt and select the
                 downloaded ZIP or folder.
               </li>
-              <li data-pair-step>
-                Return to your invite, or reload this page to check the installation.
-              </li>
             </ol>
           </details>
         </div>
 
-        <a id="return-invite" class="button button-paper" hidden>Return to my room</a>
-        <p class="install-foot">
-          On a phone or tablet? You can open any room and chat. Synced playback runs in desktop
-          browsers.
+        <p id="install-next-step" class="install-foot">
+          After installing, return to your invite or reload this page to check the installation.
         </p>
+        <a id="return-invite" class="button button-paper" hidden>Return to my room</a>
       </section>
 
       <!-- Error code reference -->
@@ -1544,51 +1560,80 @@ pnpm --filter @watchsesh/server exec wrangler secret put SERVICE_ADMIN_KEY --con
             Privacy policy
           </h1>
           <p class="lede">
-            What WatchSesh keeps, where, and for how long. No accounts, no ads, no tracking.
+            Each WatchSesh server runs in its host’s Cloudflare account. Here’s what the published
+            software shares with that host and what stays in your browser.
           </p>
         </header>
         <div class="privacy-body">
-          <h2>What the extension reads</h2>
+          <h2>Who runs your room</h2>
           <p>
-            The extension reads the playback state and title of the streaming tab you choose, so it
-            can keep everyone in sync and control play, pause and seek. It never reads your
-            streaming-service password, cookies or the video itself. Signing in stays with your
-            streaming service.
+            The address in your invite identifies the host. Your browser connects to that address
+            for the room, chat, and playback sync. A room on watchsesh.com uses that site’s server.
+            A room on a friend’s address uses their server. Running the WatchSesh project gives its
+            maintainers no access to an independently hosted account or its rooms.
           </p>
-          <h2>What stays on your device</h2>
+          <h2>Your dashboard key</h2>
           <p>
-            The website remembers your display name in your browser. The extension stores your name,
-            your current sesh, the tab it follows and recent chat so it can recover after a restart.
-            Leaving the sesh clears it.
+            The owner key unlocks the host dashboard. Enter it only at /owner on the address you
+            deployed. The dashboard keeps the entered key in the page’s memory and sends it over
+            HTTPS to that same server to verify owner actions. Locking the dashboard or leaving the
+            page clears its copy. Friends only need their room invite and any room password.
           </p>
-          <h2>What the room holds</h2>
           <p>
-            A room holds the names people chose, random player ids, the room code, the title and the
-            playback state. Anyone with the room code or link can enter while the room is open.
-            Password-protected rooms also require the room password. Names are not verified.
+            Cloudflare stores the key as an encrypted Worker secret and hides its saved value in the
+            Cloudflare dashboard. Your Worker can read it to check requests. On an independently
+            hosted copy, the key is never sent to the WatchSesh project. Invite links never include
+            it. Anyone you authorize to deploy different code to your Worker can change how it
+            handles secrets.
           </p>
-          <h2>Chat</h2>
+          <h2>Playback and profiles</h2>
           <p>
-            The room sends chat to the people present and keeps no server-side chat history. A
-            website tab keeps up to 100 messages in memory, and the extension keeps the latest 150
-            until you leave. People who join later do not see earlier messages.
+            The extension reads the title, media identifier, and playback state of the streaming tab
+            you select. Each person streams the video directly from their own streaming service.
+            WatchSesh does not collect streaming-service passwords, cookies, or the video itself.
+          </p>
+          <p>
+            Your browser remembers your display name and theme. The extension saves your paired
+            server, profile, selected tab, and active room so it can reconnect. If you choose a
+            profile photo, your browser crops it to a thumbnail and shares that with the room. The
+            original file and its metadata stay on your device.
+          </p>
+          <h2>Room access and chat</h2>
+          <p>
+            People with the invite link or room code can join an open room on its host’s server. If
+            the room has a password, the server checks it against a salted hash. The room holds
+            display names, avatars, player IDs, and playback state. Members choose their own names.
+          </p>
+          <p>
+            The host’s server stores the latest 50 chat messages, including quoted text in replies,
+            for extension users who join or reconnect. It deletes the room’s chat when the room
+            closes. A website lobby tab keeps up to 100 entries in memory. The extension saves up to
+            150 messages and activity entries on the device and clears them when you explicitly
+            leave. Chat is encrypted in transit. The host’s server can read it.
           </p>
           <h2>Voice and video</h2>
           <p>
-            Calls are optional. Joining one asks for microphone access, and camera access if you
-            turn video on. Call audio and video pass through Cloudflare and reach the others in the
-            call. WatchSesh never records calls. Calls are encrypted in transit but not end to end.
+            If a host enables calls, their Worker uses their Cloudflare API credentials to set up
+            media connections. Those credentials are kept out of browser downloads and room invites.
+            Joining a call requests microphone access. Turning on video requests camera access.
+            Cloudflare Realtime forwards your published tracks to other participants and may use a
+            TURN relay. Calls are encrypted in transit. They have no end-to-end encryption between
+            participants. The room tracks call membership, mute status, and track identifiers to
+            connect participants. Leaving a call stops local capture. WatchSesh does not record
+            calls.
           </p>
-          <h2>Keeping sessions safe</h2>
+          <h2>Room lifetime and diagnostics</h2>
           <p>
-            Only the server owner can create rooms. Friends enter with a room code or invite link. A
-            host can add a room password and remove participants.
+            A new room waits up to 30 minutes for its first player. Once the last player leaves, the
+            room closes after two minutes unless someone rejoins. Connected players can keep a room
+            open for up to 12 hours from creation.
           </p>
-          <h2>How long it lasts</h2>
           <p>
-            An empty room closes after 30 minutes. Activity keeps a room open for up to six hours,
-            and every room closes within 12 hours of being created. Service logs may contain room
-            codes and error messages. Cloudflare handles network data under its own policies.
+            The published software sends no visitor analytics or playback diagnostics to the
+            maintainers. Cloudflare processes network requests and provides the host with account
+            metrics. Optional Worker logs are off in the supplied configuration. Hosts control their
+            own logging settings. When calls are enabled, the call budget uses the host’s aggregate
+            Cloudflare bandwidth usage.
           </p>
         </div>
       </section>
@@ -1605,6 +1650,7 @@ pnpm --filter @watchsesh/server exec wrangler secret put SERVICE_ADMIN_KEY --con
         <a href="/install">Extension setup</a>
         <a href="/owner">Host dashboard</a>
         <a href="/host">Host your own</a>
+        <a href="https://github.com/Golps/WatchSesh" rel="noreferrer">GitHub</a>
       </nav>
     </footer>
     <div id="notice" class="toast" role="status" hidden></div>

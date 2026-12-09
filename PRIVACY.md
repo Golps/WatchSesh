@@ -1,21 +1,35 @@
 # WatchSesh data use
 
-The extension reads playback state, media identifier/title, and controls the selected watch tab on a supported streaming service (Netflix, YouTube, Disney+, HBO Max, Hulu, Prime Video, Paramount+ or Peacock). It does not collect streaming-service credentials, cookies, or video. Login stays with each service. On Amazon it runs only on Prime Video pages, never the rest of the store.
+Each WatchSesh server runs in its host’s Cloudflare account. Here’s what the published software shares with that host and what stays in your browser.
 
-The website stores a display-name preference locally. The extension stores display name and chosen avatar, room/session, selected tab identifier, and playback/connection state in local storage to survive background restarts. Leave the room to clear its active session; stale server sessions expire.
+## Who runs your room
 
-Cloudflare room storage contains names, chosen avatars, randomly assigned player identifiers, room code, media identifier/title, playback state, and expiration. Website lobby connections are observers; extension connections are players. A room invite and any password set for that room grant entry. Anyone with those details can join while the room accepts members. Names are self-selected, not verified identities.
+The address in your invite identifies the host. Your browser connects to that address for the room, chat, and playback sync. A room on watchsesh.com uses that site’s server. A room on a friend’s address uses their server. Running the WatchSesh project gives its maintainers no access to an independently hosted account or its rooms.
 
-Optional profile photos are processed in your browser. Only the thumbnail is saved in extension storage and shared with the room; the original file and its metadata are not sent. Other people in the sesh can see your avatar. No separate photo hosting is used.
+## Your dashboard key
 
-Chat is broadcast, not stored server-side. Each website tab keeps at most 100 received messages in memory, and refresh loses them. The extension keeps the latest 150 messages and room activity lines (joins, leaves, play, pause, skips) in local storage so the chat survives page reloads, and clears them when you leave or the room ends. Late arrivals do not receive earlier messages. Transport uses HTTPS/WSS; end-to-end encryption is not implemented.
+The owner key unlocks the host dashboard. Enter it only at /owner on the address you deployed. The dashboard keeps the entered key in the page’s memory and sends it over HTTPS to that same server to verify owner actions. Locking the dashboard or leaving the page clears its copy. Friends only need their room invite and any room password.
 
-Voice and video are optional. When you join a call, the extension requests microphone permission and, if you enable video, camera permission. Call media is sent through Cloudflare's SFU and may use its TURN relay; it is separate from the Netflix movie stream. Other call participants receive the tracks you publish. WatchSesh does not record calls. These calls are not end-to-end encrypted; Cloudflare processes media and connection metadata. Room storage holds published track identifiers, mute state and SFU session ownership until room expiry. Leaving a call stops local capture and subscriptions.
+Cloudflare stores the key as an encrypted Worker secret and hides its saved value in the Cloudflare dashboard. Your Worker can read it to check requests. On an independently hosted copy, the key is never sent to the WatchSesh project. Invite links never include it. Anyone you authorize to deploy different code to your Worker can change how it handles secrets.
 
-Initial lobbies expire after 30 minutes. Membership/playback activity extends lifetime to six hours; last-player departure shortens it to two minutes. Heartbeats/chat do not extend it. Every room expires within 12 hours of creation. Cloudflare processes network requests and provides the host with platform metrics such as request counts. The supplied deployment configuration disables optional Workers Logs.
+## Playback and profiles
 
-The operator of the WatchSesh site you connect to controls its Worker and room data. The community website and extensions send room traffic to that instance. An invite works only on the instance where its room was created.
+The extension reads the title, media identifier, and playback state of the streaming tab you select. Each person streams the video directly from their own streaming service. WatchSesh does not collect streaming-service passwords, cookies, or the video itself.
 
-The owner enters their key on their own WatchSesh site to create rooms and manage the instance. Friends receive a room link or code. They do not share the owner key or need a Cloudflare account. The host can add a room password and remove participants.
+Your browser remembers your display name and theme. The extension saves your paired server, profile, selected tab, and active room so it can reconnect. If you choose a profile photo, your browser crops it to a thumbnail and shares that with the room. The original file and its metadata stay on your device.
 
-WatchSesh sends no website analytics or aggregated playback diagnostics. During a room, clients exchange playback, buffering, and connection state with their own host to keep viewers in sync. If the host enables calls, the call budget reads aggregate bandwidth used by that host’s Cloudflare Realtime account.
+## Room access and chat
+
+People with the invite link or room code can join an open room on its host’s server. If the room has a password, the server checks it against a salted hash. The room holds display names, avatars, player IDs, and playback state. Members choose their own names.
+
+The host’s server stores the latest 50 chat messages, including quoted text in replies, for extension users who join or reconnect. It deletes the room’s chat when the room closes. A website lobby tab keeps up to 100 entries in memory. The extension saves up to 150 messages and activity entries on the device and clears them when you explicitly leave. Chat is encrypted in transit. The host’s server can read it.
+
+## Voice and video
+
+If a host enables calls, their Worker uses their Cloudflare API credentials to set up media connections. Those credentials are kept out of browser downloads and room invites. Joining a call requests microphone access. Turning on video requests camera access. Cloudflare Realtime forwards your published tracks to other participants and may use a TURN relay. Calls are encrypted in transit. They have no end-to-end encryption between participants. The room tracks call membership, mute status, and track identifiers to connect participants. Leaving a call stops local capture. WatchSesh does not record calls.
+
+## Room lifetime and diagnostics
+
+A new room waits up to 30 minutes for its first player. Once the last player leaves, the room closes after two minutes unless someone rejoins. Connected players can keep a room open for up to 12 hours from creation.
+
+The published software sends no visitor analytics or playback diagnostics to the maintainers. Cloudflare processes network requests and provides the host with account metrics. Optional Worker logs are off in the supplied configuration. Hosts control their own logging settings. When calls are enabled, the call budget uses the host’s aggregate Cloudflare bandwidth usage.

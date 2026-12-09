@@ -5,7 +5,7 @@
 
 ## Host a group or join a friend
 
-**Hosting?** Deploy WatchSesh to your Cloudflare account. Open your site’s owner page, unlock it with the owner key you saved during setup, and create a room. Share its invite link with your friends. Playback and text chat use your account’s allowance. Calls are optional. [Self-hosting guide](docs/self-hosting.md)
+**Hosting?** The Deploy button opens Cloudflare’s setup form. Connect GitHub or GitLab and choose a dashboard password when prompted for `SERVICE_ADMIN_KEY`. Open the address Cloudflare gives you and use that password in **Host dashboard** to create a room. Share its invite link with your friends. Playback and text chat use your account’s allowance. Calls are optional. [Self-hosting guide](docs/self-hosting.md)
 
 [![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https%3A%2F%2Fgithub.com%2FGolps%2FWatchSesh)
 

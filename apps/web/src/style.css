@@ -944,14 +944,6 @@ body[data-view='room'] .site-footer {
   color: var(--text);
   font-weight: 500;
 }
-.hero-actions {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 22px;
-  width: 100%;
-  margin-top: 6px;
-}
 .hero-join {
   display: flex;
   flex-direction: column;
@@ -981,7 +973,8 @@ body[data-view='room'] .site-footer {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 12px 22px;
+  gap: 12px;
+  margin-top: 6px;
 }
 
 /* Three toy bots watching TV. A still poster shows first; bots.ts fades the live scene in over it. */
@@ -2596,6 +2589,7 @@ body[data-view='room'] .site-footer {
     height: 44px;
   }
   .hero {
+    row-gap: 26px;
     padding-top: 24px;
   }
   .hero-copy {
@@ -2607,16 +2601,35 @@ body[data-view='room'] .site-footer {
   .brand-word {
     font-size: 22px;
   }
-  .join-row {
-    flex-direction: column;
-  }
-  .hero-actions {
-    flex-direction: column;
+  .hero-links {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
     align-items: stretch;
     width: 100%;
+    margin-top: 0;
+  }
+  .hero-links .button {
+    gap: 6px;
+    padding: 6px 8px;
+    text-align: center;
+    white-space: normal;
+  }
+  .bots {
+    width: min(100%, 380px);
+    margin-inline: auto;
   }
   .hero-join {
     width: 100%;
+  }
+  .join-row {
+    flex-wrap: wrap;
+  }
+  .join-row .input-icon {
+    flex: 1 1 min(100%, 15rem);
+    min-width: 0;
+  }
+  .join-row .button {
+    flex: 1 0 auto;
   }
   .window-address {
     display: none;
@@ -2652,6 +2665,11 @@ body[data-view='room'] .site-footer {
   }
   .playback-top {
     gap: 16px;
+  }
+}
+@media (max-width: 350px) {
+  .hero-links .button > [aria-hidden] {
+    display: none;
   }
 }
 @media (max-width: 420px) {
@@ -2869,12 +2887,6 @@ body[data-view='room'] .site-footer {
 }
 
 @media (max-width: 600px) {
-  /* Phones give the bots the full screen width. */
-  .bots {
-    width: calc(100% + 2 * var(--gutter));
-    max-width: none;
-    margin-inline: calc(-1 * var(--gutter));
-  }
   .window {
     border-radius: 16px;
   }
@@ -3188,8 +3200,15 @@ body[data-view='room'] .site-footer {
   cursor: pointer;
   font-weight: 650;
 }
-#host pre {
-  white-space: pre-wrap;
+#host .host-steps {
+  display: grid;
+  gap: 0.65rem;
+  padding-inline-start: 1.5rem;
+}
+#host .host-steps li::marker {
+  font-weight: 700;
+}
+#owner-site {
   overflow-wrap: anywhere;
 }
 #host .button {

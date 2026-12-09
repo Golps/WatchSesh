@@ -598,7 +598,7 @@ function updateInstallStatus(): void {
   element('install-status-text').textContent = extension
     ? 'Already installed in this browser. You’re all set.'
     : __COMMUNITY__
-      ? 'To connect this browser, open WatchSesh in your toolbar and choose Connect.'
+      ? 'To connect this browser, open WatchSesh in your toolbar and choose Connect to host.'
       : 'Not installed in this browser yet.';
 }
 
@@ -980,8 +980,8 @@ window.addEventListener('hashchange', () => {
   element(target).scrollIntoView();
 });
 
+element<HTMLDetailsElement>('host-local').open = !__DEPLOY_URL__;
 if (__DEPLOY_URL__) {
-  element<HTMLDetailsElement>('host-local').open = false;
   const sourceUrl = new URL(__DEPLOY_URL__).searchParams.get('url');
   if (sourceUrl) {
     const source = document.querySelector<HTMLAnchorElement>('[data-source]')!;
@@ -1003,6 +1003,7 @@ if (/^\/host\/?$/.test(location.pathname)) {
 } else if (/^\/owner\/?$/.test(location.pathname)) {
   show('owner', false);
   document.title = 'Host dashboard — WatchSesh';
+  element('owner-site').textContent = location.host;
   const params = new URLSearchParams(location.hash.slice(1));
   if (params.has('video')) {
     try {
@@ -1044,9 +1045,8 @@ if (/^\/host\/?$/.test(location.pathname)) {
       : 'chrome';
   selectBrowser(['chrome', 'firefox', 'safari'].includes(requested) ? requested : detected);
   if (__COMMUNITY__) {
-    for (const step of document.querySelectorAll('[data-pair-step]'))
-      step.textContent =
-        'On this page or your invite, open WatchSesh in your browser toolbar. Choose Connect and allow access to this server.';
+    element('install-next-step').textContent =
+      'After installing, return to your invite and open WatchSesh in the browser toolbar. Check the host address, choose Connect to host, and approve access.';
   }
   for (const browser of ['chrome', 'firefox', 'safari'] as const) {
     const url = __STORE_LINKS__[browser];

@@ -1,23 +1,29 @@
 # Run WatchSesh for your group
 
-One person hosts. Everyone else joins through the host’s website. The Worker serves that site and coordinates rooms. The browser extension synchronizes the selected video on each viewer’s streaming account. Room chat also works directly in the website lobby.
+One person hosts. Deploying creates a separate website for the group, usually at an address ending in `workers.dev`. Its dashboard and rooms share that address. The dashboard at watchsesh.com manages only the rooms hosted there. The browser extension synchronizes the selected video on each viewer’s streaming account. Room chat also works directly in the website lobby.
 
 ## Deploy to your Cloudflare account
 
 1. From the published template, choose **Deploy to Cloudflare**. Sign in to Cloudflare and connect the GitHub or GitLab account where you want the project copy. Use the repository root as the project directory.
-2. Name your Worker. Generate a unique random key of 32–256 characters in your password manager and enter it in **SERVICE_ADMIN_KEY**. Save it for the owner page. Use the build and deploy scripts from the root package.
-3. Open the HTTPS address Cloudflare shows after deployment. The default address ends in `workers.dev`. On your site, open `/owner`, unlock it with your owner key and start a room. Keep this key in your password manager for future rooms.
+2. Choose a name for your copy. In the same Cloudflare setup form, **SERVICE_ADMIN_KEY** is a new password you choose for your WatchSesh dashboard. Generate and save 32–256 random letters and numbers in your password manager, paste the password into that field, and confirm deployment. Cloudflare runs the template’s build and deploy commands for you.
+3. Bookmark the HTTPS address Cloudflare shows after deployment. The default address ends in `workers.dev`. On your site, open `/owner`, unlock it with your owner key and start a room. Keep this key in your password manager for future rooms.
 4. Send the room’s invite link to your friends. A friend already on your WatchSesh site can enter just the room code. If you set a room password, share it privately too. Guests choose a display name and join. Each invite belongs to one room on one host.
 
 Cloudflare provisions the room storage using the template’s SQLite Durable Object migrations. The default installation needs one owner-provided secret. Chat and playback use the host’s Workers allowance. Optional calling has separate provider configuration and usage. [Cloudflare deployment flow](https://developers.cloudflare.com/workers/platform/deploy-buttons/)
 
 ![The setup page with a configured public Cloudflare deployment button](screenshots/self-hosting.webp)
 
-## Install once per browser
+## Install the extension
 
 A guest can enter the lobby and chat before installing the extension. To watch in sync, open the site’s install page for Chrome, Firefox, or Safari. In the extension, paste the host or room link and choose **Connect to host**. Check the displayed hostname and approve the browser’s request. Open the original invite again if your browser took you to a separate install page.
 
-The store link for each browser appears once its listing is configured. The Chrome download is an unpacked developer build. The Firefox download supports temporary developer installation, and the Safari archive contains the resources for the Apple app wrapper. For a local Safari app, run `pnpm safari:wrapper` after building the resources on a Mac with full Xcode. Open the generated project and select your Apple signing team. Normal permanent distribution needs the corresponding browser store or signing process.
+The install page offers a store link when the host configures a published listing. The direct downloads work as follows:
+
+- **Chrome or Edge:** Unzip the download and load the folder containing `manifest.json` from the browser’s extensions page in developer mode. Keep that folder in place.
+- **Firefox:** Open `about:debugging#/runtime/this-firefox`, choose **Load Temporary Add-on**, and select the ZIP. Repeat after restarting Firefox. [Mozilla’s installation guide](https://extensionworkshop.com/documentation/develop/temporary-installation-in-firefox/)
+- **Safari 18.4 or later on a Mac:** Under **Safari → Settings → Advanced**, enable **Show features for web developers**. Under **Developer**, choose **Add Temporary Extension** and select the ZIP or its unzipped folder. Safari removes a temporary extension when you quit or after 24 hours. [Apple’s installation guide](https://developer.apple.com/documentation/safariservices/running-your-safari-web-extension)
+
+For a Safari app wrapper, build the resources on a Mac with full Xcode, run `pnpm safari:wrapper`, then open the generated project and select your Apple signing team.
 
 ## Manual deployment and local development
 
@@ -30,7 +36,7 @@ pnpm build
 
 To test locally, save a development-only `SERVICE_ADMIN_KEY` in an ignored root `.dev.vars` file and run `pnpm run dev:community`. Open the localhost URL printed by Wrangler. Ordinary published extension builds require HTTPS. For local pairing tests only, build a browser directly with `WATCHSESH_EDITION=community WATCHSESH_TEST_LOOPBACK=1 pnpm build:chrome` (or the Firefox or Safari build command). Use `pnpm build` again to generate distribution archives.
 
-For your own cloud deployment, authenticate to your account with Wrangler, choose your own Worker name in root `wrangler.jsonc`, and set the required owner secret through the dashboard or Wrangler’s interactive secret prompt. Run `pnpm run deploy`. Preview the upload locally with `pnpm run deploy --dry-run`. Enter the owner key only on your own HTTPS owner page. The invite is all a guest needs unless you set a room password. A `GET /api/instance` on your deployed site should identify the community edition and invite-only admission.
+If you prefer the terminal, authenticate to your Cloudflare account with Wrangler and choose a Worker name in the root `wrangler.jsonc`. From the repository root, run `pnpm --filter @watchsesh/server exec wrangler secret put SERVICE_ADMIN_KEY --config ../../wrangler.jsonc` and paste your saved dashboard password at the prompt. If this is a new Worker, confirm when Wrangler offers to create it. Then run `pnpm run deploy`. Preview the upload locally with `pnpm run deploy --dry-run`. Enter the owner key only on your own HTTPS owner page. The invite is all a guest needs unless you set a room password. A `GET /api/instance` on your deployed site should identify the community edition and invite-only admission.
 
 ## Optional voice and video
 

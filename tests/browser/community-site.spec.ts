@@ -25,19 +25,27 @@ for (const width of [390, 1280]) {
       await expect(page.getByRole('heading', { name: 'Host your own.' })).toBeVisible();
       await expect(page.locator('#host-local summary')).toBeVisible();
       const deploy = page.getByRole('link', { name: 'Deploy to Cloudflare' });
-      if (await deploy.count())
+      if (await deploy.count()) {
         await expect(deploy).toHaveAttribute(
           'href',
           /^https:\/\/deploy\.workers\.cloudflare\.com\/\?url=https%3A%2F%2F/,
         );
+        await expect(page.locator('[data-template-copy]')).toContainText('SERVICE_ADMIN_KEY');
+        await expect(page.locator('#host-local')).toHaveJSProperty('open', false);
+      }
+      await expect(
+        page.getByRole('navigation', { name: 'Footer' }).getByRole('link', { name: 'GitHub' }),
+      ).toHaveAttribute('href', 'https://github.com/Golps/WatchSesh');
       await page.goto('/install#room=ABC234DEFG');
       for (const name of ['Chrome', 'Firefox', 'Safari']) {
         await page.getByRole('tab', { name }).click();
         const panel = page.getByRole('tabpanel', { name });
-        await expect(
-          panel.getByRole('link', { name: 'Download the ' + name + ' build' }),
-        ).toBeVisible();
-        await expect(panel.locator('[data-pair-step]')).toContainText('toolbar');
+        await expect(panel.getByRole('link', { name: 'Download ' + name + ' ZIP' })).toBeVisible();
+        await panel.locator('details').evaluate((details) => {
+          details.open = false;
+        });
+        await expect(page.locator('#install-next-step')).toBeVisible();
+        await expect(page.locator('#install-next-step')).toContainText('Connect to host');
       }
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
         width + 1,
@@ -71,7 +79,7 @@ test('public pages and extension downloads work without a room or personal crede
   }
   expect(requests).toEqual([]);
   const downloadReady = page.waitForEvent('download');
-  await page.getByRole('link', { name: 'Download the Chrome build', exact: true }).click();
+  await page.getByRole('link', { name: 'Download Chrome ZIP', exact: true }).click();
   expect((await downloadReady).suggestedFilename()).toBe('watchsesh-chrome.zip');
   await expect(page.getByRole('dialog')).toHaveCount(0);
   expect(requests).toEqual([]);
@@ -84,6 +92,7 @@ test('an owner creates a room and a guest joins with its code and chats', async 
   if (!key) throw new Error('Use the local community server.');
   await page.goto('/');
   await page.locator('.site-header').getByRole('link', { name: 'Host dashboard' }).click();
+  await expect(page.locator('#owner-site')).toHaveText(base.host);
   await page.getByLabel('Owner key').fill(key);
   await page.getByRole('button', { name: 'Unlock' }).click();
   await page.getByRole('button', { name: 'Create a room', exact: true }).click();
@@ -280,6 +289,7 @@ test('an owner toggle updates the calling capability of its own server', async (
   if (!['localhost', '127.0.0.1'].includes(other.hostname) || other.origin === base.origin)
     throw new Error('Requires a separate isolated loopback provider fixture.');
   await page.goto(new URL('/owner', other).href);
+  await expect(page.locator('#owner-site')).toHaveText(other.host);
   await page.getByLabel('Owner key').fill(owner!);
   await page.getByRole('button', { name: 'Unlock' }).click();
   const toggle = page.locator('#owner-calls-toggle');
