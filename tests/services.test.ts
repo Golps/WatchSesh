@@ -1,0 +1,128 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { SERVICES, servicePage, type ServiceId } from '../packages/shared/src/index';
+import { isSeekGesture } from '../apps/extension/src/player/seek-gesture';
+import { PLAYERS } from '../apps/extension/src/player/players';
+
+// Each subscription service: a watch page it plays, the media id read from
+// it, and pages of the same site that play nothing.
+const WATCH: Record<
+  Exclude<ServiceId, 'netflix' | 'youtube'>,
+  { watch: string; media: string; canonical: string; other: string[] }
+> = {
+  disneyplus: {
+    watch: 'https://www.disneyplus.com/en-gb/play/7a1b2c3d-4e5f-6789-abcd-ef0123456789',
+    media: 'play/7a1b2c3d-4e5f-6789-abcd-ef0123456789',
+    canonical: 'https://www.disneyplus.com/play/7a1b2c3d-4e5f-6789-abcd-ef0123456789',
+    other: ['https://www.disneyplus.com/browse', 'https://www.disneyplus.com/browse/entity-123'],
+  },
+  hbomax: {
+    watch:
+      'https://play.hbomax.com/video/watch/1a2b3c4d-0000-4000-8000-00000000000a/5e6f7a8b-0000-4000-8000-00000000000b',
+    media: '1a2b3c4d-0000-4000-8000-00000000000a/5e6f7a8b-0000-4000-8000-00000000000b',
+    canonical:
+      'https://play.hbomax.com/video/watch/1a2b3c4d-0000-4000-8000-00000000000a/5e6f7a8b-0000-4000-8000-00000000000b',
+    other: ['https://play.hbomax.com/browse', 'https://play.max.com/show/1a2b3c4d'],
+  },
+  hulu: {
+    watch: 'https://www.hulu.com/watch/0f1e2d3c-4b5a-4968-8776-655443322110',
+    media: '0f1e2d3c-4b5a-4968-8776-655443322110',
+    canonical: 'https://www.hulu.com/watch/0f1e2d3c-4b5a-4968-8776-655443322110',
+    other: ['https://www.hulu.com/hub/movies', 'https://www.hulu.com/series/some-show-1234'],
+  },
+  primevideo: {
+    watch: 'https://www.amazon.com/gp/video/detail/B0ABCDEF12/ref=atv_hm_hom_c?autoplay=1',
+    media: 'B0ABCDEF12',
+    canonical: 'https://www.primevideo.com/detail/B0ABCDEF12',
+    other: ['https://www.amazon.com/gp/video/storefront', 'https://www.primevideo.com/'],
+  },
+  paramountplus: {
+    watch: 'https://www.paramountplus.com/shows/video/Abc_123xyz/',
+    media: 'shows/Abc_123xyz',
+    canonical: 'https://www.paramountplus.com/shows/video/Abc_123xyz/',
+    other: [
+      'https://www.paramountplus.com/browse/',
+      'https://www.paramountplus.com/shows/star-trek/',
+    ],
+  },
+  peacock: {
+    watch:
+      'https://www.peacocktv.com/watch/playback/vod/GMO_00000000224126_02_HDSDR/1d2c3b4a-0000-4000-8000-000000000001',
+    media: 'GMO_00000000224126_02_HDSDR/1d2c3b4a-0000-4000-8000-000000000001',
+    canonical:
+      'https://www.peacocktv.com/watch/playback/vod/GMO_00000000224126_02_HDSDR/1d2c3b4a-0000-4000-8000-000000000001',
+    other: ['https://www.peacocktv.com/watch/tv'],
+  },
+};
+
+for (const [id, page] of Object.entries(WATCH) as [
+  keyof typeof WATCH,
+  (typeof WATCH)[keyof typeof WATCH],
+][]) {
+  test(`${id}: reads the media from a watch page and links back to it`, () => {
+    const found = servicePage(page.watch);
+    assert.equal(found?.service.id, id);
+    assert.equal(found?.mediaId, page.media);
+    assert.ok(SERVICES[id].validMedia(page.media));
+    assert.equal(SERVICES[id].watchUrl(page.media), page.canonical);
+    // The canonical link plays the same media.
+    assert.equal(servicePage(page.canonical)?.mediaId, page.media);
+    assert.ok(page.media.length <= 96, 'media ids fit the wire');
+  });
+
+  test(`${id}: other pages of the site play nothing`, () => {
+    for (const other of page.other) {
+      const found = servicePage(other);
+      assert.equal(found?.service.id, id, other);
+      assert.equal(found?.mediaId, null, other);
+    }
+  });
+
+  test(`${id}: has a player spec and only its own timeline counts as seeking`, () => {
+    const spec = PLAYERS[id];
+    assert.equal(spec.id, id);
+    const inPlayer = (inside: string | null) => ({
+      closest: (selector: string) =>
+        selector === spec.player || (inside !== null && selector === inside)
+          ? ({} as Element)
+          : null,
+    });
+    assert.ok(isSeekGesture(id, inPlayer(spec.seekControls)));
+    assert.ok(!isSeekGesture(id, inPlayer(null)));
+    assert.ok(isSeekGesture(id, inPlayer(null), 'ArrowRight'));
+    assert.ok(!isSeekGesture(id, inPlayer(null), 'k'));
+    assert.ok(!isSeekGesture(id, { closest: () => null }, 'ArrowRight'));
+  });
+}
+
+test('Prime Video takes only Amazon’s video pages, never the rest of the store', () => {
+  assert.equal(servicePage('https://www.amazon.com/dp/B0ABCDEF12'), null);
+  assert.deepEqual(SERVICES.primevideo.pages, [
+    '*://*.primevideo.com/*',
+    '*://*.amazon.com/gp/video/*',
+  ]);
+});
+
+test('lookalike hosts belong to no service', () => {
+  for (const href of [
+    'https://disneyplus.com.example.net/play/abc',
+    'https://notmax.com/video/watch/a/b',
+    'https://hulu.example.com/watch/x',
+    'https://evilpeacocktv.com/watch/playback/vod/a/b',
+  ])
+    assert.equal(servicePage(href), null, href);
+});
+
+test('every service’s watch pages may frame the browser check', async () => {
+  const { readFile } = await import('node:fs/promises');
+  const headers = await readFile('apps/web/public/_headers', 'utf8');
+  const check =
+    /^\/check\n(?:[ \t].*\n)*?[ \t]*Content-Security-Policy:.*frame-ancestors ([^\n;]+)/m.exec(
+      headers,
+    );
+  assert.ok(check, 'the /check policy names its frame ancestors');
+  const ancestors = check[1]!.trim().split(/\s+/);
+  for (const page of Object.values(WATCH))
+    for (const href of [page.watch, page.canonical])
+      assert.ok(ancestors.includes(new URL(href).origin), new URL(href).origin);
+});

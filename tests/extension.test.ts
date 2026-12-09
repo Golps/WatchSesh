@@ -1,0 +1,990 @@
+import assert from 'node:assert/strict';
+import test, { type TestContext } from 'node:test';
+import {
+  DROP_OUT_AFTER,
+  WAIT_LIMIT,
+  openRoom,
+  step,
+  viewOf,
+  type Room,
+  type Timeline,
+} from '../packages/shared/src/index';
+import { initialQuality, stepQuality } from '../apps/extension/src/call/quality';
+import { dockWidthFor } from '../apps/extension/src/overlay/netflix-layout';
+import { carryOut, pickSession } from '../apps/extension/src/player/netflix-cadmium';
+import { classifyStreamStop } from '../apps/extension/src/player/netflix-stops';
+import {
+  nudgeRate,
+  PlayerSync,
+  SEEK_SEC,
+  type PlayerControls,
+  type SyncHooks,
+  type VideoState,
+} from '../apps/extension/src/player/player-sync';
+import { isSeekGesture } from '../apps/extension/src/player/seek-gesture';
+import { checkWait, loadingShow, notWaiting, watchWaits } from '../apps/extension/src/player/waits';
+import { RoomClock } from '../apps/extension/src/sesh/clock';
+import { describeRoomChange, describeStreamStop } from '../apps/extension/src/sesh/room-activity';
+import { clockTime, showTitle } from '../apps/extension/src/utils/media-title';
+
+const MOVIE = '81234567';
+
+function line(change: Partial<Timeline>): Timeline {
+  return {
+    seq: 1,
+    mediaId: MOVIE,
+    title: '',
+    pos: 0,
+    at: 0,
+    rate: 0,
+    hold: false,
+    by: null,
+    ...change,
+  };
+}
+
+type Call =
+  | { kind: 'play' | 'pause' }
+  | { kind: 'seek'; sec: number }
+  | { kind: 'rate'; rate: number }
+  | { kind: 'intent'; pos: number; playing: boolean; rolling: boolean }
+  | { kind: 'ready'; seq: number };
+
+const mockedClock = new WeakSet<TestContext>();
+
+/** A player that does what it's told at once, and records every call. */
+function fakePlayer(t: TestContext, start: Partial<VideoState> = {}, landsOff = 0) {
+  if (!mockedClock.has(t)) t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: 0 });
+  mockedClock.add(t);
+  const video: VideoState = {
+    currentTime: 0,
+    paused: true,
+    muted: false,
+    volume: 1,
+    ...start,
+  };
+  const calls: Call[] = [];
+  let hidden = false;
+  let gesture = true;
+  const controls: PlayerControls = {
+    play: () => {
+      calls.push({ kind: 'play' });
+      video.paused = false;
+    },
+    pause: () => {
+      calls.push({ kind: 'pause' });
+      video.paused = true;
+    },
+    seek: (sec) => {
+      calls.push({ kind: 'seek', sec });
+      // Like Netflix, a seek may land on a keyframe near the target.
+      video.currentTime = sec + landsOff;
+    },
+    setRate: (rate) => calls.push({ kind: 'rate', rate }),
+  };
+  const hooks: SyncHooks = {
+    intent: ({ pos, playing, rolling }) => calls.push({ kind: 'intent', pos, playing, rolling }),
+    ready: (seq) => calls.push({ kind: 'ready', seq }),
+  };
+  const sync = new PlayerSync(
+    () => video,
+    controls,
+    hooks,
+    () => hidden,
+    () => gesture,
+  );
+  return {
+    video,
+    sync,
+    calls,
+    hide: () => (hidden = true),
+    gesture: (active: boolean) => (gesture = active),
+    follow: (next: Timeline, extra: { mayControl?: boolean; alone?: boolean } = {}) =>
+      sync.follow({ line: next, offset: 0, mayControl: true, alone: false, ...extra }),
+    advance: (ms: number) => {
+      t.mock.timers.tick(ms);
+      if (!video.paused) video.currentTime += ms / 1000;
+    },
+    taken: () => calls.splice(0),
+  };
+}
+
+test('speed nudging starts past a small drift, eases off, and leaves big drifts to a seek', () => {
+  assert.equal(nudgeRate(0.05, false), 1);
+  assert.equal(nudgeRate(0.05, true), 0.975);
+  assert.equal(nudgeRate(0.01, true), 1);
+  assert.equal(nudgeRate(0.2, false), 0.9);
+  assert.equal(nudgeRate(-0.2, false), 1.1);
+  // Never more than 10% off normal speed.
+  assert.equal(nudgeRate(1, false), 0.9);
+  assert.equal(nudgeRate(SEEK_SEC + 0.1, false), 1);
+});
+
+test("sync's own play and seek are not mistaken for the viewer's", (t) => {
+  const player = fakePlayer(t);
+  player.follow(line({ pos: 30, rate: 1, at: 0 }));
+  assert.deepEqual(player.taken(), [{ kind: 'seek', sec: 30.8 }]);
+  player.sync.noticed('seeked');
+  assert.deepEqual(player.taken(), [{ kind: 'play' }]);
+  player.sync.noticed('play');
+  assert.deepEqual(player.taken(), []);
+});
+
+test('a visible viewer joining a running group aligns buffered movie time once in either direction', (t) => {
+  const buffered = { length: 1, start: () => 0, end: () => 40 };
+  for (const gap of [-1.4, 1.4]) {
+    const player = fakePlayer(t, { currentTime: 15 + gap, paused: false, buffered });
+    player.follow(line({ pos: 15, rate: 1 }));
+    assert.deepEqual(player.taken(), [{ kind: 'seek', sec: 15 }]);
+    player.sync.noticed('seeked');
+    player.video.currentTime = 15 + gap;
+    player.sync.tick();
+    assert.deepEqual(player.taken(), [{ kind: 'rate', rate: gap < 0 ? 1.1 : 0.9 }]);
+    player.sync.stop();
+  }
+});
+
+test('a solo host first aligns when a peer joins; hidden or unbuffered players avoid an admission seek', (t) => {
+  const buffered = { length: 1, start: () => 0, end: () => 40 };
+  const playing = line({ pos: 15, rate: 1 });
+  const host = fakePlayer(t, { currentTime: 14, paused: false, buffered });
+  host.follow(playing, { alone: true });
+  assert.deepEqual(host.taken(), []);
+  host.follow(playing, { alone: false });
+  assert.deepEqual(host.taken(), [{ kind: 'seek', sec: 15 }]);
+  host.sync.stop();
+  const hidden = fakePlayer(t, { currentTime: 14, paused: false, buffered });
+  hidden.hide();
+  hidden.follow(playing);
+  assert.equal(
+    hidden.taken().some((c) => c.kind === 'seek'),
+    false,
+  );
+  hidden.sync.stop();
+  const unbuffered = fakePlayer(t, {
+    currentTime: 14,
+    paused: false,
+    buffered: { ...buffered, end: () => 14.5 },
+  });
+  unbuffered.follow(playing);
+  assert.deepEqual(unbuffered.taken(), [{ kind: 'rate', rate: 1.1 }]);
+  unbuffered.sync.stop();
+});
+
+test('joining a playing room seeks buffered footage without overshoot and starts at seek completion', (t) => {
+  const player = fakePlayer(t, { buffered: { length: 1, start: () => 5, end: () => 45 } });
+  player.follow(line({ pos: 30, rate: 1 }));
+  assert.deepEqual(player.taken(), [{ kind: 'seek', sec: 30 }]);
+  player.sync.noticed('seeked');
+  assert.deepEqual(player.taken(), [{ kind: 'play' }]);
+});
+
+test('a service starting its own player after a join never starts the room', (t) => {
+  // Joining a paused room: Netflix's autoplay kicks in once its player loads.
+  const player = fakePlayer(t, { currentTime: 30 });
+  player.gesture(false);
+  player.follow(line({ pos: 30 }));
+  player.taken();
+  player.advance(2_000);
+  player.video.paused = false;
+  player.sync.noticed('play');
+  assert.deepEqual(player.taken(), [{ kind: 'pause' }]);
+  // The viewer's own click in that window is theirs to make.
+  player.gesture(true);
+  player.video.paused = false;
+  player.sync.noticed('play');
+  assert.deepEqual(player.taken(), [{ kind: 'intent', pos: 30, playing: true, rolling: true }]);
+
+  // Long after loading, a play without a gesture (media keys, picture in picture) counts.
+  const after = fakePlayer(t, { currentTime: 30 });
+  after.gesture(false);
+  after.follow(line({ pos: 30 }));
+  after.advance(60_000);
+  after.taken();
+  after.video.paused = false;
+  after.sync.noticed('play');
+  assert.deepEqual(after.taken(), [{ kind: 'intent', pos: 30, playing: true, rolling: true }]);
+});
+
+test("the viewer's pause becomes an intent; in a host-only sesh it snaps back", (t) => {
+  const player = fakePlayer(t, { currentTime: 10, paused: false });
+  player.follow(line({ pos: 10, rate: 1 }));
+  player.taken();
+  player.video.paused = true;
+  player.sync.noticed('pause');
+  assert.deepEqual(player.taken(), [{ kind: 'intent', pos: 10, playing: false, rolling: false }]);
+
+  const guest = fakePlayer(t, { currentTime: 10, paused: false });
+  guest.follow(line({ pos: 10, rate: 1 }), { mayControl: false });
+  guest.taken();
+  guest.advance(1_000);
+  guest.video.paused = true;
+  guest.sync.noticed('pause');
+  assert.deepEqual(guest.taken(), [{ kind: 'play' }]);
+});
+
+test('a jump the viewer makes is published; one sync made is not', (t) => {
+  const player = fakePlayer(t, { currentTime: 10, paused: false });
+  player.follow(line({ pos: 10, rate: 1 }));
+  player.video.currentTime = 600;
+  player.sync.noticed('seeked');
+  assert.deepEqual(player.taken(), [{ kind: 'intent', pos: 600, playing: true, rolling: true }]);
+  // Until the room answers, sync leaves the player alone.
+  player.sync.tick();
+  assert.deepEqual(player.taken(), []);
+});
+
+test('the browser pausing a silent hidden tab is never a pause for everyone', (t) => {
+  const player = fakePlayer(t, { currentTime: 10, paused: false, muted: true });
+  player.follow(line({ pos: 10, rate: 1 }));
+  player.hide();
+  player.video.paused = true;
+  player.sync.noticed('pause');
+  player.sync.tick();
+  assert.deepEqual(player.taken(), []);
+});
+
+test('a cued start: seek, report ready once, then start on the shared instant', (t) => {
+  const player = fakePlayer(t, { currentTime: 10 });
+  player.follow(line({ seq: 4, pos: 300, hold: true, by: 'a' }));
+  assert.deepEqual(player.taken(), [{ kind: 'seek', sec: 300 }]);
+  player.sync.noticed('seeked');
+  player.sync.tick();
+  player.sync.tick();
+  assert.deepEqual(player.taken(), [{ kind: 'ready', seq: 4 }]);
+
+  // Everyone is ready: the room starts the line a moment ahead.
+  player.follow(line({ seq: 5, pos: 300, at: 400, rate: 1 }));
+  assert.deepEqual(player.taken(), []);
+  player.advance(399);
+  assert.deepEqual(player.taken(), []);
+  player.advance(1);
+  assert.deepEqual(player.taken(), [{ kind: 'play' }]);
+});
+
+test('a player behind seeks ahead to where the line will be; alone, the room follows it', (t) => {
+  const player = fakePlayer(t, { currentTime: 100, paused: false });
+  player.follow(line({ pos: 110, rate: 1 }));
+  assert.deepEqual(player.taken(), [{ kind: 'seek', sec: 110.8 }]);
+
+  const alone = fakePlayer(t, { currentTime: 100, paused: false });
+  alone.follow(line({ pos: 110, rate: 1 }), { alone: true });
+  assert.deepEqual(alone.taken(), [{ kind: 'intent', pos: 100, playing: true, rolling: true }]);
+});
+
+test('small drift changes speed and goes back to normal speed once closed', (t) => {
+  const player = fakePlayer(t, { currentTime: 10.3, paused: false });
+  player.follow(line({ pos: 10, rate: 1 }));
+  assert.deepEqual(player.taken(), [{ kind: 'rate', rate: 0.9 }]);
+  player.video.currentTime = 10.01;
+  player.sync.tick();
+  assert.deepEqual(player.taken(), [{ kind: 'rate', rate: 1 }]);
+});
+
+test('a paused seek that lands a little off is accepted, not retried', (t) => {
+  const player = fakePlayer(t, { currentTime: 10 }, 0.4);
+  player.follow(line({ seq: 2, pos: 300, hold: true }));
+  assert.deepEqual(player.taken(), [{ kind: 'seek', sec: 300 }]);
+  player.sync.noticed('seeked');
+  player.sync.tick();
+  player.sync.tick();
+  assert.deepEqual(player.taken(), [{ kind: 'ready', seq: 2 }]);
+});
+
+test('a slow seek never makes the next one aim past a re-seek', (t) => {
+  const player = fakePlayer(t, { currentTime: 100, paused: false });
+  player.follow(line({ pos: 100, rate: 1 }));
+  player.video.currentTime = 90;
+  player.sync.tick();
+  assert.deepEqual(player.taken(), [{ kind: 'seek', sec: 100.8 }]);
+  // This seek takes the full give-up time to land.
+  player.advance(5_000);
+  player.sync.noticed('seeked');
+  player.video.currentTime = 50;
+  player.sync.tick();
+  assert.deepEqual(player.taken(), [{ kind: 'seek', sec: 106 }]);
+});
+
+test('a player that keeps falling behind waits longer before each catch-up seek', (t) => {
+  const player = fakePlayer(t, { currentTime: 100, paused: false });
+  player.follow(line({ pos: 100, rate: 1 }));
+  // Each seek lands, then the player loses the time again.
+  const fallBehind = (): string[] => {
+    player.video.currentTime -= 5;
+    player.sync.tick();
+    const kinds = player.taken().map((call) => call.kind);
+    if (kinds.includes('seek')) player.sync.noticed('seeked');
+    return kinds;
+  };
+  assert.deepEqual(fallBehind(), ['seek']);
+  assert.deepEqual(fallBehind(), []);
+  player.advance(4_000);
+  assert.deepEqual(fallBehind(), ['seek']);
+  player.advance(4_000);
+  assert.deepEqual(fallBehind(), [], 'the third try waits 8 s');
+  player.advance(4_000);
+  assert.deepEqual(fallBehind(), ['seek']);
+});
+
+test('a hidden player catches up only once the viewer is back', (t) => {
+  const player = fakePlayer(t, { currentTime: 100, paused: false });
+  player.hide();
+  player.follow(line({ pos: 110, rate: 1 }));
+  assert.deepEqual(player.taken(), []);
+});
+
+test('alone, small drift leaves the speed alone: the room follows this player', (t) => {
+  const player = fakePlayer(t, { currentTime: 10.3, paused: false });
+  player.follow(line({ pos: 10, rate: 1 }), { alone: true });
+  assert.deepEqual(player.taken(), []);
+});
+
+test('speed changes reach the player in steps, and only when the step changes', (t) => {
+  const player = fakePlayer(t, { currentTime: 10.1, paused: false });
+  player.follow(line({ pos: 10, rate: 1 }));
+  assert.deepEqual(player.taken(), [{ kind: 'rate', rate: 0.95 }]);
+  player.video.currentTime = 10.095;
+  player.sync.tick();
+  assert.deepEqual(player.taken(), []);
+});
+
+test('a trusted viewer scrub during a sync seek still counts', (t) => {
+  const player = fakePlayer(t, { currentTime: 100, paused: false });
+  player.follow(line({ pos: 110, rate: 1 }));
+  player.taken();
+  player.sync.userSeeking();
+  player.video.currentTime = 900;
+  player.sync.noticed('seeked');
+  assert.deepEqual(player.taken(), [{ kind: 'intent', pos: 900, playing: true, rolling: true }]);
+});
+
+test('an imprecise catch-up seek never becomes a new room-wide command', (t) => {
+  const player = fakePlayer(t, { currentTime: 100, paused: false }, -3);
+  player.follow(line({ pos: 110, rate: 1 }));
+  assert.deepEqual(player.taken(), [{ kind: 'seek', sec: 110.8 }]);
+  player.sync.noticed('seeked');
+  assert.deepEqual(player.taken(), [], 'a decoder landing is not a viewer scrub');
+  player.sync.tick();
+  assert.deepEqual(player.taken(), [], 'catch-up backoff prevents rebuffering immediately');
+});
+
+test('a paused player starts after an imprecise catch-up seek instead of seeking forever', (t) => {
+  const player = fakePlayer(t, { currentTime: 100, paused: true }, -3);
+  player.follow(line({ pos: 110, rate: 1 }));
+  assert.deepEqual(player.taken(), [{ kind: 'seek', sec: 110.8 }]);
+  player.sync.noticed('seeked');
+  player.sync.tick();
+  assert.deepEqual(player.taken(), [{ kind: 'play' }]);
+  assert.equal(player.video.paused, false);
+});
+
+test('a stalled player is left for the room to wait for', (t) => {
+  const player = fakePlayer(t, { currentTime: 10.3, paused: false });
+  player.follow(line({ pos: 10, rate: 1 }));
+  player.taken();
+  // The clock stops moving while the line runs on.
+  t.mock.timers.tick(1_000);
+  player.sync.tick();
+  t.mock.timers.tick(1_000);
+  player.sync.tick();
+  assert.deepEqual(player.taken(), []);
+});
+
+test('stopping restores normal speed and ignores the line from then on', (t) => {
+  const player = fakePlayer(t, { currentTime: 10.3, paused: false });
+  player.follow(line({ pos: 10, rate: 1 }));
+  player.taken();
+  player.sync.stop();
+  player.sync.tick();
+  player.sync.noticed('pause');
+  assert.deepEqual(player.taken(), [{ kind: 'rate', rate: 1 }]);
+});
+
+test('a player is waiting only once its clock stops moving while it should play', () => {
+  const playing = { paused: false, ended: false, currentTime: 5, readyState: 1 };
+  // A low readyState alone (Safari on Netflix) is not waiting.
+  let state = checkWait(notWaiting, playing, false, 0);
+  state = checkWait(state, { ...playing, currentTime: 5.25 }, false, 250);
+  assert.equal(state.wait, null);
+  state = checkWait(state, { ...playing, currentTime: 5.25 }, false, 500);
+  // A hiccup that passes by itself isn't worth pausing everyone for.
+  state = checkWait(state, { ...playing, currentTime: 5.25 }, false, 1_500);
+  assert.equal(state.wait, null);
+  state = checkWait(state, { ...playing, currentTime: 5.25 }, false, 3_100);
+  assert.equal(state.wait, 'buffering');
+  // A still clock while sync's own seek lands is the seek, not a stall.
+  let seeking = checkWait(notWaiting, playing, false, 0, false, true);
+  seeking = checkWait(seeking, playing, false, 5_000, false, true);
+  assert.equal(seeking.wait, null);
+  // Held paused by the room, it recovers once it has data to play.
+  state = checkWait(state, { ...playing, paused: true, readyState: 4 }, false, 3_350);
+  assert.equal(state.wait, null);
+  assert.equal(checkWait(notWaiting, null, true, 0).wait, 'ad');
+  assert.equal(checkWait(notWaiting, { ...playing, paused: true }, false, 5_000).wait, null);
+});
+
+test('only a watch page can be loading the show; browsing the service never holds the room', () => {
+  const player = { following: true, watchPage: true, video: true, stopped: false, ready: false };
+  assert.equal(loadingShow(player), true);
+  // Netflix's home page trailer or YouTube's miniplayer, off the watch page.
+  assert.equal(loadingShow({ ...player, watchPage: false }), false);
+  assert.equal(loadingShow({ ...player, ready: true }), false);
+  assert.equal(loadingShow({ ...player, video: false }), false);
+  assert.equal(loadingShow({ ...player, following: false }), false);
+  // Netflix stopping the stream is told in chat, never waited for.
+  assert.equal(loadingShow({ ...player, stopped: true }), false);
+  // Once browsing, a reported stall clears on the next check.
+  const stalled = { wait: 'buffering' as const, lastTime: 5, stalledSince: 0 };
+  assert.equal(checkWait(stalled, null, false, 2_000, false).wait, null);
+});
+
+test('the room clock trusts the sample with the shortest round trip', () => {
+  const clock = new RoomClock();
+  assert.equal(clock.roundTrip, null);
+  clock.observe(10_150, 1_000, 1_300);
+  clock.observe(10_050, 2_000, 2_100);
+  clock.observe(99_999, 3_000, 3_500);
+  assert.equal(clock.roundTrip, 100);
+  assert.equal(clock.offset, 10_050 - 2_050);
+});
+
+test('slow admission work does not skew the first playback target or inflate network latency', () => {
+  const clock = new RoomClock();
+  clock.observe(10_520, 1_000, 1_540, 10_020);
+  assert.equal(clock.roundTrip, 40);
+  assert.equal(clock.offset, 9_000);
+});
+
+function netflixSession(movieId: number, onScreen: boolean) {
+  return {
+    seek: () => undefined,
+    play: () => undefined,
+    pause: () => undefined,
+    getMovieId: () => movieId,
+    getElement: () => ({ onScreen }) as unknown as Element,
+  };
+}
+
+const onScreen = (element: Element) => (element as unknown as { onScreen: boolean }).onScreen;
+
+test('the Netflix session for the page title on screen wins over preloads', () => {
+  const preload = netflixSession(81234568, false);
+  const current = netflixSession(81234567, true);
+  const sessions: Record<string, ReturnType<typeof netflixSession>> = {
+    'watch-preload': preload,
+    'watch-current': current,
+  };
+  const cadmium = {
+    getAllPlayerSessionIds: () => Object.keys(sessions),
+    getVideoPlayerBySessionId: (id: string) => sessions[id],
+  };
+  assert.equal(pickSession(cadmium, MOVIE, onScreen), current);
+  assert.equal(pickSession(cadmium, null, onScreen), current);
+  assert.equal(
+    pickSession({ ...cadmium, getAllPlayerSessionIds: () => [] }, MOVIE, onScreen),
+    null,
+  );
+});
+
+test('Netflix screen limits are told apart from other stops only by its own wording or code', () => {
+  assert.equal(
+    classifyStreamStop('Sorry, too many people are watching on your account right now.'),
+    'screens',
+  );
+  assert.equal(classifyStreamStop('Your Netflix account is in use on another device.'), 'screens');
+  assert.equal(classifyStreamStop('Something went wrong. Error Code: M7121-5006'), 'screens');
+  assert.equal(
+    classifyStreamStop('Whoops, something went wrong... Error Code: M7111-1331'),
+    'error',
+  );
+  assert.equal(classifyStreamStop('Are you still watching Stranger Things?'), 'idle');
+  assert.equal(classifyStreamStop('Stranger Things S4:E1 Chapter One 1:17:49'), null);
+  assert.equal(classifyStreamStop('Too many cooks spoil the broth. Season 1983-1984'), null);
+});
+
+function sesh(): Room {
+  let room = openRoom(
+    'ABCD2345EF',
+    {
+      service: 'netflix',
+      mediaId: MOVIE,
+      title: 'Heat',
+      pos: 40,
+      playing: false,
+      control: 'everyone',
+    },
+    0,
+  );
+  for (const id of ['me', 'sam'])
+    room = step(room, { kind: 'join', id, name: id === 'me' ? 'Me' : 'Sam', key: id }, 0);
+  return room;
+}
+
+test('rejoining after a dropped connection tells who came and went, not old playback', () => {
+  const start = sesh();
+  const was = viewOf(start, 1, 0);
+  let later = step(
+    start,
+    {
+      kind: 'intent',
+      id: 'sam',
+      intent: { mediaId: MOVIE, pos: 40, playing: false, rolling: false, at: 1_000 },
+    },
+    1_000,
+  );
+  later = step(later, { kind: 'lost', id: 'sam' }, 2_000);
+  later = step(later, { kind: 'tick' }, 30_000);
+  later = step(later, { kind: 'join', id: 'ana', name: 'Ana', key: 'ana' }, 31_000);
+  const now = viewOf(later, 9, 31_000);
+  assert.deepEqual(describeRoomChange(was, now, 'me', true), ['Ana joined']);
+  assert.ok(describeRoomChange(was, now, 'me').includes('Sam dropped out'));
+});
+
+test('room changes read as chat lines in the words people expect', () => {
+  const start = sesh();
+  const was = viewOf(start, 1, 0);
+  const said = (room: Room) => describeRoomChange(was, viewOf(room, 2, 1_000), 'me');
+  const by = (id: string, pos: number, playing: boolean) =>
+    step(
+      start,
+      { kind: 'intent', id, intent: { mediaId: MOVIE, pos, playing, rolling: false, at: 1_000 } },
+      1_000,
+    );
+
+  assert.deepEqual(said(by('sam', 40, true)), ['Sam pressed play']);
+  assert.deepEqual(said(by('me', 700, false)), ['You skipped ahead to 11:40']);
+  assert.deepEqual(said(step(start, { kind: 'leave', id: 'sam' }, 1_000)), ['Sam left']);
+  assert.deepEqual(said(step(start, { kind: 'join', id: 'ana', name: 'Ana', key: 'ana' }, 1_000)), [
+    'Ana joined',
+  ]);
+  assert.deepEqual(said(step(start, { kind: 'control', id: 'me', control: 'host' }, 1_000)), [
+    'You are now in control of playback',
+  ]);
+  assert.equal(
+    describeStreamStop('Sam', 'screens', was),
+    "Netflix stopped Sam's stream, likely too many screens on one account",
+  );
+  assert.equal(describeStreamStop(null, 'error', was), 'Netflix stopped your stream');
+  assert.equal(describeStreamStop('Sam', 'idle', was), 'Netflix asked if Sam is still watching');
+  assert.equal(describeStreamStop(null, 'idle', was), "Netflix asked if you're still watching");
+});
+
+test('titles drop the service name, and positions read like a player clock', () => {
+  assert.equal(showTitle('Heat - Netflix', 'this title', 'netflix'), 'Heat');
+  assert.equal(showTitle('  ', 'this title', 'netflix'), 'this title');
+  assert.equal(clockTime(65), '1:05');
+  assert.equal(clockTime(3_723), '1:02:03');
+});
+
+test('the chat docks beside the player only when the window can spare the room', () => {
+  assert.equal(dockWidthFor(500), null);
+  assert.equal(dockWidthFor(680), 260);
+  assert.equal(dockWidthFor(1280), 333);
+  assert.equal(dockWidthFor(2560), 380);
+});
+
+test('call video gives way to the movie and comes back after a calm stretch', () => {
+  const calm = { movieStalled: false, loss: 0, roundTripSec: 0.05 };
+  let state = initialQuality();
+  state = stepQuality(state, { ...calm, movieStalled: true }, 2_000);
+  assert.equal(state.quality, 'low');
+  state = stepQuality(state, { ...calm, movieStalled: true }, 4_000);
+  assert.equal(state.quality, 'low');
+  state = stepQuality(state, { ...calm, movieStalled: true }, 6_000);
+  assert.equal(state.quality, 'audio');
+  state = stepQuality(state, calm, 60_000);
+  assert.equal(state.quality, 'audio');
+  state = stepQuality(state, calm, 72_000);
+  assert.equal(state.quality, 'low');
+  state = stepQuality(state, calm, 132_000);
+  assert.equal(state.quality, 'high');
+});
+
+test('a lossy or slow call link steps call video down', () => {
+  const calm = { movieStalled: false, loss: 0, roundTripSec: 0.05 };
+  assert.equal(stepQuality(initialQuality(), { ...calm, loss: 0.1 }, 5_000).quality, 'low');
+  assert.equal(stepQuality(initialQuality(), { ...calm, roundTripSec: 0.8 }, 5_000).quality, 'low');
+  const low = stepQuality(initialQuality(), { ...calm, loss: 0.1 }, 5_000);
+  assert.equal(stepQuality(low, calm, 34_000).quality, 'low');
+  assert.equal(stepQuality(low, calm, 35_000).quality, 'high');
+});
+
+test('stopping sync cancels the Netflix watchdog without pausing independent playback', (t) => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: 0 });
+  const video = {
+    currentTime: 0,
+    paused: true,
+    muted: false,
+    volume: 1,
+    play() {
+      this.paused = false;
+      return Promise.resolve();
+    },
+    pause() {
+      this.paused = true;
+    },
+  } as HTMLVideoElement;
+  const prior = Object.getOwnPropertyDescriptor(globalThis, 'document');
+  Object.defineProperty(globalThis, 'document', {
+    configurable: true,
+    value: { querySelector: () => video },
+  });
+  t.after(() => {
+    if (prior) Object.defineProperty(globalThis, 'document', prior);
+    else Reflect.deleteProperty(globalThis, 'document');
+  });
+  const session = { play: () => undefined, pause: () => undefined, seek: () => undefined };
+  const sync = new PlayerSync(
+    () => video,
+    {
+      play: () => carryOut({ do: 'play' }, session, video),
+      pause: () => carryOut({ do: 'pause' }, session, video),
+      seek: () => undefined,
+      setRate: () => undefined,
+      cancel: () => carryOut({ do: 'cancel' }, session, video),
+    },
+    { intent: () => undefined, ready: () => undefined },
+    () => false,
+  );
+  sync.follow({ line: line({ rate: 1 }), offset: 0, mayControl: true, alone: false });
+  sync.stop();
+  t.mock.timers.tick(200);
+  assert.equal(video.paused, true);
+  // Cancel a delayed pause too: leaving must not control subsequent solo playback.
+  carryOut({ do: 'pause' }, session, video);
+  sync.stop();
+  video.paused = false;
+  t.mock.timers.tick(200);
+  assert.equal(video.paused, false);
+});
+
+test('a new sesh with the same sequence can report ready after leaving', (t) => {
+  const player = fakePlayer(t);
+  player.follow(line({ hold: true }));
+  assert.deepEqual(player.taken(), [{ kind: 'ready', seq: 1 }]);
+  player.sync.stop();
+  player.follow(line({ hold: true }));
+  assert.deepEqual(player.taken(), [{ kind: 'ready', seq: 1 }]);
+});
+
+test('a paused seek that cannot reach its target is not repeated or reported ready', (t) => {
+  const player = fakePlayer(t, { currentTime: 10 }, 5);
+  player.follow(line({ seq: 2, pos: 300, hold: true }));
+  assert.deepEqual(player.taken(), [{ kind: 'seek', sec: 300 }]);
+  player.sync.noticed('seeked');
+  for (let i = 0; i < 8; i++) {
+    player.advance(250);
+    player.sync.tick();
+  }
+  assert.deepEqual(player.taken(), []);
+  assert.equal(player.video.currentTime, 305);
+  // A new instruction gets a fresh attempt rather than inheriting the old one.
+  player.follow(line({ seq: 3, pos: 100, hold: true }));
+  assert.deepEqual(player.taken(), [{ kind: 'seek', sec: 100 }]);
+});
+
+test('a paused seek with no completion event gets only one attempt per instruction', (t) => {
+  const player = fakePlayer(t, { currentTime: 10 }, 5);
+  player.follow(line({ seq: 2, pos: 300, hold: true }));
+  assert.equal(player.sync.seeking, true);
+  player.taken();
+  player.advance(6_000);
+  player.sync.tick();
+  assert.equal(player.sync.seeking, false);
+  assert.deepEqual(player.taken(), []);
+});
+
+test('room speed rejects local 2× playback without publishing a room intent', (t) => {
+  const player = fakePlayer(t, { currentTime: 10, paused: false, playbackRate: 1 });
+  player.follow(line({ pos: 10, rate: 1 }));
+  player.taken();
+  player.video.playbackRate = 2;
+  player.sync.rateChanged();
+  assert.deepEqual(player.taken(), [{ kind: 'rate', rate: 1 }]);
+});
+
+test('a player that keeps refusing to play is told apart from one that starts', (t) => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: 0 });
+  const video: VideoState = { currentTime: 0, paused: true, muted: false, volume: 1 };
+  let allowed = false;
+  const sync = new PlayerSync(
+    () => video,
+    {
+      // Like a browser before the viewer has clicked the page: play does nothing.
+      play: () => {
+        if (allowed) video.paused = false;
+      },
+      pause: () => (video.paused = true),
+      seek: (sec) => (video.currentTime = sec),
+      setRate: () => undefined,
+    },
+    { intent: () => undefined, ready: () => undefined },
+    () => false,
+  );
+  sync.follow({ line: line({ rate: 1, at: 0 }), offset: 0, mayControl: true, alone: false });
+  for (let ms = 0; ms < 2_000; ms += 250) {
+    t.mock.timers.tick(250);
+    sync.tick();
+  }
+  assert.equal(sync.playRefused, false, 'a moment to start is not a refusal');
+  for (let ms = 0; ms < 1_000; ms += 250) {
+    t.mock.timers.tick(250);
+    sync.tick();
+  }
+  assert.equal(sync.playRefused, true);
+  // The viewer clicks the video and it plays.
+  allowed = true;
+  video.paused = false;
+  sync.tick();
+  assert.equal(sync.playRefused, false);
+  // A paused room never asks the player to start.
+  video.paused = true;
+  allowed = false;
+  sync.follow({ line: line({ seq: 2, rate: 0 }), offset: 0, mayControl: true, alone: false });
+  t.mock.timers.tick(5_000);
+  sync.tick();
+  assert.equal(sync.playRefused, false);
+});
+
+test('an explicit scrub takes precedence over an in-flight synchronization seek', (t) => {
+  const player = fakePlayer(t);
+  player.follow(line({ pos: 50 }));
+  player.taken();
+  player.sync.userSeeking();
+  player.video.currentTime = 100;
+  player.sync.tick();
+  assert.deepEqual(player.taken(), [], 'no correction during the viewer gesture');
+  player.sync.noticed('seeked');
+  assert.deepEqual(player.taken(), [{ kind: 'intent', pos: 100, playing: false, rolling: false }]);
+});
+
+test('a deliberate seek during an ad hold retains the intended resume', (t) => {
+  const player = fakePlayer(t);
+  player.follow(line({ pos: 50, hold: true }));
+  player.taken();
+  player.sync.userSeeking();
+  player.video.currentTime = 100;
+  player.sync.noticed('seeked');
+  assert.deepEqual(player.taken(), [{ kind: 'intent', pos: 100, playing: true, rolling: false }]);
+});
+
+test('explicit scrubbing still respects host-only playback', (t) => {
+  const player = fakePlayer(t);
+  player.follow(line({ pos: 50 }), { mayControl: false });
+  player.taken();
+  player.sync.userSeeking();
+  player.video.currentTime = 100;
+  player.sync.noticed('seeked');
+  assert.equal(
+    player.taken().some((call) => call.kind === 'intent'),
+    false,
+  );
+});
+
+test('the first autoplay event after an ad reconciles without overwriting the room', (t) => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: 0 });
+  const video: VideoState = { currentTime: 40, paused: false, muted: false, volume: 1 };
+  let available = true;
+  const intents: unknown[] = [];
+  const sync = new PlayerSync(
+    () => (available ? video : null),
+    {
+      play: () => {
+        video.paused = false;
+      },
+      pause: () => {
+        video.paused = true;
+      },
+      seek: (sec) => {
+        video.currentTime = sec;
+      },
+      setRate: () => undefined,
+    },
+    { intent: (intent) => intents.push(intent), ready: () => undefined },
+    () => false,
+  );
+  sync.follow({ line: line({ pos: 40, hold: true }), offset: 0, mayControl: true, alone: false });
+  available = false;
+  sync.tick();
+  available = true;
+  video.currentTime = 0;
+  video.paused = false;
+  sync.noticed('play');
+  assert.deepEqual(intents, []);
+  assert.equal(video.paused, true);
+  assert.equal(video.currentTime, 40);
+  sync.userSeeking();
+  video.currentTime = 90;
+  sync.noticed('seeked');
+  assert.equal(intents.length, 1, 'real viewer control is still available after recovery');
+});
+
+test('seek activity names direction and exact destination, including cued and paused jumps', () => {
+  const base = viewOf(sesh(), 1, 0);
+  const was = {
+    ...base,
+    timeline: { ...base.timeline, pos: 120, at: 1000, rate: 1 as const, hold: false },
+  };
+  const changed = (pos: number, rate: 0 | 1, hold = false) => ({
+    ...was,
+    timeline: { ...was.timeline, seq: was.timeline.seq + 1, pos, at: 1000, rate, hold, by: 'sam' },
+  });
+  assert.deepEqual(describeRoomChange(was, changed(754, 0, true), 'me'), [
+    'Sam skipped ahead to 12:34',
+  ]);
+  assert.deepEqual(describeRoomChange(was, changed(68, 0), 'me'), ['Sam went back to 1:08']);
+  assert.deepEqual(describeRoomChange(was, changed(115, 1), 'me'), ['Sam went back to 1:55']);
+  assert.deepEqual(describeRoomChange(was, changed(125, 1), 'me'), ['Sam skipped ahead to 2:05']);
+  assert.deepEqual(describeRoomChange(was, changed(3723, 0, true), 'me'), [
+    'Sam skipped ahead to 1:02:03',
+  ]);
+  assert.deepEqual(describeRoomChange(was, changed(120, 0), 'me'), ['Sam paused at 2:00']);
+  assert.deepEqual(describeRoomChange(was, changed(120.3, 1), 'me'), []);
+});
+
+test('a scrub during a scheduled start preserves the shared play intention', (t) => {
+  const player = fakePlayer(t, { currentTime: 10, paused: true });
+  player.follow(line({ pos: 10, rate: 1, at: 250 }));
+  player.taken();
+  player.sync.userSeeking();
+  player.video.currentTime = 20;
+  player.sync.noticed('seeked');
+  assert.deepEqual(player.taken(), [{ kind: 'intent', pos: 20, playing: true, rolling: false }]);
+});
+
+test('a scrub keeps an explicit local pause that has not reached the room yet', (t) => {
+  const player = fakePlayer(t, { currentTime: 10, paused: false });
+  player.follow(line({ pos: 10, rate: 1 }));
+  player.taken();
+  player.video.paused = true;
+  player.sync.noticed('pause');
+  player.taken();
+  player.sync.userSeeking();
+  player.video.currentTime = 20;
+  player.sync.noticed('seeked');
+  assert.deepEqual(player.taken(), [{ kind: 'intent', pos: 20, playing: false, rolling: false }]);
+});
+
+test('Netflix native seeks remain authoritative during an automatic catch-up', (t) => {
+  const controls = [
+    '[data-uia="timeline"]',
+    '[data-uia="control-back10"]',
+    '[data-uia="control-forward10"]',
+  ];
+  for (const control of controls) {
+    const target = {
+      closest: (selector: string) =>
+        selector.split(', ').some((part) => part === '.watch-video' || part === control)
+          ? ({} as Element)
+          : null,
+    };
+    const player = fakePlayer(t, { currentTime: 100, paused: false });
+    player.follow(line({ pos: 110, rate: 1 }));
+    player.taken();
+    if (isSeekGesture('netflix', target)) player.sync.userSeeking();
+    player.video.currentTime = 200;
+    player.sync.noticed('seeked');
+    assert.deepEqual(player.taken(), [{ kind: 'intent', pos: 200, playing: true, rolling: true }]);
+  }
+  const root = {
+    closest: (selector: string) => (selector === '.watch-video' ? ({} as Element) : null),
+  };
+  assert.equal(isSeekGesture('netflix', root, 'ArrowLeft'), true);
+  assert.equal(isSeekGesture('netflix', root, 'ArrowRight'), true);
+  assert.equal(isSeekGesture('netflix', root, ' '), false);
+  assert.equal(
+    isSeekGesture('netflix', root),
+    false,
+    'an unrelated control does not start a scrub',
+  );
+  assert.equal(isSeekGesture('netflix', { closest: () => null }, 'ArrowRight'), false);
+  assert.equal(
+    isSeekGesture('netflix', { closest: () => ({}) as Element }, 'ArrowRight'),
+    false,
+    'editing text stays local',
+  );
+});
+
+const say = (was: Room, next: Room, at: number) =>
+  describeRoomChange(viewOf(was, 1, at), viewOf(next, 2, at), 'me');
+const play = (room: Room, id: string, pos: number, at: number) =>
+  step(
+    room,
+    { kind: 'intent', id, intent: { mediaId: MOVIE, pos, playing: true, rolling: false, at } },
+    at,
+  );
+
+test('a hold names whoever the room waits for, and only an announced wait ends with "Everyone is ready"', () => {
+  const start = sesh();
+  // Sam buffers while paused; pressing play then waits for Sam, not for whoever pressed.
+  const buffering = step(start, { kind: 'wait', id: 'sam', wait: 'buffering' }, 1_000);
+  const pressed = play(buffering, 'me', 40, 2_000);
+  assert.equal(pressed.timeline.hold, true);
+  assert.deepEqual(say(buffering, pressed, 2_000), ['Waiting for Sam to catch up']);
+  const caughtUp = step(pressed, { kind: 'wait', id: 'sam', wait: null }, 3_000);
+  assert.deepEqual(say(pressed, caughtUp, 3_000), ['Everyone is ready. Playing']);
+
+  // A seek lines everyone up and starts again without a second line.
+  const playing = play(start, 'me', 40, 1_000);
+  const seeked = play(playing, 'sam', 700, 5_000);
+  assert.deepEqual(say(playing, seeked, 5_000), ['Sam skipped ahead to 11:40']);
+  let lined = step(seeked, { kind: 'ready', id: 'me', seq: seeked.timeline.seq }, 5_400);
+  lined = step(lined, { kind: 'ready', id: 'sam', seq: seeked.timeline.seq }, 5_600);
+  assert.equal(lined.timeline.rate, 1);
+  assert.deepEqual(say(seeked, lined, 5_600), []);
+});
+
+test('the chat is honest when the room stops waiting, and when play is pressed into a wait', () => {
+  const start = sesh();
+  const playing = play(start, 'me', 40, 1_000);
+  const held = step(playing, { kind: 'wait', id: 'sam', wait: 'buffering' }, 5_000);
+  // Sam never recovers: the room plays on, and nobody is told Sam is ready.
+  const gaveUp = step(held, { kind: 'tick' }, 5_000 + WAIT_LIMIT.buffering);
+  assert.equal(gaveUp.timeline.rate, 1);
+  assert.deepEqual(say(held, gaveUp, 5_000 + WAIT_LIMIT.buffering), [
+    'Playing on. Sam will catch up',
+  ]);
+  // The same from Sam's side.
+  assert.deepEqual(
+    describeRoomChange(
+      viewOf(held, 1, 5_000),
+      viewOf(gaveUp, 2, 5_000 + WAIT_LIMIT.buffering),
+      'sam',
+    ),
+    ['Playing on. Your video will catch up'],
+  );
+
+  // Pressing play while the room waits keeps it paused, and says what for.
+  const again = play(held, 'me', held.timeline.pos, 6_000);
+  assert.equal(again.timeline.rate, 0);
+  assert.deepEqual(say(held, again, 6_000), ['Still waiting for Sam to catch up']);
+  // Sam, who didn't press, hears nothing new.
+  assert.deepEqual(describeRoomChange(viewOf(held, 1, 5_000), viewOf(again, 2, 6_000), 'sam'), []);
+
+  let alone = step(playing, { kind: 'lost', id: 'sam' }, 2_000);
+  alone = step(alone, { kind: 'tick' }, 2_000 + DROP_OUT_AFTER);
+  const pressed = play(alone, 'me', alone.timeline.pos, 14_000);
+  assert.deepEqual(say(alone, pressed, 14_000), ['Still paused until Sam is back']);
+});
+
+test('a page always tells its first reading, so a reload mid-ad releases the room', (t) => {
+  t.mock.timers.enable({ apis: ['setInterval', 'Date'] });
+  const told: Array<string | null> = [];
+  let ad = false;
+  const stop = watchWaits({
+    video: () => null,
+    hidden: () => false,
+    ad: () => ad,
+    report: (wait) => told.push(wait),
+  });
+  t.mock.timers.tick(250);
+  assert.deepEqual(told, [null]);
+  t.mock.timers.tick(1_000);
+  assert.deepEqual(told, [null]);
+  ad = true;
+  t.mock.timers.tick(250);
+  ad = false;
+  t.mock.timers.tick(250);
+  assert.deepEqual(told, [null, 'ad', null]);
+  stop();
+});

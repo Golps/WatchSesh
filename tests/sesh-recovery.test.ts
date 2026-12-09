@@ -1,0 +1,283 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import * as shared from '../packages/shared/src/index';
+import { deferred, flush, loadRuntime } from './helpers/runtime';
+import type { SeshState } from '../apps/extension/src/sesh/state';
+import type { Sesh } from '../apps/extension/src/sesh/sesh';
+
+test('a saved session retries admission after waking offline without duplicating sockets', async () => {
+  let state = {
+    membership: { code: 'QA234DEFGH', memberId: 'viewer', token: 'synthetic' },
+    link: 'live',
+  };
+  let available = false;
+  let checks = 0;
+  let sockets = 0;
+  class Link {
+    open = false;
+    constructor() {
+      sockets++;
+    }
+  }
+  const { Sesh: Session } = loadRuntime<{ Sesh: new () => Sesh }>(
+    new URL('../apps/extension/src/sesh/sesh.ts', import.meta.url),
+    {
+      '@watchsesh/shared': shared,
+      '../storage/settings': { recallWait: async () => null, rememberWait: async () => {} },
+      './chat-log': {},
+      './state': {
+        readSesh: async () => state,
+        updateSesh: async (change: (value: typeof state) => typeof state) => {
+          state = change(state);
+        },
+      },
+      './room-link': { RoomLink: Link },
+      './watch-tab': {
+        WatchTab: class {
+          reset() {}
+        },
+      },
+      '../utils/service-access': {
+        requireServiceAccess: async () => {
+          checks++;
+          if (!available) throw new shared.WatchSeshError('N01');
+        },
+      },
+    },
+  );
+  const session = new Session();
+  await assert.rejects(session.resume(), { code: 'N01' });
+  assert.equal(state.link, 'reconnecting');
+  assert.equal(sockets, 0);
+  available = true;
+  await Promise.all([session.pulse(), session.pulse()]);
+  assert.equal(checks, 2);
+  assert.equal(sockets, 1);
+});
+
+const noop = async () => {};
+
+function joiningSession() {
+  const blank: SeshState = {
+    link: 'off',
+    membership: null,
+    room: null,
+    tabId: null,
+    notice: null,
+    ended: null,
+    rejoin: null,
+  };
+  let state: SeshState = { ...blank };
+  const room = shared.viewOf(
+    shared.step(
+      shared.openRoom(
+        'QA234DEFGH',
+        {
+          service: 'youtube',
+          mediaId: 'aqz-KE-bpKQ',
+          title: '',
+          pos: 0,
+          playing: false,
+          control: 'everyone',
+        },
+        0,
+      ),
+      { kind: 'join', id: 'viewer', name: 'Viewer', key: 'synthetic' },
+      0,
+    ),
+    1,
+    0,
+  );
+  const io = {
+    follow: async () => {},
+    leave: async (): Promise<unknown> => ({ ok: true, value: null }),
+    opened: async (): Promise<shared.Outcome<null>> => ({ ok: true, value: null }),
+    /** Answers a request instead of the stand-in room, when set. */
+    send: null as null | ((op: string, link: Link) => Promise<unknown> | null),
+  };
+  const links: Link[] = [];
+  class Link {
+    open = true;
+    closed = false;
+    code = room.code;
+    clock = { roundTrip: 1, offset: 0 };
+    restarts = 0;
+    readonly sent: Array<{ op: string; args: unknown }> = [];
+    constructor(
+      _code: string,
+      readonly events: { opened(): void },
+    ) {
+      links.push(this);
+    }
+    restart() {
+      this.restarts++;
+    }
+    opened() {
+      return io.opened();
+    }
+    async syncClock() {}
+    async send(op: string, args?: unknown) {
+      this.sent.push({ op, args });
+      const scripted = io.send?.(op, this);
+      if (scripted) return scripted;
+      if (op === 'leave') return io.leave();
+      return {
+        ok: true,
+        value: { memberId: 'viewer', token: 'synthetic', room, photos: {}, chat: [] },
+      };
+    }
+    close() {
+      this.closed = true;
+      this.open = false;
+    }
+  }
+  const value = { getValue: async () => null, setValue: async () => {} };
+  const { Sesh: Session } = loadRuntime<{ Sesh: new () => Sesh }>(
+    new URL('../apps/extension/src/sesh/sesh.ts', import.meta.url),
+    {
+      '@watchsesh/shared': shared,
+      '../storage/settings': {
+        savedName: value,
+        savedAvatar: value,
+        savedAvatarColor: value,
+        callIntent: value,
+        recallWait: async () => null,
+        rememberWait: noop,
+      },
+      './chat-log': {
+        startChatLog: noop,
+        mergeChatLines: noop,
+        appendActivity: noop,
+        clearChatLog: noop,
+      },
+      './state': {
+        readSesh: async () => state,
+        updateSesh: async (fn: (current: SeshState) => SeshState) => {
+          state = fn(state);
+        },
+        endedState: () => ({ ...blank }),
+      },
+      './room-link': { RoomLink: Link },
+      './watch-tab': {
+        WatchTab: class {
+          reset() {}
+          async stop() {}
+          follow() {
+            return io.follow();
+          }
+        },
+      },
+      '../utils/service-access': { requireServiceAccess: noop },
+    },
+  );
+  return {
+    session: new Session(),
+    io,
+    links,
+    get state() {
+      return state;
+    },
+  };
+}
+
+test('failed navigation rolls back an admitted join so the next attempt is not already joined', async () => {
+  const h = joiningSession();
+  h.io.follow = async () => {
+    throw new shared.WatchSeshError('P04');
+  };
+  await assert.rejects(
+    h.session.join('QA234DEFGH', async () => 7),
+    { code: 'P04' },
+  );
+  assert.equal(h.state.membership, null);
+  assert.equal(h.state.room, null);
+  assert.equal(h.state.link, 'off');
+  h.io.follow = async () => {};
+  await h.session.join('QA234DEFGH', async () => 7);
+  assert.equal(h.state.link, 'live');
+});
+
+test('a failed goodbye cannot mask the original join error or strand its socket', async () => {
+  const h = joiningSession();
+  h.io.leave = async () => {
+    throw new Error('Transport closed');
+  };
+  await assert.rejects(
+    h.session.join('QA234DEFGH', async () => {
+      throw new shared.WatchSeshError('P04');
+    }),
+    { code: 'P04' },
+  );
+  await new Promise<void>((resolve) => setImmediate(resolve));
+  assert.equal(h.links[0]!.closed, true);
+  assert.equal(h.state.membership, null);
+});
+
+test('leaving an offline session stops retrying a permanently closed connection', async (t) => {
+  const h = joiningSession();
+  await h.session.join('QA234DEFGH', async () => 7);
+  h.links[0]!.open = false;
+  let attempts = 0;
+  h.io.opened = async () => {
+    attempts++;
+    return { ok: false, code: 'N02' };
+  };
+  // Bound the old busy loop without actually freezing the test for a minute.
+  let now = 0;
+  t.mock.method(Date, 'now', () => {
+    now += 10_000;
+    return now;
+  });
+  await h.session.leave();
+  await new Promise<void>((resolve) => setImmediate(resolve));
+  assert.equal(attempts, 1);
+  assert.equal(h.links[0]!.closed, true);
+});
+
+test('an unacknowledged goodbye does not delay retrying after a failed join', async () => {
+  const h = joiningSession();
+  const goodbye = deferred<unknown>();
+  h.io.leave = () => goodbye.promise;
+  const joining = h.session.join('QA234DEFGH', async () => {
+    throw new shared.WatchSeshError('P04');
+  });
+  let settled = false;
+  const failed = assert.rejects(joining, { code: 'P04' }).then(() => {
+    settled = true;
+  });
+  await flush();
+  try {
+    assert.equal(settled, true);
+    await h.session.join('QA234DEFGH', async () => 7);
+    assert.equal(h.state.link, 'live');
+  } finally {
+    goodbye.resolve({ ok: true, value: null });
+    await failed;
+  }
+  await flush();
+  assert.equal(h.links[0]!.closed, true);
+  assert.equal(h.links[1]!.closed, false);
+});
+
+test('a rejoin cut off by another drop waits for the socket instead of dropping it again', async () => {
+  const h = joiningSession();
+  await h.session.join('QA234DEFGH', async () => 7);
+  const link = h.links[0]!;
+  // The socket reopens, and drops again while the rejoin is on its way.
+  h.io.send = (op, on) => {
+    if (op !== 'join') return null;
+    on.open = false;
+    return Promise.resolve({ ok: false, code: 'N02' });
+  };
+  link.events.opened();
+  await flush();
+  assert.equal(link.restarts, 0);
+  assert.notEqual(h.state.membership, null);
+  // A rejoin refused on a socket that stays open does restart it.
+  link.open = true;
+  h.io.send = (op) => (op === 'join' ? Promise.resolve({ ok: false, code: 'N05' }) : null);
+  link.events.opened();
+  await flush();
+  assert.equal(link.restarts, 1);
+  assert.notEqual(h.state.membership, null);
+});

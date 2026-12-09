@@ -1,0 +1,139 @@
+/** The demo's clock comes from decoded media, never elapsed page time. */
+export class DemoPlayback {
+  active = false;
+  paused = false;
+  failed = false;
+  /** The browser won't start the film without a tap (iOS Low Power Mode, for one). */
+  refused = false;
+  #trying = false;
+  #generation = 0;
+  #lastPosition = 0;
+  #stalledFor = 0;
+
+  constructor(
+    readonly video: HTMLVideoElement,
+    readonly offset: number,
+    private readonly unavailable: () => void,
+    private readonly needsTap: () => void,
+  ) {}
+
+  get position(): number {
+    return this.offset + this.video.currentTime;
+  }
+
+  get advancing(): boolean {
+    return this.paused || (!this.video.paused && !this.video.seeking && this.video.readyState >= 2);
+  }
+
+  setActive(active: boolean): void {
+    if (this.active !== active) this.#generation++;
+    this.active = active;
+    if (!active) this.video.pause();
+    else this.resume();
+  }
+
+  /** Called from a tap: the browser lets a gesture start playback it refused before. */
+  tapToPlay(): void {
+    this.refused = false;
+    this.#generation++;
+    this.resume();
+  }
+
+  setPaused(paused: boolean): void {
+    if (this.paused !== paused) this.#generation++;
+    this.paused = paused;
+    this.#stalledFor = 0;
+    if (paused) this.video.pause();
+    else this.resume();
+  }
+
+  async seek(seconds: number): Promise<void> {
+    const end = Number.isFinite(this.video.duration) ? this.video.duration : Infinity;
+    const target = Math.max(0, Math.min(seconds, end));
+    if (Math.abs(this.video.currentTime - target) < 0.1 && !this.video.seeking) return;
+    this.video.currentTime = target;
+    this.#stalledFor = 0;
+    if (this.video.seeking) {
+      await new Promise<void>((resolve, reject) => {
+        const finish = () => {
+          clearTimeout(timer);
+          this.video.removeEventListener('seeked', finish);
+          resolve();
+        };
+        const timer = setTimeout(() => {
+          this.video.removeEventListener('seeked', finish);
+          this.fail();
+          reject(new Error('Demo seek timed out'));
+        }, 5_000);
+        this.video.addEventListener('seeked', finish, { once: true });
+      });
+    }
+    if (Math.abs(this.video.currentTime - target) > 0.25) {
+      this.fail();
+      throw new Error('Demo seek did not reach the requested frame');
+    }
+    this.#lastPosition = this.video.currentTime;
+  }
+
+  /**
+   * Visible time only; background tabs, intentional pauses and a refused start
+   * never time out. A stall that long on a slow connection is buffering, not
+   * a broken film: the clock waits for it, and only a media error gives up.
+   */
+  update(elapsed: number): void {
+    if (!this.active || this.failed || this.paused || this.refused) return;
+    if (this.video.error || this.video.ended) return this.fail();
+    if (this.video.currentTime > this.#lastPosition + 0.01) this.#stalledFor = 0;
+    else this.#stalledFor += elapsed;
+    this.#lastPosition = this.video.currentTime;
+    if (this.#stalledFor >= 30) this.fail();
+  }
+
+  /** A cue cannot fire before a decoded frame at its actual media timestamp. */
+  reached(seconds: number): boolean {
+    return (
+      !this.failed &&
+      this.video.readyState >= 2 &&
+      !this.video.seeking &&
+      this.video.currentTime >= seconds
+    );
+  }
+
+  private resume(): void {
+    if (!this.active || this.paused || this.failed || this.refused || this.#trying) return;
+    this.#trying = true;
+    const generation = this.#generation;
+    void this.video
+      .play()
+      .then(() => {
+        if (!this.active || this.paused || this.failed) this.video.pause();
+      })
+      .catch((error: unknown) => {
+        // A pause/navigation while play() is pending may reject it harmlessly.
+        if (!this.active || this.paused || generation !== this.#generation) return;
+        // Autoplay refused: wait for a tap rather than give up on the film.
+        if (error instanceof DOMException && error.name === 'NotAllowedError') {
+          this.refused = true;
+          this.needsTap();
+        } else this.fail();
+      })
+      .finally(() => {
+        this.#trying = false;
+        if (
+          generation !== this.#generation &&
+          this.active &&
+          !this.paused &&
+          !this.failed &&
+          !this.refused
+        )
+          this.resume();
+      });
+  }
+
+  private fail(): void {
+    if (this.failed) return;
+    this.failed = true;
+    this.video.pause();
+    this.unavailable();
+  }
+}

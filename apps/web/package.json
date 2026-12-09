@@ -1,0 +1,23 @@
+{
+  "name": "@watchsesh/web",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "scripts": {
+    "build": "vite build",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@watchsesh/shared": "workspace:*",
+    "partysocket": "^1.2.0",
+    "three": "^0.186.1"
+  },
+  "devDependencies": {
+    "@sveltejs/vite-plugin-svelte": "^7.1.2",
+    "@types/cloudflare-turnstile": "^0.2.2",
+    "@types/three": "^0.186.0",
+    "svelte": "^5.57.2",
+    "typescript": "^6.0.3",
+    "vite": "^8.0.16"
+  }
+}

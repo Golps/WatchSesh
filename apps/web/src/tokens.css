@@ -1,0 +1,28 @@
+/* Colors and motion come from WatchSesh's shared brand (packages/shared). The
+   device setting decides light or dark unless the visitor picks one (data-theme). */
+@import '@watchsesh/shared/brand.css';
+
+@font-face {
+  font-family: 'JetBrains Mono';
+  font-style: normal;
+  font-weight: 500;
+  font-display: swap;
+  src: url('/fonts/jetbrains-mono-500-latin.woff2') format('woff2');
+}
+
+:root {
+  color-scheme: light dark;
+
+  --radius-s: 10px;
+  --radius-m: 16px;
+  --radius-l: 24px;
+  --page: 1080px;
+  --gutter: 24px;
+}
+
+:root[data-theme='light'] {
+  color-scheme: light;
+}
+:root[data-theme='dark'] {
+  color-scheme: dark;
+}

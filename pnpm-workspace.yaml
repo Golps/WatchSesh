@@ -1,0 +1,18 @@
+packages:
+  - apps/*
+  - packages/*
+allowBuilds:
+  esbuild: true
+  sharp: true
+  spawn-sync: true
+  workerd: true
+
+# Security fix for a transitive dependency until partyserver ships it.
+overrides:
+  partyserver>nanoid: ^5.1.16
+
+catalogs:
+  default:
+    pino: ^10.4.0
+    ts-pattern: ^5.9.0
+    zod: ^4.6.7

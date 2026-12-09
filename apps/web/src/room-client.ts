@@ -1,0 +1,150 @@
+import { PartySocket } from 'partysocket';
+import { accessProtocols, SOCKET_RETRY } from '@watchsesh/shared';
+import { readTesterPass } from './service-access';
+import {
+  isErrorCode,
+  readServerFrame,
+  Requests,
+  WatchSeshError,
+  type ArgsOf,
+  type ChatLine,
+  type ErrorCode,
+  type OpName,
+  type ReplyOf,
+  type RoomView,
+} from '@watchsesh/shared';
+
+export type NewSesh = Omit<ArgsOf<'create'>, 'name'>;
+
+/**
+ * The website's seat in a sesh: it watches the room and chats from the lobby,
+ * while playback itself runs through the extension.
+ */
+export class RoomClient {
+  readonly #socket: PartySocket;
+  readonly #requests: Requests;
+  #admitted = false;
+  #closed = false;
+  #endReason: ErrorCode | null = null;
+  readonly #opening = new Set<(error?: WatchSeshError) => void>();
+  #room: RoomView | null = null;
+  #password: string | undefined;
+
+  constructor(
+    readonly code: string,
+    private readonly name: string,
+    private readonly callbacks: {
+      room: (room: RoomView) => void;
+      chat: (line: ChatLine) => void;
+      status: (status: 'connecting' | 'live' | 'reconnecting') => void;
+      ended: (code: ErrorCode) => void;
+    },
+  ) {
+    this.#socket = new PartySocket({
+      host: location.host,
+      protocols: () => accessProtocols(readTesterPass()),
+      party: 'rooms',
+      room: code,
+      maxEnqueuedMessages: 0,
+      ...SOCKET_RETRY,
+    });
+    this.#requests = new Requests((frame) => this.#socket.send(frame));
+    this.#socket.addEventListener('message', (event: MessageEvent) => {
+      const frame = readServerFrame(event.data);
+      if (!frame || this.#closed) return;
+      if ('re' in frame) this.#requests.settle(frame);
+      else if (frame.ev === 'room') this.#show(frame.room);
+      else if (frame.ev === 'timeline' && this.#room)
+        this.#show({ ...this.#room, rev: frame.rev, timeline: frame.timeline });
+      else if (frame.ev === 'chat') callbacks.chat(frame.line);
+      else if (frame.ev === 'closed') this.#end('J08');
+    });
+    this.#socket.addEventListener('close', (event: CloseEvent) => {
+      this.#requests.failAll('N02');
+      if (this.#closed) return;
+      // Refusals close with a short code as the reason; anything else reconnects.
+      if (event.code >= 1008 && isErrorCode(event.reason)) this.#end(event.reason);
+      else callbacks.status('reconnecting');
+    });
+    this.#socket.addEventListener('open', () => {
+      if (this.#admitted) void this.#watch().catch((error: unknown) => this.#fail(error));
+    });
+  }
+
+  /** Opens a new sesh when `create` is given, otherwise watches the existing one. */
+  async start(create?: NewSesh, password?: string): Promise<void> {
+    this.#password = password;
+    await this.#opened();
+    if (!create) return this.#watch();
+    this.#show(await this.#ask('create', { ...create, name: this.name }));
+    this.#admitted = true;
+    this.callbacks.status('live');
+  }
+
+  async chat(text: string): Promise<void> {
+    await this.#ask('chat', { text });
+  }
+
+  close(): void {
+    if (this.#closed) return;
+    this.#closed = true;
+    for (const finish of this.#opening) finish(new WatchSeshError(this.#endReason ?? 'N02'));
+    this.#socket.close();
+    this.#requests.failAll('N02');
+  }
+
+  async #watch(): Promise<void> {
+    const room = await this.#ask('watch', {
+      code: this.code,
+      name: this.name,
+      ...(this.#password ? { password: this.#password } : {}),
+    });
+    this.#admitted = true;
+    this.#show(room);
+    this.callbacks.status('live');
+  }
+
+  #show(room: RoomView): void {
+    if (this.#room && room.rev < this.#room.rev) return;
+    this.#room = room;
+    this.callbacks.room(room);
+  }
+
+  #end(code: ErrorCode): void {
+    this.#endReason = code;
+    this.close();
+    this.callbacks.ended(code);
+  }
+
+  #fail(error: unknown): void {
+    this.#end(error instanceof WatchSeshError ? error.code : 'S01');
+  }
+
+  async #ask<Name extends OpName>(op: Name, args: ArgsOf<Name>): Promise<ReplyOf<Name>> {
+    if (this.#closed || this.#socket.readyState !== WebSocket.OPEN) throw new WatchSeshError('N04');
+    const outcome = await this.#requests.send(op, args);
+    if (!outcome.ok) throw new WatchSeshError(outcome.code);
+    return outcome.value;
+  }
+
+  #opened(): Promise<void> {
+    if (this.#closed) return Promise.reject(new WatchSeshError(this.#endReason ?? 'N02'));
+    if (this.#socket.readyState === WebSocket.OPEN) return Promise.resolve();
+    return new Promise((resolve, reject) => {
+      const finish = (error?: WatchSeshError) => {
+        clearTimeout(timer);
+        this.#opening.delete(finish);
+        this.#socket.removeEventListener('open', opened);
+        this.#socket.removeEventListener('close', failed);
+        if (error) reject(error);
+        else resolve();
+      };
+      const opened = () => finish();
+      const failed = () => finish(new WatchSeshError('N01'));
+      const timer = setTimeout(() => finish(new WatchSeshError('N05')), 8_000);
+      this.#opening.add(finish);
+      this.#socket.addEventListener('open', opened);
+      this.#socket.addEventListener('close', failed);
+    });
+  }
+}

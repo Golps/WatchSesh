@@ -1,0 +1,209 @@
+/* WatchSesh's one palette and motion language, shared by the website and the
+   extension. Day is a cream poster with ink outlines; night is the same poster
+   on midnight blue with cream outlines. Tomato is the main action, marigold the
+   highlight. The device decides unless a page sets data-theme. */
+@font-face {
+  font-family: Allo;
+  src: url('./allo-friendly.woff2') format('woff2');
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: swap;
+}
+
+:root {
+  --paper: #faf3e6;
+  --paper-deep: #f4e8d2;
+  --card: #fffaf0;
+  --sunk: #f6ead4;
+  --sunk-2: #ecdcc0;
+  --field: #fff;
+  --edge: #1c1712;
+  --line: rgb(28 23 18 / 0.14);
+  --text: #1c1712;
+  --muted: #6b5d4e;
+  --danger: #c2321a;
+  --success: #2e9d55;
+  --bubble: #f3e6cf;
+  --bubble-mine: #f9dcae;
+  /* Hover fill for paper controls: a soft marigold by day, a brighter midnight at
+     night. The text keeps its colour. */
+  --hover-fill: #fde3a6;
+  --hover-text: var(--ink);
+  --tone-0: #f7d58a;
+  --tone-1: #e7c7db;
+  --tone-2: #c6dce8;
+  --tone-3: #ccdec3;
+  --tone-4: #d2cbe8;
+  --tone-5: #f2c1a4;
+
+  /* The same in both themes. */
+  --ink: #1c1712;
+  --cream: #fffaf0;
+  --tomato: #e2482a;
+  --tomato-hover: #ec5a3a;
+  --tomato-deep: #c23a1f;
+  --tomato-glow: rgb(226 72 42 / 0.28);
+  --on-tomato: #fff;
+  --marigold: #f7b23e;
+  --marigold-hover: #f9c160;
+  --scrim: rgb(0 0 0 / 0.55);
+
+  --font-display: Allo, 'Arial Rounded MT Bold', sans-serif;
+  --weight-reading: 525;
+  --weight-display: 850;
+  --font-body: Allo, -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+  --font-mono: ui-monospace, 'SF Mono', 'JetBrains Mono', Menlo, monospace;
+
+  /* Motion: things arrive quickly and settle softly, and leave faster than they came.
+     A press sinks in at once; letting go springs back. */
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-in: cubic-bezier(0.4, 0, 1, 1);
+  --ease-spring: cubic-bezier(0.34, 1.45, 0.64, 1);
+  --press-in: 70ms;
+  --release: 260ms;
+  --hover: 160ms;
+  --enter: 260ms;
+  --exit: 160ms;
+
+  /* Raised controls cast a hard shadow down and to the right, like the poster lettering. */
+  --raise-x: 3px;
+  --raise-y: 4px;
+}
+
+:root[data-theme='dark'] {
+  --paper: #10121c;
+  --paper-deep: #0b0d15;
+  --card: #181b29;
+  --sunk: #222638;
+  --sunk-2: #2c3146;
+  --field: #0d0f18;
+  --edge: #e8d9bf;
+  --line: rgb(246 236 219 / 0.14);
+  --text: #f6ecdb;
+  --muted: #a3a6bc;
+  --danger: #ff7a62;
+  --success: #4cc477;
+  --bubble: #262a3d;
+  --bubble-mine: #3b2f2a;
+  --hover-fill: #2f3456;
+  --hover-text: var(--text);
+  --tone-0: #4a3e24;
+  --tone-1: #43324a;
+  --tone-2: #2a3c4f;
+  --tone-3: #2f4233;
+  --tone-4: #3a3556;
+  --tone-5: #4d3227;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) {
+    --paper: #10121c;
+    --paper-deep: #0b0d15;
+    --card: #181b29;
+    --sunk: #222638;
+    --sunk-2: #2c3146;
+    --field: #0d0f18;
+    --edge: #e8d9bf;
+    --line: rgb(246 236 219 / 0.14);
+    --text: #f6ecdb;
+    --muted: #a3a6bc;
+    --danger: #ff7a62;
+    --success: #4cc477;
+    --bubble: #262a3d;
+    --bubble-mine: #3b2f2a;
+    --hover-fill: #2f3456;
+    --hover-text: var(--text);
+    --tone-0: #4a3e24;
+    --tone-1: #43324a;
+    --tone-2: #2a3c4f;
+    --tone-3: #2f4233;
+    --tone-4: #3a3556;
+    --tone-5: #4d3227;
+  }
+}
+
+/* A raised control: hover fills it with marigold in place, a press sinks it into
+   its shadow, and letting go springs it back. `pressed` (press.ts) holds a quick
+   tap down long enough to see. Paper by default; .tomato for the main action,
+   .marigold for a highlight. */
+.raised {
+  border: 2px solid var(--edge);
+  background: var(--card);
+  color: var(--text);
+  box-shadow: var(--raise-x) var(--raise-y) 0 var(--edge);
+  cursor: pointer;
+  transition:
+    translate var(--release) var(--ease-spring),
+    box-shadow var(--release) var(--ease-spring),
+    background-color var(--hover) var(--ease-out),
+    color var(--hover) var(--ease-out);
+}
+.raised:not(:disabled, [aria-disabled='true']):hover {
+  background: var(--hover-fill);
+  color: var(--hover-text);
+}
+.raised:not(:disabled, [aria-disabled='true']):is(:active, .pressed) {
+  translate: var(--raise-x) var(--raise-y);
+  box-shadow: 0 0 0 var(--edge);
+  transition-duration: var(--press-in);
+  transition-timing-function: var(--ease-out);
+}
+.raised:is(:disabled, [aria-disabled='true']) {
+  opacity: 0.5;
+  cursor: default;
+}
+.raised.tomato {
+  background: var(--tomato);
+  color: var(--on-tomato);
+}
+.raised.tomato:not(:disabled, [aria-disabled='true']):hover {
+  background: var(--tomato-hover);
+  color: var(--on-tomato);
+}
+.raised.marigold {
+  background: var(--marigold);
+  color: var(--ink);
+}
+.raised.marigold:not(:disabled, [aria-disabled='true']):hover {
+  background: var(--marigold-hover);
+  color: var(--ink);
+}
+
+/* A quiet control: no outline, tints on hover and dips on press. */
+.quiet {
+  border: 0;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  transition:
+    scale var(--release) var(--ease-spring),
+    background-color var(--hover) var(--ease-out),
+    color var(--hover) var(--ease-out);
+}
+.quiet:not(:disabled, [aria-disabled='true']):hover {
+  background: var(--hover-fill);
+  color: var(--hover-text);
+}
+.quiet:not(:disabled, [aria-disabled='true']):is(:active, .pressed) {
+  scale: 0.9;
+  transition-duration: var(--press-in);
+  transition-timing-function: var(--ease-out);
+}
+
+:focus-visible {
+  outline: 2px solid var(--text);
+  outline-offset: 3px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .raised,
+  .quiet {
+    transition-property: background-color, color;
+  }
+  .raised:not(:disabled, [aria-disabled='true']):is(:hover, :active, .pressed) {
+    translate: none;
+  }
+  .quiet:not(:disabled, [aria-disabled='true']):is(:active, .pressed) {
+    scale: 1;
+  }
+}

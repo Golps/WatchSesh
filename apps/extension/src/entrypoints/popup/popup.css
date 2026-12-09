@@ -1,0 +1,109 @@
+/* The popup's shared pieces; colors and motion come from brand.css. */
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  background: var(--paper);
+  color: var(--text);
+  font: var(--weight-reading) 14px/1.5 var(--font-body);
+  -webkit-font-smoothing: antialiased;
+}
+
+h1,
+p {
+  margin: 0;
+}
+
+button,
+input {
+  font: inherit;
+  color: inherit;
+}
+
+/* Buttons: raised (brand.css) with .tomato for the main action. */
+.button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  height: 42px;
+  padding: 0 14px;
+  border-radius: 12px;
+  font-weight: 700;
+  text-decoration: none;
+}
+.button.danger {
+  color: var(--danger);
+}
+
+.field {
+  width: 100%;
+  height: 44px;
+  padding: 0 12px;
+  border: 2px solid var(--edge);
+  border-radius: 12px;
+  background: var(--field);
+  font-size: 16px;
+  transition: box-shadow var(--hover) var(--ease-out);
+}
+.field:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 3px var(--tomato-glow);
+  border-color: var(--tomato);
+}
+.field[aria-invalid='true'] {
+  border-color: var(--danger);
+}
+
+.label {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.error {
+  font-size: 13px;
+  line-height: 20px;
+  color: var(--danger);
+}
+
+.spin {
+  animation: spin 900ms linear infinite;
+}
+
+.rise {
+  animation: rise var(--enter) var(--ease-out) both;
+}
+
+@keyframes spin {
+  to {
+    rotate: 1turn;
+  }
+}
+
+@keyframes rise {
+  from {
+    opacity: 0;
+    translate: 0 6px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .rise {
+    animation: fade 120ms ease both;
+  }
+}
+
+@keyframes fade {
+  from {
+    opacity: 0;
+  }
+}
+
+h1 {
+  font-family: var(--font-display);
+  font-weight: var(--weight-display);
+}

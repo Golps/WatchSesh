@@ -1,0 +1,189 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { openRoom, step, type Room } from '../packages/shared/src/index';
+import { newSeat, SOCKETS_PER_ROOM, WATCHERS_PER_ROOM } from '../apps/server/src/seat';
+import { FakeSocket, roomWith, type Inspect } from './helpers/fake-room';
+
+const allowed: Inspect = async () => ({
+  policy: { mode: 'public', callsEnabled: true },
+  valid: [],
+});
+
+let nextId = 0;
+const send = async (
+  server: { onMessage(socket: never, frame: string): Promise<void> },
+  socket: FakeSocket,
+  op: string,
+  args?: unknown,
+) => {
+  await server.onMessage(socket as never, JSON.stringify({ id: ++nextId, op, args }));
+  return socket.sent.at(-1);
+};
+
+test('whoever leaves the room has their call sessions closed, even without a goodbye', async () => {
+  const { server, socket, stored } = await roomWith({ now: allowed });
+  stored.set('call-session:sams-session', 'sam');
+  stored.set('call-session:someone-elses', 'alex');
+  assert.equal((await send(server, socket, 'leave'))?.['ok'], true);
+  assert.ok(stored.has('retired-call:sams-session'));
+  assert.equal(stored.has('retired-call:someone-elses'), false);
+});
+
+test('a full room makes space for a new connection by dropping one that never joined', async () => {
+  const { server, sockets, socket } = await roomWith({ now: allowed });
+  const now = Date.now();
+  const pending = Array.from(
+    { length: SOCKETS_PER_ROOM - 1 },
+    (_, index) =>
+      new FakeSocket({ ...newSeat(now), admitBy: now + 1_000 + index }, `pending-${index}`),
+  );
+  sockets.push(...pending);
+  const newcomer = new FakeSocket(newSeat(now), 'newcomer');
+  sockets.push(newcomer);
+  await server.onConnect(newcomer as never, { request: new Request('https://rooms/') } as never);
+  assert.equal(newcomer.closed, null);
+  assert.equal(pending[0]!.closed, 'Room busy');
+  assert.equal(pending[1]!.closed, null);
+  assert.equal(socket.closed, null);
+});
+
+test('a room full of people who all joined or watch still turns a new connection away', async () => {
+  const { server, sockets } = await roomWith({ now: allowed });
+  const now = Date.now();
+  for (let index = 0; index < SOCKETS_PER_ROOM - 1; index += 1)
+    sockets.push(new FakeSocket({ ...newSeat(now), lobbyName: 'Viewer' }, `viewer-${index}`));
+  const newcomer = new FakeSocket(newSeat(now), 'newcomer');
+  sockets.push(newcomer);
+  await server.onConnect(newcomer as never, { request: new Request('https://rooms/') } as never);
+  assert.equal(newcomer.closed, 'J02');
+});
+
+test('website viewers are capped so players coming back always fit', async () => {
+  const { server, sockets } = await roomWith({ now: allowed });
+  const now = Date.now();
+  const watch = { code: 'QA234DEFGH', name: 'Viewer' };
+  for (let index = 0; index < WATCHERS_PER_ROOM; index += 1) {
+    const viewer = new FakeSocket(newSeat(now), `viewer-${index}`);
+    sockets.push(viewer);
+    assert.equal((await send(server, viewer, 'watch', watch))?.['ok'], true);
+  }
+  const extra = new FakeSocket(newSeat(now), 'extra');
+  sockets.push(extra);
+  assert.deepEqual(await send(server, extra, 'watch', watch), {
+    re: nextId,
+    ok: false,
+    code: 'J02',
+  });
+  // Someone already watching can ask again (a refresh of what they see).
+  assert.equal((await send(server, sockets[1]!, 'watch', watch))?.['ok'], true);
+});
+
+test('a join that cannot be saved leaves the connection as it was', async () => {
+  const { server, sockets, storage, stored } = await roomWith({ now: allowed });
+  const newcomer = new FakeSocket(newSeat(Date.now()), 'newcomer');
+  sockets.push(newcomer);
+  const put = storage.put;
+  storage.put = async () => {
+    throw new Error('storage is full');
+  };
+  const refused = await send(server, newcomer, 'join', { code: 'QA234DEFGH', name: 'Alex' });
+  storage.put = put;
+  assert.equal(refused?.['ok'], false);
+  assert.equal(newcomer.state.memberId, null);
+  assert.equal((stored.get('sesh') as { room: Room }).room.members.length, 1);
+  // Once storage works again the same connection joins normally.
+  assert.equal(
+    (await send(server, newcomer, 'join', { code: 'QA234DEFGH', name: 'Alex' }))?.['ok'],
+    true,
+  );
+  assert.equal((stored.get('sesh') as { room: Room }).room.members.length, 2);
+});
+
+test('a rejoin whose answer was lost can be made again with the same token', async () => {
+  const { server, sockets, socket } = await roomWith({ now: allowed });
+  const join = (from: FakeSocket, token?: string) =>
+    send(server, from, 'join', { code: 'QA234DEFGH', name: 'Alex', ...(token ? { token } : {}) });
+  const first = new FakeSocket(newSeat(Date.now()), 'first');
+  sockets.push(first);
+  const seat = (await join(first))?.['value'] as { memberId: string; token: string };
+  // The browser reconnects and rejoins; that answer never reaches it.
+  const second = new FakeSocket(newSeat(Date.now()), 'second');
+  sockets.push(second);
+  assert.equal((await join(second, seat.token))?.['ok'], true);
+  second.readyState = 3;
+  const third = new FakeSocket(newSeat(Date.now()), 'third');
+  sockets.push(third);
+  const again = await join(third, seat.token);
+  assert.equal(again?.['ok'], true);
+  assert.equal((again!['value'] as { memberId: string }).memberId, seat.memberId);
+  assert.equal(socket.closed, null);
+});
+
+/** A stored room with two members in a voice call, last reported `ago` ms back. */
+function callRoom(budgetHeardAgo: number): Map<string, unknown> {
+  const now = Date.now();
+  let room = openRoom(
+    'QA234DEFGH',
+    { service: 'netflix', mediaId: '1', title: '', pos: 0, playing: false, control: 'everyone' },
+    now,
+  );
+  for (const id of ['sam', 'alex']) {
+    room = step(room, { kind: 'join', id, name: id, key: `key-${id}` }, now);
+    room = step(
+      room,
+      {
+        kind: 'call',
+        id,
+        call: { audio: { sessionId: `s-${id}`, trackName: 'mic' }, video: null, muted: false },
+      },
+      now,
+    );
+  }
+  return new Map<string, unknown>([
+    ['sesh', { room, rev: 1 }],
+    ['access-members', { sam: null, alex: null }],
+    ['call-since', now - 6 * 60_000],
+    ['call-seen', { sam: now, alex: now }],
+    ['budget-heard', { at: now - budgetHeardAgo, allowance: 'video' }],
+  ]);
+}
+
+const silentBudget = {
+  REALTIME_BUDGET: {
+    idFromName: () => 'budget',
+    get: () => ({
+      record: async () => {
+        throw new Error('budget unreachable');
+      },
+    }),
+  },
+};
+const inCall = (stored: Map<string, unknown>) =>
+  (stored.get('sesh') as { room: Room }).room.members.filter((each) => each.call).length;
+
+test('a call outlives one usage report the budget never answered, also after hibernation', async () => {
+  const stored = callRoom(6 * 60_000);
+  const { server } = await roomWith({ now: allowed }, stored, silentBudget);
+  await server.onAlarm();
+  assert.equal(inCall(stored), 2);
+});
+
+test('a call ends once the budget has been silent for longer than two reports', async () => {
+  const stored = callRoom(12 * 60_000);
+  const { server } = await roomWith({ now: allowed }, stored, silentBudget);
+  await server.onAlarm();
+  assert.equal(inCall(stored), 0);
+});
+
+test('members whose connections went with a restart are missed instead of holding their spot forever', async () => {
+  const stored = callRoom(0);
+  // Only sam's connection is back when the room starts again.
+  const { server } = await roomWith({ now: allowed }, stored);
+  const members = () => (stored.get('sesh') as { room: Room }).room.members;
+  assert.equal(members().find((each) => each.id === 'sam')?.goneSince, null);
+  assert.notEqual(members().find((each) => each.id === 'alex')?.goneSince, null);
+  // Their spot is kept for the usual grace, so reconnecting brings them back.
+  assert.equal(members().length, 2);
+  await server.onAlarm();
+  assert.equal(members().length, 2);
+});

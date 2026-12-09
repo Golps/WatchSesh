@@ -1,0 +1,21 @@
+{
+  "name": "@watchsesh/shared",
+  "version": "0.1.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./brand.css": "./src/brand/brand.css",
+    "./press": "./src/brand/press.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "zod": "catalog:"
+  },
+  "devDependencies": {
+    "typescript": "^6.0.3"
+  }
+}

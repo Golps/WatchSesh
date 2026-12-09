@@ -1,0 +1,47 @@
+# Logs
+logs
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+lerna-debug.log*
+
+node_modules
+.output
+stats.html
+stats-*.json
+.wxt
+.wrangler
+.partykit
+.wrangler
+web-ext.config.ts
+apps/extension/.env
+apps/extension/.env.local
+
+# Editor directories and files
+.vscode/*
+!.vscode/extensions.json
+.idea
+.DS_Store
+*.suo
+*.ntvs*
+*.njsproj
+*.sln
+*.sw?
+
+work/
+apps/web/dist/
+apps/safari/build/
+.env
+.env.*
+!.env.example
+!**/.env.example
+apps/web/public/downloads/
+
+# Private local project handoff
+/HANDOFF.md
+
+# Local service controls and credentials
+/.private/
+**/.dev.vars*

@@ -1,0 +1,294 @@
+import { SERVICES, type ServiceId } from '@watchsesh/shared';
+import type { ContentScriptContext } from 'wxt/utils/content-script-context';
+import { onMessage, sendMessage, type Follow, type PlayerState } from '../messaging';
+import { browser } from 'wxt/browser';
+import { showTitle } from '../utils/media-title';
+import { PlayerSync, type PlayerControls } from './player-sync';
+import { loadingShow, watchWaits } from './waits';
+import { isSeekGesture } from './seek-gesture';
+
+/** What one streaming site's watch page needs to provide. */
+export type PlayerService = {
+  readonly id: ServiceId;
+  video(): HTMLVideoElement | null;
+  controls(video: () => HTMLVideoElement | null): PlayerControls;
+  /** Showing an ad instead of the media. */
+  ad?(): boolean;
+  /** The site has replaced the player with its own screen, e.g. an error. */
+  stopped?(): boolean;
+  /** Authoritative content identity/readiness, including navigation and ad guards. */
+  ready?(video: HTMLVideoElement): boolean;
+  navigate?(mediaId: string): Promise<boolean>;
+  /** Extra watchers the site needs; `following` says whether this tab plays a sesh. */
+  install?(ctx: ContentScriptContext, following: () => boolean): void;
+};
+
+const EVENTS = [
+  'play',
+  'pause',
+  'seeked',
+  'loadstart',
+  'emptied',
+  'loadedmetadata',
+  'durationchange',
+  'ratechange',
+];
+const TICK_EVERY = 250;
+// Safari suspends an idle extension background even with its room socket open,
+// and the room then counts the viewer as gone. A message from the sesh's tab
+// this often keeps the background running, or brings it straight back.
+const ALIVE_EVERY = 10_000;
+const SESH_TAB_PORT = 'sesh-tab';
+const HAVE_METADATA = 1;
+
+const hidden = (): boolean => document.visibilityState === 'hidden';
+
+/**
+ * Runs on a streaming site's pages: finds the player, knows which media it
+ * really has loaded, and keeps it in sync while this tab is the sesh's.
+ * `playRefused` hears when the browser won't let the player start until the
+ * viewer clicks the page, and when that has passed.
+ */
+export function runWatchPage(
+  ctx: ContentScriptContext,
+  service: PlayerService,
+  playRefused: (refused: boolean) => void = () => undefined,
+): void {
+  const site = SERVICES[service.id];
+  let video: HTMLVideoElement | null = null;
+  // The URL changes before the player loads the new media, so a media id
+  // counts only once the player has loaded something since it changed.
+  let loadedFor: string | null = null;
+  let follow: Follow | null = null;
+  let arrivedAt: string | null = null;
+  // The media this page's player has already played in the sesh. Until then it
+  // is still arriving (joining, reloading, a new episode) and catches up by
+  // itself; only a player that was in the sesh can hold everyone by buffering.
+  let syncedFor: string | null = null;
+  let lastClock: number | null = null;
+
+  const pageMedia = (): string | null => site.mediaIn(new URL(location.href));
+
+  /** The video, when it is showing the page's media and can be trusted. */
+  function ready(): HTMLVideoElement | null {
+    const media = pageMedia();
+    if (!video || media === null || service.stopped?.()) return null;
+    // A service with its own identity gate must not also wait indefinitely for
+    // a generic metadata event it may have missed. Netflix retains that gate.
+    if (service.ready ? !service.ready(video) : loadedFor !== media || service.ad?.()) return null;
+    return video.readyState >= HAVE_METADATA && Number.isFinite(video.currentTime) ? video : null;
+  }
+
+  function read(): PlayerState | null {
+    const current = ready();
+    const mediaId = pageMedia();
+    if (!current || mediaId === null) return null;
+    return {
+      service: service.id,
+      mediaId,
+      title: showTitle(document.title, '', service.id),
+      pos: Math.round(current.currentTime * 1000) / 1000,
+      playing: !current.paused,
+    };
+  }
+
+  const sync = new PlayerSync(
+    // Sync only drives the player while it shows what the room is playing.
+    () => (follow && pageMedia() === follow.line.mediaId ? ready() : null),
+    service.controls(() => video),
+    {
+      intent: (intent) => {
+        const state = read();
+        if (state)
+          void sendMessage('player:intent', {
+            ...intent,
+            mediaId: state.mediaId,
+            title: state.title,
+          }).catch(() => undefined);
+      },
+      ready: (seq) => void sendMessage('player:ready', seq).catch(() => undefined),
+    },
+    hidden,
+  );
+
+  const manualSeek = (event: Event): void => {
+    if (!event.isTrusted || !follow || !(event.target instanceof Element)) return;
+    if (event instanceof KeyboardEvent && (event.altKey || event.ctrlKey || event.metaKey)) return;
+    if (
+      isSeekGesture(
+        service.id,
+        event.target,
+        event instanceof KeyboardEvent ? event.key : undefined,
+      )
+    )
+      sync.userSeeking();
+  };
+  ctx.addEventListener(document, 'pointerdown', manualSeek, { capture: true });
+  ctx.addEventListener(document, 'keydown', manualSeek, { capture: true });
+
+  /** Notes when the player has really played the room's media: its clock moved between two ticks. */
+  function notePlayed(): void {
+    const current = follow && pageMedia() === follow.line.mediaId ? ready() : null;
+    if (!follow || !current || current.paused || sync.seeking) {
+      lastClock = null;
+      return;
+    }
+    if (lastClock !== null && current.currentTime > lastClock) syncedFor = follow.line.mediaId;
+    lastClock = current.currentTime;
+  }
+
+  /** Tells the background once when the player is ready on media the room isn't playing. */
+  function checkArrival(): void {
+    const state = read();
+    if (!follow || !state || state.mediaId === follow.line.mediaId || arrivedAt === state.mediaId)
+      return;
+    arrivedAt = state.mediaId;
+    void sendMessage('player:arrived', state).catch(() => undefined);
+  }
+
+  function onPlayerEvent(event: Event): void {
+    switch (event.type) {
+      case 'loadstart':
+      case 'emptied':
+        loadedFor = null;
+        return;
+      case 'loadedmetadata':
+      case 'durationchange':
+        loadedFor = pageMedia();
+        checkArrival();
+        sync.tick();
+        return;
+      case 'ratechange':
+        sync.rateChanged();
+        return;
+      default:
+        sync.noticed(event.type as 'play' | 'pause' | 'seeked');
+    }
+  }
+
+  function bind(): void {
+    const found = service.video();
+    if (found === video) return;
+    for (const type of EVENTS) video?.removeEventListener(type, onPlayerEvent);
+    video = found;
+    loadedFor = found && found.readyState >= HAVE_METADATA ? pageMedia() : null;
+    for (const type of EVENTS) video?.addEventListener(type, onPlayerEvent);
+    checkArrival();
+  }
+
+  // Players get replaced as people move between titles; the page is watched
+  // only to notice that, never to report.
+  let frame: number | null = null;
+  const observer = new MutationObserver(() => {
+    frame ??= ctx.requestAnimationFrame(() => {
+      frame = null;
+      bind();
+    });
+  });
+  observer.observe(document.documentElement, { childList: true, subtree: true });
+  const moved = (): void => {
+    if (pageMedia() !== loadedFor) loadedFor = null;
+    arrivedAt = null;
+    bind();
+    void sendMessage('page:loaded', undefined).catch(() => undefined);
+  };
+  ctx.addEventListener(window, 'wxt:locationchange', moved);
+  ctx.addEventListener(window, 'popstate', moved);
+  let refused = false;
+  ctx.setInterval(() => {
+    sync.tick();
+    checkArrival();
+    notePlayed();
+    const now = sync.playRefused && !hidden();
+    if (now !== refused) playRefused((refused = now));
+  }, TICK_EVERY);
+
+  // A port held open keeps the background from idling between those messages,
+  // which matters once the browser slows this tab's timers.
+  let port: ReturnType<typeof browser.runtime.connect> | null = null;
+  const holdPort = (): void => {
+    if (port || !follow) return;
+    try {
+      const opened = browser.runtime.connect({ name: SESH_TAB_PORT });
+      opened.onDisconnect.addListener(() => {
+        if (port === opened) port = null;
+      });
+      port = opened;
+    } catch {
+      // The extension was reloaded under this page; the next page load reconnects.
+    }
+  };
+  const dropPort = (): void => {
+    port?.disconnect();
+    port = null;
+  };
+  ctx.setInterval(() => {
+    if (!follow) return;
+    holdPort();
+    void sendMessage('page:alive', undefined).catch(() => undefined);
+  }, ALIVE_EVERY);
+
+  ctx.onInvalidated(
+    onMessage('sync:follow', ({ data }) => {
+      bind();
+      follow = data;
+      holdPort();
+      sync.follow(data);
+      checkArrival();
+    }),
+  );
+  ctx.onInvalidated(
+    onMessage('sync:stop', () => {
+      follow = null;
+      arrivedAt = null;
+      syncedFor = null;
+      dropPort();
+      sync.stop();
+    }),
+  );
+  ctx.onInvalidated(
+    onMessage('sync:navigate', async ({ data }) => {
+      if (data.service !== service.id || !site.validMedia(data.mediaId) || !service.navigate)
+        return false;
+      return service.navigate(data.mediaId);
+    }),
+  );
+  ctx.onInvalidated(
+    onMessage('sync:read', () => {
+      bind();
+      return read();
+    }),
+  );
+  ctx.onInvalidated(
+    watchWaits({
+      video: () => (follow && syncedFor !== null && syncedFor === pageMedia() ? ready() : null),
+      hidden,
+      ad: () => follow !== null && (service.ad?.() ?? false),
+      seeking: () => sync.seeking,
+      loading: () =>
+        syncedFor !== null &&
+        syncedFor === pageMedia() &&
+        loadingShow({
+          following: follow !== null,
+          watchPage: pageMedia() !== null,
+          video: video !== null,
+          stopped: service.stopped?.() ?? false,
+          ready: ready() !== null,
+        }),
+      report: (wait) => {
+        void sendMessage('player:wait', wait).catch(() => undefined);
+      },
+    }),
+  );
+  service.install?.(ctx, () => follow !== null);
+
+  ctx.onInvalidated(() => {
+    dropPort();
+    observer.disconnect();
+    sync.stop();
+    for (const type of EVENTS) video?.removeEventListener(type, onPlayerEvent);
+  });
+  bind();
+  // Register first: the background may answer immediately, before Netflix loads.
+  void sendMessage('page:loaded', undefined).catch(() => undefined);
+}

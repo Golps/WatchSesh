@@ -1,0 +1,472 @@
+import { positionAt, waitsForStart, type ArgsOf, type Timeline } from '@watchsesh/shared';
+import type { Follow } from '../messaging';
+import { MOVED_SEC, STALL_AFTER } from './waits';
+
+/** The player controls a service offers. */
+export type PlayerControls = {
+  play(): void;
+  pause(): void;
+  /** Seeks without changing whether the player is playing. */
+  seek(sec: number): void;
+  setRate(rate: number): void;
+  /** Cancel deferred commands owned by the service driver. */
+  cancel?(): void;
+};
+
+/**
+ * The video element facts sync reads. Not `readyState`: Safari reports it low
+ * while Netflix plays fine, so the video's clock is watched instead.
+ */
+export type VideoState = Pick<HTMLVideoElement, 'currentTime' | 'paused' | 'muted' | 'volume'> &
+  Partial<Pick<HTMLVideoElement, 'playbackRate' | 'buffered'>>;
+
+export type SyncHooks = {
+  intent(intent: Omit<ArgsOf<'intent'>, 'mediaId' | 'title'>): void;
+  ready(seq: number): void;
+};
+
+// A playing player further off than this seeks; closer, it changes speed.
+export const SEEK_SEC = 1.5;
+// A paused player aims to within a frame or two, so everyone starts on the same
+// frame. Netflix lands seeks on keyframes, so it gets one try per line, and
+// wherever that lands (within SEEK_SEC) stands; the start nudges out the rest.
+const PAUSED_SEC = 0.1;
+// A buffered player joining a running group can align once without rebuffering.
+// Nudging alone can take over ten seconds to close a one-second starting gap.
+const JOIN_ALIGNMENT_SEC = 0.25;
+// Seeks aim ahead by the time they take, but never so far that an overshoot
+// needs another seek: anything under SEEK_SEC is left to speed nudging.
+const MAX_AIM_MS = 1_000;
+// Speed nudging starts past START and stops under STOP, so it doesn't flicker,
+// and closes the gap over about two seconds at no more than 10% off normal speed.
+// Browsers keep the pitch at these rates.
+const NUDGE = { start: 0.08, stop: 0.02, windowSec: 2, maxChange: 0.1 } as const;
+const RATE_STEP = 0.025;
+// How long to wait before asking a player that ignored `play` again (autoplay rules).
+const PLAY_RETRY_MS = 1_000;
+// A player still paused this long after the room started is refused, which is
+// what browsers do to video with sound before the viewer has clicked the page.
+const PLAY_REFUSED_AFTER = 2_500;
+// A seek whose `seeked` never comes stops blocking sync after this long.
+const SEEK_GIVE_UP_MS = 5_000;
+// An intent whose answer never comes stops blocking sync after this long.
+const INTENT_GIVE_UP_MS = 3_000;
+// Services start their own player for a while after it loads (autoplay, a
+// resumed position, a pre-roll ending). A play then without the viewer's own
+// click or key is the service's, so it is put back instead of starting the room.
+export const SETTLE_MS = 8_000;
+// A playing player that needs another seek soon after the last one is losing
+// time to the seeks themselves (each one rebuffers), so it waits longer before
+// each next try: 4 s, 8 s, 16 s, then every 30 s. A minute without needing
+// one starts the count over.
+const RESEEK_BACKOFF = { firstMs: 4_000, maxMs: 30_000, forgetMs: 60_000 } as const;
+
+function bufferedAt(ranges: TimeRanges | undefined, pos: number): boolean {
+  if (!ranges) return false;
+  for (let i = 0; i < ranges.length; i++) {
+    if (ranges.start(i) <= pos && pos < ranges.end(i)) return true;
+  }
+  return false;
+}
+
+/** Speed that pulls a playing video back onto the line; `drift` > 0 means ahead. */
+export function nudgeRate(drift: number, nudging: boolean): number {
+  const size = Math.abs(drift);
+  if (size > SEEK_SEC || size < (nudging ? NUDGE.stop : NUDGE.start)) return 1;
+  const change = Math.min(NUDGE.maxChange, size / NUDGE.windowSec);
+  return drift > 0 ? 1 - change : 1 + change;
+}
+
+/**
+ * The page's transient user activation, which a click or key press gives and
+ * a script's own play() doesn't. Without the API (old Safari), assume the viewer.
+ */
+function viewerGesture(): boolean {
+  const activation = (
+    globalThis.navigator as { userActivation?: { isActive: boolean } } | undefined
+  )?.userActivation;
+  return activation ? activation.isActive : true;
+}
+
+type Target = { readonly playing: boolean; readonly pos: number };
+
+/** Where `line` wants a player at room time `now`. */
+export function targetAt(line: Timeline, now: number): Target {
+  if (line.rate === 0 || waitsForStart(line, now)) return { playing: false, pos: line.pos };
+  return { playing: true, pos: positionAt(line, now) };
+}
+
+/**
+ * Keeps one player on the room's timeline, right beside the player so it acts
+ * without a round trip through the background.
+ *
+ * It tells its own commands from the viewer's by state, not by timing: after
+ * a play, pause or seek, the player either matches what sync asked for (an
+ * echo) or it doesn't (the viewer did something). Only the viewer's changes
+ * become intents for the room; in a host-only sesh they snap back instead.
+ */
+export class PlayerSync {
+  #follow: Follow | null = null;
+  #unavailable = false;
+  #needsGroupAlignment = true;
+  #viewerSeekUntil = 0;
+  #viewerSeekPlaying: boolean | null = null;
+  /** The play state sync last asked for. */
+  #asked: boolean | null = null;
+  #seekingSince: number | null = null;
+  /** How long this player's seeks take, learned as they happen. */
+  #seekMs = 800;
+  #lastPlayTry = -Infinity;
+  /** Since when the player has stayed paused while the room plays. */
+  #refusedSince: number | null = null;
+  #nudging = false;
+  /** The speed last given to the player. */
+  #rate = 1;
+  #readySent = -1;
+  /** The line this player last made a positioning seek for. */
+  #seekedFor = -1;
+  /** The video clock's last move, to tell a stalled player from a playing one. */
+  #moved: { pos: number; at: number } | null = null;
+  #startTimer: ReturnType<typeof setTimeout> | null = null;
+  #startFor = -1;
+  /** An intent is on its way; the room's answer replaces the line. */
+  #awaiting: { seq: number; since: number } | null = null;
+  /** Catch-up seeks made while playing since the player was last in sync. */
+  #catchUps: { count: number; last: number } = { count: 0, last: -Infinity };
+  /** Until when a play without the viewer's own gesture belongs to the service. */
+  #settleUntil = 0;
+
+  constructor(
+    private readonly video: () => VideoState | null,
+    private readonly controls: PlayerControls,
+    private readonly hooks: SyncHooks,
+    private readonly hidden: () => boolean,
+    /** Whether the viewer just clicked or pressed a key on the page. */
+    private readonly gesture: () => boolean = viewerGesture,
+  ) {}
+
+  get following(): boolean {
+    return this.#follow !== null;
+  }
+
+  /** A seek sync asked for is still landing. */
+  get seeking(): boolean {
+    return this.#seekingSince !== null;
+  }
+
+  /** The room plays but this player won't start; only the viewer's own click can start it. */
+  get playRefused(): boolean {
+    return this.#refusedSince !== null && Date.now() - this.#refusedSince >= PLAY_REFUSED_AFTER;
+  }
+
+  follow(next: Follow): void {
+    const changed = next.line.seq !== this.#follow?.line.seq;
+    const firstPeer = this.#follow?.alone && !next.alone;
+    if (!this.#follow) this.#settleUntil = Date.now() + SETTLE_MS;
+    this.#follow = next;
+    if (this.#awaiting && next.line.seq !== this.#awaiting.seq) this.#awaiting = null;
+    if (changed || firstPeer) this.tick();
+  }
+
+  stop(): void {
+    this.#follow = null;
+    this.#needsGroupAlignment = true;
+    this.#viewerSeekUntil = 0;
+    this.#viewerSeekPlaying = null;
+    this.#unavailable = false;
+    this.#awaiting = null;
+    this.#asked = null;
+    this.#cancelStart();
+    this.#release();
+    this.controls.cancel?.();
+    this.#seekingSince = null;
+    this.#readySent = -1;
+    this.#seekedFor = -1;
+    this.#lastPlayTry = -Infinity;
+    this.#refusedSince = null;
+    this.#moved = null;
+    this.#catchUps = { count: 0, last: -Infinity };
+    this.#settleUntil = 0;
+  }
+
+  /** The room currently runs at 1×; preserve sync corrections, reject local speed drift. */
+  rateChanged(): void {
+    const video = this.video();
+    if (!this.#follow || !video || video.playbackRate === undefined) return;
+    if (Math.abs(video.playbackRate - this.#rate) > 0.001) this.controls.setRate(this.#rate);
+  }
+
+  /** A trusted gesture on the service's seek controls, before its seeked event. */
+  userSeeking(): void {
+    this.#needsGroupAlignment = false;
+    const video = this.video();
+    const line = this.#follow?.line;
+    // A cued start and a service's scrub gesture can pause the element without
+    // changing the room's play intention. An outstanding viewer pause wins.
+    this.#viewerSeekPlaying = video
+      ? this.#awaiting
+        ? !video.paused
+        : !video.paused || !!line?.hold || line?.rate === 1
+      : null;
+    this.#viewerSeekUntil = Date.now() + SEEK_GIVE_UP_MS;
+    this.#seekingSince = null;
+    this.#awaiting = null;
+  }
+
+  /** A play, pause or seek the player reported. */
+  noticed(event: 'play' | 'pause' | 'seeked'): void {
+    const follow = this.#follow;
+    const video = this.video();
+    if (!follow) return;
+    if (!video) {
+      this.#unavailable = true;
+      return;
+    }
+    if (this.#unavailable) {
+      // The first event after an ad/loading interval belongs to the service,
+      // not a viewer changing the shared timeline. Reconcile once first.
+      this.#recover();
+      if (
+        !(event === 'seeked' && this.#viewerSeekUntil > 0 && this.#viewerSeekUntil >= Date.now())
+      ) {
+        this.tick();
+        return;
+      }
+    }
+    if (event === 'seeked' && this.#viewerSeekUntil > 0 && this.#viewerSeekUntil >= Date.now()) {
+      this.#viewerSeekUntil = 0;
+      if (!follow.mayControl) {
+        this.tick();
+        return;
+      }
+      const playing = this.#viewerSeekPlaying ?? (!video.paused || follow.line.hold);
+      this.#viewerSeekPlaying = null;
+      this.#awaiting = { seq: follow.line.seq, since: Date.now() };
+      this.hooks.intent({
+        pos: video.currentTime,
+        playing,
+        rolling: !video.paused,
+        at: Date.now() + follow.offset,
+      });
+      return;
+    }
+    if (event === 'seeked' && this.#seekingSince !== null) {
+      const took = Date.now() - this.#seekingSince;
+      this.#seekMs = Math.round(0.7 * this.#seekMs + 0.3 * Math.min(took, SEEK_GIVE_UP_MS));
+      this.#seekingSince = null;
+      // This completion belongs to our command even when the service snaps
+      // to a distant keyframe. Rebroadcasting that decoder landing creates a
+      // new room cue and can send every viewer into another buffering seek.
+      // A paused decoder can start immediately. A running one keeps its normal correction cadence.
+      if (video.paused) this.tick();
+      return;
+    }
+    if (this.#seekingSince !== null) return;
+
+    const now = Date.now() + follow.offset;
+    const want = targetAt(follow.line, now);
+    const playing = !video.paused;
+    let changed: boolean;
+    if (event === 'seeked') changed = Math.abs(video.currentTime - want.pos) > SEEK_SEC;
+    else if (playing === this.#asked || playing === want.playing) changed = false;
+    // A player waiting for a scheduled start that plays early is only early.
+    else changed = !(playing && follow.line.rate === 1);
+    // Browsers pause silent media in a hidden tab on their own; switching away
+    // is never a reason to pause everyone.
+    if (changed && event === 'pause' && this.hidden() && (video.muted || video.volume === 0)) {
+      changed = false;
+    }
+    if (!changed) return;
+    if (event === 'play' && Date.now() < this.#settleUntil && !this.gesture()) {
+      this.tick();
+      return;
+    }
+
+    if (!follow.mayControl) {
+      this.tick();
+      return;
+    }
+    this.#asked = playing;
+    this.#awaiting = { seq: follow.line.seq, since: Date.now() };
+    this.hooks.intent({ pos: video.currentTime, playing, rolling: playing, at: now });
+  }
+
+  /** Called a few times a second, and whenever the line changes. */
+  tick(): void {
+    const follow = this.#follow;
+    const video = this.video();
+    if (!follow) return;
+    if (!video) {
+      this.#unavailable = true;
+      return;
+    }
+    if (this.#unavailable) this.#recover();
+    if (this.#viewerSeekUntil > Date.now()) return;
+    this.#viewerSeekUntil = 0;
+    this.#viewerSeekPlaying = null;
+    this.rateChanged();
+    const clock = Date.now();
+    if (!video.paused || !targetAt(follow.line, clock + follow.offset).playing)
+      this.#refusedSince = null;
+    if (this.#awaiting && clock - this.#awaiting.since < INTENT_GIVE_UP_MS) return;
+    this.#awaiting = null;
+    if (this.#seekingSince !== null && clock - this.#seekingSince < SEEK_GIVE_UP_MS) return;
+    this.#seekingSince = null;
+
+    const line = follow.line;
+    const now = clock + follow.offset;
+    const want = targetAt(line, now);
+
+    if (!want.playing) {
+      if (!follow.alone) this.#needsGroupAlignment = false;
+      this.#release();
+      this.#moved = null;
+      if (!video.paused) this.#command(false);
+      const off = Math.abs(video.currentTime - want.pos);
+      if (off > PAUSED_SEC && this.#seekedFor !== line.seq) {
+        this.#seekedFor = line.seq;
+        this.#seek(want.pos);
+        return;
+      }
+      if (line.hold && off <= SEEK_SEC && this.#readySent !== line.seq) {
+        this.#readySent = line.seq;
+        this.hooks.ready(line.seq);
+      }
+      if (line.rate === 1) this.#scheduleStart(line, follow.offset);
+      return;
+    }
+
+    // Playing. A stalled player is the room's to wait for, not ours to push.
+    if (this.#stalled(video, clock)) return;
+    const drift = video.currentTime - want.pos;
+    const firstGroupTick = this.#needsGroupAlignment && !follow.alone && !this.hidden();
+    if (firstGroupTick) this.#needsGroupAlignment = false;
+    const alignOnJoin =
+      firstGroupTick &&
+      Math.abs(drift) > JOIN_ALIGNMENT_SEC &&
+      bufferedAt(video.buffered, want.pos);
+    // A paused decoder may land on a keyframe outside the tolerance. Once
+    // positioned for this line, let it play before attempting more correction;
+    // otherwise every tick returns here and it can remain paused forever.
+    if (
+      (alignOnJoin || Math.abs(drift) > SEEK_SEC) &&
+      !(video.paused && this.#seekedFor === line.seq)
+    ) {
+      this.#release();
+      if (follow.alone && follow.mayControl && !video.paused) {
+        // Nobody to keep up with: the room follows this player.
+        this.#awaiting = { seq: line.seq, since: clock };
+        this.hooks.intent({ pos: video.currentTime, playing: true, rolling: true, at: now });
+        return;
+      }
+      // A hidden tab catches up once the viewer is back: browsers throttle
+      // hidden players, so a seek there would only rebuffer.
+      if (this.hidden() || !this.#mayCatchUp(clock)) return;
+      // Aim where the line will be once the seek has landed.
+      this.#seekedFor = line.seq;
+      // A seek into decoded/buffered media lands quickly. An 800 ms network
+      // allowance here otherwise leaves the new viewer ahead for several seconds.
+      const lead = bufferedAt(video.buffered, want.pos)
+        ? 0
+        : Math.min(this.#seekMs, MAX_AIM_MS) / 1000;
+      this.#seek(want.pos + lead);
+      return;
+    }
+    if (video.paused) {
+      if (this.hidden() && (video.muted || video.volume === 0)) return;
+      this.#refusedSince ??= clock;
+      if (clock - this.#lastPlayTry >= PLAY_RETRY_MS) {
+        this.#command(true);
+      }
+      return;
+    }
+    // Alone, the room follows this player, so there is nothing to catch up to.
+    const rate = follow.alone && follow.mayControl ? 1 : nudgeRate(drift, this.#nudging);
+    if (rate === 1) this.#release();
+    else {
+      this.#nudging = true;
+      this.#setRate(rate);
+    }
+  }
+
+  #recover(): void {
+    this.#unavailable = false;
+    this.#settleUntil = Date.now() + SETTLE_MS;
+    this.#asked = null;
+    this.#awaiting = null;
+    this.#seekingSince = null;
+    this.#moved = null;
+    this.#seekedFor = -1;
+    this.#readySent = -1;
+    this.#refusedSince = null;
+  }
+
+  #command(playing: boolean): void {
+    this.#asked = playing;
+    if (playing) {
+      this.#lastPlayTry = Date.now();
+      this.controls.play();
+    } else this.controls.pause();
+  }
+
+  #stalled(video: VideoState, clock: number): boolean {
+    const last = this.#moved;
+    if (video.paused) this.#moved = null;
+    else if (!last || Math.abs(video.currentTime - last.pos) >= MOVED_SEC) {
+      this.#moved = { pos: video.currentTime, at: clock };
+    }
+    return !video.paused && last !== null && clock - this.#moved!.at >= STALL_AFTER;
+  }
+
+  #mayCatchUp(clock: number): boolean {
+    const { last } = this.#catchUps;
+    const count = clock - last > RESEEK_BACKOFF.forgetMs ? 0 : this.#catchUps.count;
+    const wait =
+      count === 0 ? 0 : Math.min(RESEEK_BACKOFF.firstMs * 2 ** (count - 1), RESEEK_BACKOFF.maxMs);
+    if (clock - last < wait) return false;
+    this.#catchUps = { count: count + 1, last: clock };
+    return true;
+  }
+
+  #seek(pos: number): void {
+    this.#moved = null;
+    this.#seekingSince = Date.now();
+    this.controls.seek(pos);
+  }
+
+  // Browsers throttle timers in hidden tabs, so a hidden player may start late;
+  // the next tick then catches it up with a seek.
+  #scheduleStart(line: Timeline, offset: number): void {
+    if (this.#startFor === line.seq) return;
+    this.#cancelStart();
+    this.#startFor = line.seq;
+    this.#startTimer = setTimeout(
+      () => {
+        this.#startTimer = null;
+        if (this.#follow?.line.seq === line.seq) this.tick();
+      },
+      Math.max(0, line.at - offset - Date.now()),
+    );
+  }
+
+  #cancelStart(): void {
+    if (this.#startTimer !== null) clearTimeout(this.#startTimer);
+    this.#startTimer = null;
+    this.#startFor = -1;
+  }
+
+  #release(): void {
+    if (!this.#nudging) return;
+    this.#nudging = false;
+    this.#setRate(1);
+  }
+
+  // Each speed change costs the player work (Netflix can rebuffer on one), so
+  // speeds move in steps and only a new step reaches the player.
+  #setRate(rate: number): void {
+    const step = Math.round(rate / RATE_STEP) / (1 / RATE_STEP);
+    if (Math.abs(step - this.#rate) < RATE_STEP / 2) return;
+    this.#rate = step;
+    this.controls.setRate(step);
+  }
+}

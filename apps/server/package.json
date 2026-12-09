@@ -1,0 +1,22 @@
+{
+  "name": "@watchsesh/server",
+  "version": "0.1.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "scripts": {
+    "dev": "wrangler dev --var TURNSTILE_HOSTNAMES:localhost,127.0.0.1",
+    "deploy": "wrangler deploy",
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "@watchsesh/shared": "workspace:*",
+    "partyserver": "^0.5.10",
+    "partytracks": "0.0.56"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^5.20261025.1",
+    "typescript": "^6.0.3",
+    "wrangler": "^4.154.0"
+  }
+}

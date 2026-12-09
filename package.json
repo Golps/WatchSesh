@@ -1,0 +1,54 @@
+{
+  "name": "watchsesh",
+  "private": true,
+  "homepage": "https://github.com/Golps/WatchSesh",
+  "license": "MIT",
+  "type": "module",
+  "scripts": {
+    "dev:extension": "pnpm --filter @watchsesh/extension dev",
+    "dev:firefox": "pnpm --filter @watchsesh/extension dev:firefox",
+    "dev:server": "pnpm --filter @watchsesh/server exec wrangler dev --config ../../wrangler.jsonc --local",
+    "build": "node scripts/prepare-release.mjs --community",
+    "build:firefox": "pnpm --filter @watchsesh/extension build:firefox",
+    "build:safari": "pnpm --filter @watchsesh/extension build:safari",
+    "lint": "oxlint .",
+    "lint:fix": "oxlint --fix .",
+    "format": "oxfmt .",
+    "format:check": "oxfmt --check .",
+    "typecheck": "pnpm --filter @watchsesh/shared typecheck && pnpm --filter @watchsesh/server typecheck && pnpm --filter @watchsesh/extension check && pnpm --filter @watchsesh/web typecheck",
+    "check": "pnpm lint && pnpm format:check && pnpm typecheck",
+    "postinstall": "pnpm --filter @watchsesh/extension exec wxt prepare",
+    "dev": "pnpm --filter @watchsesh/server exec wrangler dev --config ../../wrangler.jsonc --local",
+    "build:web": "WATCHSESH_EDITION=community pnpm --filter @watchsesh/web build",
+    "build:all": "pnpm build",
+    "deploy": "node scripts/deploy-community.mjs",
+    "test": "tsx --test tests/*.test.ts",
+    "test:integration": "tsx tests/integration.ts",
+    "prepare:release": "pnpm build",
+    "safari:wrapper": "node scripts/safari-wrapper.mjs",
+    "test:server": "pnpm test:community",
+    "test:browser": "pnpm test:community",
+    "build:chrome": "pnpm --filter @watchsesh/extension build",
+    "dev:community": "pnpm --filter @watchsesh/server exec wrangler dev --config ../../wrangler.jsonc --local",
+    "test:community:browser": "node scripts/test-community-browser.mjs",
+    "test:community": "node tests/self-host-run.mjs --browser"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.64.1",
+    "@types/node": "^25.9.3",
+    "fflate": "0.8.3",
+    "oxfmt": "^0.55.0",
+    "oxlint": "^1.89.0",
+    "sharp": "0.35.5",
+    "tsx": "^4.22.4",
+    "typescript": "^6.0.3"
+  },
+  "packageManager": "pnpm@11.25.0",
+  "cloudflare": {
+    "bindings": {
+      "SERVICE_ADMIN_KEY": {
+        "description": "Create a unique owner key (32 to 256 characters) in your password manager. Save it to manage invitations on your own site."
+      }
+    }
+  }
+}

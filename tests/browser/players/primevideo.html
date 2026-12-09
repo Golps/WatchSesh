@@ -1,0 +1,131 @@
+<!doctype html>
+<html>
+  <head>
+    <title>Player fixture - Prime Video</title>
+    <!--
+      Prime Video opens its player (#dv-web-player) over the title page. The video is in .rendererContainer, and subtitles, fullscreen and close sit top right in the hideable top buttons.
+      These follow the names WatchSesh looks for (apps/extension/src/player/players.ts);
+      they are not a recording of the live page, which must still be checked by hand.
+    -->
+    <style>
+      html,
+      body {
+        margin: 0;
+        height: 100%;
+        background: rgb(20, 20, 20);
+      }
+      .fixture-player {
+        display: block;
+        position: absolute;
+        inset: 0;
+        overflow: hidden;
+        background: rgb(0, 0, 0);
+      }
+      .fixture-player video {
+        position: absolute;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+      }
+      .atvwebplayersdk-hideabletopbuttons-container {
+        position: absolute;
+        opacity: 1;
+        transition: opacity 200ms linear;
+      }
+      .fixture-player.hide-controls .atvwebplayersdk-hideabletopbuttons-container {
+        opacity: 0;
+      }
+      .fixture-row {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+      }
+      .fixture-button {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        padding: 0;
+        border: 0;
+        background: none;
+        color: rgb(255, 255, 255);
+        cursor: pointer;
+      }
+      .webPlayerSDKContainer {
+        position: absolute;
+        inset: 0;
+      }
+      .atvwebplayersdk-hideabletopbuttons-container {
+        inset: 24px 24px auto auto;
+      }
+      .fixture-button svg {
+        width: 28px;
+        height: 28px;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="fixture-player" id="dv-web-player">
+      <div class="webPlayerSDKContainer">
+        <div class="rendererContainer">
+          <video src="/gp/video/fixture.mp4" muted preload="auto"></video>
+        </div>
+        <div class="atvwebplayersdk-hideabletopbuttons-container">
+          <div class="fixture-row"></div>
+        </div>
+      </div>
+    </div>
+    <script>
+      const player = document.querySelector('.fixture-player');
+      const bar = () => document.querySelector('.atvwebplayersdk-hideabletopbuttons-container');
+      const glyph =
+        '<svg viewBox="0 0 24 24"><path d="M3 3h18v18H3z" fill="currentColor"></path></svg>';
+
+      const draw = () => {
+        bar().innerHTML =
+          '<div class="fixture-row">' +
+          '<button class="fixture-button atvwebplayersdk-subtitleaudiomenu-button" aria-label="Subtitles and audio" style="width: 48px; height: 48px">' +
+          glyph +
+          '</button>' +
+          '<button class="fixture-button atvwebplayersdk-fullscreen-button" aria-label="Full screen" style="width: 48px; height: 48px">' +
+          glyph +
+          '</button>' +
+          '<button class="fixture-button atvwebplayersdk-playerclose-button" aria-label="Close player" style="width: 48px; height: 48px">' +
+          glyph +
+          '</button>' +
+          '</div>';
+      };
+      draw();
+      let keys = 0;
+      document.addEventListener('keydown', () => keys++, true);
+      // The controls rest after a still pointer, except while it points at them.
+      let restAfter = 0;
+      let restTimer;
+      const wake = () => {
+        player.classList.remove('hide-controls');
+        clearTimeout(restTimer);
+        if (restAfter)
+          restTimer = setTimeout(() => {
+            if (!bar().matches(':hover')) player.classList.add('hide-controls');
+            else wake();
+          }, restAfter);
+      };
+      player.addEventListener('mousemove', wake);
+      window.fixture = {
+        keys: () => keys,
+        controls(visible) {
+          clearTimeout(restTimer);
+          player.classList.toggle('hide-controls', !visible);
+        },
+        restAfter(ms) {
+          restAfter = ms;
+          wake();
+        },
+        rerender() {
+          const next = bar().cloneNode(false);
+          bar().replaceWith(next);
+          draw();
+        },
+      };
+    </script>
+  </body>
+</html>

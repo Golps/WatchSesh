@@ -1,0 +1,42 @@
+{
+  "$schema": "./apps/server/node_modules/wrangler/config-schema.json",
+  "name": "watchsesh-community",
+  "main": "apps/server/src/worker.ts",
+  "compatibility_date": "2026-06-17",
+  "workers_dev": true,
+  "preview_urls": false,
+  "send_metrics": false,
+  "dependencies_instrumentation": { "enabled": false },
+  "observability": { "enabled": false },
+  "assets": {
+    "directory": "./apps/web/dist",
+    "binding": "ASSETS",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": ["/parties/*", "/api/*", "/downloads/*"],
+  },
+  "vars": { "WATCHSESH_EDITION": "community" },
+  "secrets": { "required": ["SERVICE_ADMIN_KEY"] },
+  "ratelimits": [
+    {
+      "name": "ACCESS_LIMITER",
+      "namespace_id": "854021",
+      "simple": { "limit": 300, "period": 60 },
+    },
+    {
+      "name": "CONNECTION_LIMITER",
+      "namespace_id": "854022",
+      "simple": { "limit": 20, "period": 60 },
+    },
+    { "name": "CALL_LIMITER", "namespace_id": "854023", "simple": { "limit": 300, "period": 60 } },
+  ],
+  "durable_objects": {
+    "bindings": [
+      { "name": "SERVICE_ACCESS", "class_name": "ServiceAccess" },
+      { "name": "rooms", "class_name": "SeshRoom" },
+      { "name": "REALTIME_BUDGET", "class_name": "RealtimeBudget" },
+    ],
+  },
+  "migrations": [
+    { "tag": "v1", "new_sqlite_classes": ["ServiceAccess", "SeshRoom", "RealtimeBudget"] },
+  ],
+}

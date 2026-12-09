@@ -1,0 +1,190 @@
+import { browser } from 'wxt/browser';
+import { SERVICES, servicePage, WatchSeshError, type RoomView } from '@watchsesh/shared';
+import { sendMessage, type Follow, type PlayerState } from '../messaging';
+import { readSesh, updateSesh, withNotice, withoutNotice } from './state';
+
+// After steering the tab to new media, the old page can still report what it
+// had loaded; that isn't the viewer choosing something else.
+const NAVIGATION_GRACE = 15_000;
+
+/**
+ * The tab a sesh plays in. It follows the tab through reloads, episode
+ * changes and the browser swapping in a new tab id (Safari does this with
+ * preloaded pages), steers it to what the room is playing when the room
+ * changes media, and hands it the room's timeline to follow.
+ */
+export class WatchTab {
+  /** The room media this tab was last steered to. */
+  #steeredTo: string | null = null;
+  #generation = 0;
+  #seen: { code: string; rev: number } | null = null;
+  #delivery: Promise<unknown> = Promise.resolve();
+  #navigating: { to: string; since: number } | null = null;
+
+  constructor(
+    private readonly closed: () => void,
+    private readonly loaded: (tabId: number) => Promise<void>,
+  ) {}
+
+  listen(): void {
+    browser.tabs.onRemoved.addListener((tabId) => void this.#removed(tabId));
+    browser.tabs.onReplaced.addListener((added, removed) => void this.#replaced(added, removed));
+    browser.tabs.onUpdated.addListener((tabId, change) => {
+      if (change.url) void this.#navigated(tabId, change.url);
+      if (change.status === 'complete') void this.loaded(tabId);
+    });
+  }
+
+  /** Forgets the room's media, e.g. for a new sesh. */
+  reset(): void {
+    this.#generation++;
+    this.#seen = null;
+    this.#steeredTo = null;
+    this.#navigating = null;
+  }
+
+  /**
+   * Makes the tab play what the room plays. `openOnly` only starts loading the
+   * room's media when the tab isn't on it, and hands over no timeline.
+   */
+  async follow(room: RoomView, follow: Follow, openOnly = false): Promise<void> {
+    if (this.#seen?.code === room.code && room.rev < this.#seen.rev) return;
+    this.#seen = { code: room.code, rev: room.rev };
+    const generation = ++this.#generation;
+    const tabId = await this.find(room, generation);
+    if (tabId === null || generation !== this.#generation) return;
+    const mediaId = room.timeline.mediaId;
+    if (mediaId !== this.#steeredTo) {
+      const tab = await browser.tabs.get(tabId).catch(() => null);
+      if (generation !== this.#generation) return;
+      this.#steeredTo = mediaId;
+      const page = servicePage(tab?.url);
+      if (page?.service.id !== room.service || page.mediaId !== mediaId) {
+        this.#navigating = { to: mediaId, since: Date.now() };
+        if (room.service === 'youtube' && page?.service.id === 'youtube') {
+          const routed = await sendMessage(
+            'sync:navigate',
+            { service: room.service, mediaId },
+            { tabId },
+          ).catch(() => false);
+          if (generation !== this.#generation) return;
+          if (routed) {
+            await this.#deliver(async () => {
+              if (generation === this.#generation)
+                await sendMessage('sync:follow', follow, { tabId }).catch(() => undefined);
+            });
+            return;
+          }
+        }
+        if (generation === this.#generation) {
+          try {
+            await browser.tabs.update(tabId, { url: SERVICES[room.service].watchUrl(mediaId) });
+          } catch {
+            if (generation === this.#generation) {
+              this.#steeredTo = null;
+              this.#navigating = null;
+            }
+            throw new WatchSeshError('P04');
+          }
+        }
+        return;
+      }
+    }
+    if (openOnly) return;
+    await this.#deliver(async () => {
+      if (generation !== this.#generation) return;
+      await sendMessage('sync:follow', follow, { tabId }).catch(() => undefined);
+    });
+  }
+
+  /**
+   * The tab's player is ready on media the room isn't playing. True when the
+   * viewer chose it (so the room should switch); false when it's a page left
+   * over from steering, which is ignored.
+   */
+  chose(state: PlayerState): boolean {
+    const steering = this.#navigating;
+    if (
+      steering &&
+      state.mediaId !== steering.to &&
+      Date.now() - steering.since < NAVIGATION_GRACE
+    ) {
+      return false;
+    }
+    this.#navigating = null;
+    return true;
+  }
+
+  /** Sends the tab back to the room's media, e.g. in a host-only sesh. */
+  steerBack(room: RoomView, follow: Follow): Promise<void> {
+    this.#steeredTo = null;
+    return this.follow(room, follow);
+  }
+
+  async stop(tabId: number | null): Promise<void> {
+    this.reset();
+    // Finish a message already in flight before stopping; queued follows were
+    // invalidated by reset, so none can reach the page after this stop.
+    await this.#deliver(async () => {
+      if (tabId !== null)
+        await sendMessage('sync:stop', undefined, { tabId }).catch(() => undefined);
+    });
+  }
+
+  /** Whether WatchSesh runs on the tab; a page loaded before an install or update has none. */
+  answers(tabId: number): Promise<boolean> {
+    return sendMessage('sync:read', undefined, { tabId }).then(
+      () => true,
+      () => false,
+    );
+  }
+
+  /** What a tab's player shows, or null when it can't tell. */
+  read(tabId: number): Promise<PlayerState | null> {
+    return sendMessage('sync:read', undefined, { tabId }).catch(() => null);
+  }
+
+  /**
+   * The sesh's tab id, re-found when it stopped working without the browser
+   * saying so: if exactly one tab is on the room's service, that's the one.
+   */
+  async find(room: RoomView, generation = this.#generation): Promise<number | null> {
+    const { tabId } = await readSesh();
+    if (tabId !== null && (await browser.tabs.get(tabId).catch(() => null))) return tabId;
+    const tabs = await browser.tabs.query({ url: [...SERVICES[room.service].pages] });
+    const only = tabs.length === 1 ? tabs[0]?.id : undefined;
+    if (only === undefined || generation !== this.#generation) return null;
+    await updateSesh((state) =>
+      generation === this.#generation ? { ...state, tabId: only } : state,
+    );
+    return only;
+  }
+
+  async #navigated(tabId: number, url: string): Promise<void> {
+    const state = await readSesh();
+    if (tabId !== state.tabId || !state.room) return;
+    const page = servicePage(url);
+    if (page?.mediaId && page.mediaId === this.#navigating?.to) this.#navigating = null;
+    // Off the service entirely, the sesh can't play here until they come back;
+    // once they do, the notice has done its job.
+    const away = page?.service.id !== state.room.service;
+    await updateSesh((now) => (away ? withNotice(now, 'P05') : withoutNotice(now, 'P05')));
+  }
+
+  async #replaced(added: number, removed: number): Promise<void> {
+    await updateSesh((state) => (state.tabId === removed ? { ...state, tabId: added } : state));
+    await this.loaded(added);
+  }
+
+  #deliver(work: () => Promise<void>): Promise<void> {
+    const next = this.#delivery.then(work, work);
+    this.#delivery = next.catch(() => undefined);
+    return next;
+  }
+
+  async #removed(tabId: number): Promise<void> {
+    if ((await readSesh()).tabId !== tabId) return;
+    this.reset();
+    this.closed();
+  }
+}

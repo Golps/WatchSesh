@@ -1,0 +1,638 @@
+import { isPhoto, type Avatar, type AvatarColor } from './profile';
+import { cleanName, cleanTitle } from './text';
+import { clampPosition, positionAt, reanchor, waitsForStart, type Timeline } from './timeline';
+import type { ServiceId } from './services';
+import type { CallTrack, Control, MemberCall, RoomView, Wait } from './wire';
+
+// ---------------------------------------------------------------------------
+// The room's rules, as a pure reducer. The server feeds every event through
+// `step` and stores what comes back; nothing else changes a room. Each rule is
+// therefore a plain function of (room, input, time) and is tested as one.
+// ---------------------------------------------------------------------------
+
+/** A sesh holds this many players (the website lobby doesn't count). */
+export const PLAYER_LIMIT = 4;
+
+/** How long rooms stay open. No room outlives LIFETIME, however busy. */
+export const OPEN_FOR = {
+  /** A new room, until its first player arrives. */
+  lobby: 30 * 60_000,
+  /** After any activity. */
+  idle: 6 * 60 * 60_000,
+  /** After the last player leaves. */
+  empty: 2 * 60_000,
+} as const;
+export const LIFETIME = 12 * 60 * 60_000;
+
+/** A lost connection keeps its member (and their spot) this long. */
+export const RECONNECT_GRACE = 60_000;
+/** Gone this long, a member has dropped out: the chat says so, and a lone watcher holds. */
+export const DROP_OUT_AFTER = 10_000;
+
+/** The longest one player may hold everyone, by reason. */
+export const WAIT_LIMIT: Readonly<Record<Wait, number>> = { buffering: 20_000, ad: 120_000 };
+
+/** Netflix may fire a pause right before it shows a stopped-stream screen. */
+export const STOP_PAUSE_WINDOW = 3_000;
+
+/** Observation times further than this from the room's clock are not trusted. */
+export const CLOCK_TRUST = 5_000;
+
+// Scheduled starts leave time for the slowest player to hear about the start.
+// Round trips come from the players' clock samples; this stands in until then.
+export const START_LEAD = { min: 250, max: 1_500 } as const;
+const ASSUMED_ROUND_TRIP = 200;
+/** Further apart than this, players must seek before a start. */
+const SAME_SPOT_SEC = 1.5;
+/**
+ * A start that needs a seek first cues: everyone pauses at the start point,
+ * seeks there, and says when they're ready, and the start is scheduled once
+ * all are (or after this long, so one slow player can't stall everyone). A new
+ * episode has to load its player first, which takes longer than a seek.
+ */
+export const CUE_LIMIT = { seek: 3_000, media: 10_000 } as const;
+/** Round-trip changes smaller than this aren't worth storing. */
+const ROUND_TRIP_STEP = 20;
+
+export type Member = {
+  readonly id: string;
+  readonly name: string;
+  readonly avatar?: Avatar | null;
+  readonly avatarColor?: AvatarColor | null;
+  readonly joinedAt: number;
+  /** SHA-256 of the member's current resume token. */
+  readonly key: string;
+  /**
+   * SHA-256 of the token this member last rejoined with. A rejoin's answer can
+   * be lost with the connection, leaving the browser holding only that token,
+   * so it keeps working until the next rejoin.
+   */
+  readonly prevKey?: string | null;
+  /** When the connection was lost; null while connected. */
+  readonly goneSince: number | null;
+  readonly dropped: boolean;
+  readonly wait: Wait | null;
+  readonly waitSince: number | null;
+  /** This wait outlasted its limit; the player can't hold again until it recovers. */
+  readonly waitSpent: boolean;
+  readonly call: MemberCall | null;
+  /** Best measured round trip to the room, ms. */
+  readonly roundTrip: number | null;
+};
+
+/** A start waiting for players to seek to it. */
+export type Cue = {
+  /** The timeline change being cued; a ready for any other is stale. */
+  readonly seq: number;
+  readonly until: number;
+  /** Members who have reached the start point. */
+  readonly ready: readonly string[];
+};
+
+export type Room = {
+  readonly code: string;
+  readonly service: ServiceId;
+  readonly createdAt: number;
+  readonly closesAt: number;
+  readonly control: Control;
+  readonly timeline: Timeline;
+  /** In join order, so the first is the host. */
+  readonly members: readonly Member[];
+  readonly cue: Cue | null;
+};
+
+export type Intent = {
+  readonly mediaId: string;
+  readonly title?: string | undefined;
+  readonly pos: number;
+  readonly playing: boolean;
+  /**
+   * The sender's own player is already running (they pressed play or seeked
+   * while playing). The start is then projected to where that player will be.
+   * False when someone asks the room to start from `pos` (a remote control).
+   */
+  readonly rolling: boolean;
+  /** Room-clock time at which `pos` was observed. */
+  readonly at: number;
+};
+
+export type RoomInput =
+  | {
+      readonly kind: 'join';
+      readonly id: string;
+      readonly name: string;
+      readonly key: string;
+      /** SHA-256 of the token a rejoining member proved itself with. */
+      readonly usedKey?: string;
+      readonly avatar?: Avatar | null;
+      readonly avatarColor?: AvatarColor | null;
+    }
+  | {
+      readonly kind: 'profile';
+      readonly id: string;
+      readonly name: string;
+      readonly avatar: Avatar | null;
+      readonly avatarColor?: AvatarColor | null;
+    }
+  | { readonly kind: 'leave'; readonly id: string }
+  | { readonly kind: 'lost'; readonly id: string }
+  | { readonly kind: 'intent'; readonly id: string; readonly intent: Intent }
+  | { readonly kind: 'wait'; readonly id: string; readonly wait: Wait | null }
+  | { readonly kind: 'measure'; readonly id: string; readonly roundTrip: number }
+  | { readonly kind: 'ready'; readonly id: string; readonly seq: number }
+  | { readonly kind: 'control'; readonly control: Control }
+  | { readonly kind: 'call'; readonly id: string; readonly call: MemberCall | null }
+  | { readonly kind: 'stopped'; readonly id: string }
+  | { readonly kind: 'tick' };
+
+export type NewRoom = {
+  readonly service: ServiceId;
+  readonly mediaId: string;
+  readonly title: string;
+  readonly pos: number;
+  readonly playing: boolean;
+  readonly control: Control;
+};
+
+export function openRoom(code: string, setup: NewRoom, now: number): Room {
+  return {
+    code,
+    service: setup.service,
+    createdAt: now,
+    closesAt: now + OPEN_FOR.lobby,
+    control: setup.control,
+    timeline: {
+      seq: 1,
+      mediaId: setup.mediaId,
+      title: cleanTitle(setup.title),
+      pos: clampPosition(setup.pos),
+      at: now,
+      rate: setup.playing ? 1 : 0,
+      hold: false,
+      by: null,
+    },
+    members: [],
+    cue: null,
+  };
+}
+
+/** Applies one event. Returns the same object when nothing changed. */
+export function step(room: Room, input: RoomInput, now: number): Room {
+  switch (input.kind) {
+    case 'join':
+      return join(
+        room,
+        input.id,
+        input.name,
+        input.key,
+        now,
+        input.avatar,
+        input.avatarColor,
+        input.usedKey,
+      );
+    case 'profile':
+      return profile(room, input.id, input.name, input.avatar, input.avatarColor);
+    case 'leave':
+      return withoutMember(room, input.id, now);
+    case 'lost':
+      return lost(room, input.id, now);
+    case 'intent':
+      return intent(room, input.id, input.intent, now);
+    case 'wait':
+      return wait(room, input.id, input.wait, now);
+    case 'measure':
+      return measure(room, input.id, input.roundTrip);
+    case 'ready':
+      return cueReady(room, input.id, input.seq, now);
+    case 'control':
+      return room.control === input.control ? room : { ...room, control: input.control };
+    case 'call':
+      return sameCall(member(room, input.id)?.call ?? null, input.call)
+        ? room
+        : updateMember(room, input.id, (each) => ({ ...each, call: input.call }));
+    case 'stopped':
+      return undoStopPause(room, input.id, now);
+    case 'tick':
+      return stayOpen(expireCue(expireWaits(settleGone(room, now), now), now), now);
+  }
+}
+
+export function member(room: Room, id: string): Member | undefined {
+  return room.members.find((candidate) => candidate.id === id);
+}
+
+export function memberByKey(room: Room, key: string): Member | undefined {
+  return (
+    room.members.find((candidate) => candidate.key === key) ??
+    room.members.find((candidate) => candidate.prevKey === key)
+  );
+}
+
+/**
+ * Whether the room has run out of time. A room people are connected to stays
+ * open past its idle time (a long film or a live stream needs no pressing),
+ * though never past LIFETIME.
+ */
+export function isOver(room: Room, now: number): boolean {
+  if (room.closesAt > now) return false;
+  return now >= room.createdAt + LIFETIME || !room.members.some((each) => each.goneSince === null);
+}
+
+/**
+ * The earliest member still here. A host who drops out hands control to the
+ * next connected member until they're back, so nobody is stuck for the minute
+ * their spot is kept.
+ */
+export function hostOf(room: Pick<Room, 'members'>): string | null {
+  return (room.members.find((each) => !each.dropped) ?? room.members[0])?.id ?? null;
+}
+
+/** Whether `id` may play, pause, seek or change what's on. */
+export function mayControl(room: Room, id: string): boolean {
+  return room.control === 'everyone' || hostOf(room) === id;
+}
+
+/** The next time `step(room, { kind: 'tick' })` has work to do, or the close time. */
+export function nextDeadline(room: Room): number {
+  let next = room.cue ? Math.min(room.closesAt, room.cue.until) : room.closesAt;
+  for (const each of room.members) {
+    if (each.goneSince !== null) {
+      next = Math.min(next, each.goneSince + RECONNECT_GRACE);
+      if (!each.dropped) next = Math.min(next, each.goneSince + DROP_OUT_AFTER);
+    }
+    if (each.wait !== null && each.waitSince !== null) {
+      next = Math.min(next, each.waitSince + WAIT_LIMIT[each.wait]);
+    }
+  }
+  return next;
+}
+
+/**
+ * What everyone in the sesh, and the website lobby, sees. Photos are left out:
+ * they travel once, with a join and in a `photos` event when one changes, so
+ * play, pause and seek updates stay small.
+ */
+export function viewOf(room: Room, rev: number, now: number): RoomView {
+  return {
+    rev,
+    code: room.code,
+    service: room.service,
+    createdAt: room.createdAt,
+    control: room.control,
+    hostId: hostOf(room),
+    members: room.members.map((each) => ({
+      id: each.id,
+      name: each.name,
+      avatar: isPhoto(each.avatar) ? null : (each.avatar ?? null),
+      avatarColor: each.avatarColor ?? null,
+      joinedAt: each.joinedAt,
+      wait: each.wait,
+      ...(each.waitSpent ? { behind: true } : {}),
+      dropped: each.dropped,
+      call: each.call,
+    })),
+    timeline: reanchor(room.timeline, now),
+  };
+}
+
+/** Every member's photo, for someone joining. */
+export function photosOf(room: Room): Record<string, Avatar> {
+  return Object.fromEntries(
+    room.members.flatMap((each) => (isPhoto(each.avatar) ? [[each.id, each.avatar]] : [])),
+  );
+}
+
+/** How far ahead a start is scheduled: 1.5 times the slowest connected player's one-way delay. */
+export function startLead(room: Room): number {
+  let roundTrip = 0;
+  for (const each of room.members) {
+    if (each.goneSince === null)
+      roundTrip = Math.max(roundTrip, each.roundTrip ?? ASSUMED_ROUND_TRIP);
+  }
+  return Math.round(Math.min(START_LEAD.max, Math.max(START_LEAD.min, 0.75 * roundTrip)));
+}
+
+// --- rules ------------------------------------------------------------------
+
+function keepOpen(room: Room, ttl: number, now: number): number {
+  return Math.min(now + ttl, room.createdAt + LIFETIME);
+}
+
+function changeTimeline(room: Room, change: Omit<Timeline, 'seq'>): Room {
+  return { ...room, timeline: { ...change, seq: room.timeline.seq + 1 } };
+}
+
+function updateMember(room: Room, id: string, change: (member: Member) => Member): Room {
+  const index = room.members.findIndex((each) => each.id === id);
+  if (index < 0) return room;
+  const members = room.members.slice();
+  members[index] = change(room.members[index]!);
+  return { ...room, members };
+}
+
+function join(
+  room: Room,
+  id: string,
+  name: string,
+  key: string,
+  now: number,
+  avatar?: Avatar | null,
+  avatarColor?: AvatarColor | null,
+  usedKey?: string,
+): Room {
+  const known = member(room, id);
+  const fresh: Member = {
+    id,
+    name: cleanName(name),
+    avatar: avatar === undefined ? (known?.avatar ?? null) : avatar,
+    avatarColor: avatarColor === undefined ? (known?.avatarColor ?? null) : avatarColor,
+    joinedAt: known?.joinedAt ?? now,
+    key,
+    prevKey: known ? (usedKey ?? known.key) : null,
+    goneSince: null,
+    dropped: false,
+    wait: null,
+    waitSince: null,
+    waitSpent: false,
+    // The call runs in the watch page, not on the room connection, so a
+    // reconnect leaves it up.
+    call: known?.call ?? null,
+    roundTrip: known?.roundTrip ?? null,
+  };
+  let joined = known
+    ? updateMember(room, id, () => fresh)
+    : { ...room, members: [...room.members, fresh] };
+  // The room is paused until someone who dropped out is back. A newcomer isn't
+  // them: their arrival must never start the video, so a hold it would
+  // release becomes a pause instead.
+  if (!known && joined.timeline.hold && !joined.cue && !isHeld(joined))
+    joined = changeTimeline(joined, { ...joined.timeline, hold: false, by: null });
+  return resumeIfClear({ ...joined, closesAt: keepOpen(room, OPEN_FOR.idle, now) }, now);
+}
+
+function profile(
+  room: Room,
+  id: string,
+  rawName: string,
+  avatar: Avatar | null,
+  avatarColor: AvatarColor | null | undefined,
+): Room {
+  const known = member(room, id);
+  if (!known) return room;
+  const name = cleanName(rawName);
+  const color = avatarColor === undefined ? (known.avatarColor ?? null) : avatarColor;
+  if (
+    known.name === name &&
+    (known.avatar ?? null) === avatar &&
+    (known.avatarColor ?? null) === color
+  )
+    return room;
+  return updateMember(room, id, (each) => ({ ...each, name, avatar, avatarColor: color }));
+}
+
+function sameTrack(a: CallTrack | null, b: CallTrack | null): boolean {
+  return a === b || (!!a && !!b && a.sessionId === b.sessionId && a.trackName === b.trackName);
+}
+
+function sameCall(a: MemberCall | null, b: MemberCall | null): boolean {
+  return (
+    a === b ||
+    (!!a &&
+      !!b &&
+      a.muted === b.muted &&
+      sameTrack(a.audio, b.audio) &&
+      sameTrack(a.video, b.video))
+  );
+}
+
+function withoutMember(room: Room, id: string, now: number): Room {
+  const gone = member(room, id);
+  if (!gone) return room;
+  const members = room.members.filter((each) => each.id !== id);
+  const ttl = members.length === 0 ? OPEN_FOR.empty : OPEN_FOR.idle;
+  let next: Room = { ...room, members, closesAt: keepOpen(room, ttl, now) };
+  // The room waited for them to come back and they won't: it stays paused
+  // where it is, for someone still here to press play.
+  if (gone.dropped && heldNow(room) && !isHeld(next))
+    next = changeTimeline(next, { ...room.timeline, hold: false, by: null });
+  // Their leaving can leave one person watching while someone else is dropped
+  // out: that lone watcher is held like any other.
+  const away = members.find((each) => each.dropped);
+  if (away && room.timeline.rate === 1 && isHeld(next))
+    return holdOrResume(room, next, away.id, now);
+  return resumeIfClear(settleCue(next, now), now);
+}
+
+function lost(room: Room, id: string, now: number): Room {
+  const gone = member(room, id);
+  if (!gone || gone.goneSince !== null) return room;
+  // A player that can't report can't hold anyone; if it stays gone past
+  // DROP_OUT_AFTER, `settleGone` marks it dropped.
+  const next = updateMember(room, id, (each) => ({
+    ...each,
+    goneSince: now,
+    wait: null,
+    waitSince: null,
+    waitSpent: false,
+  }));
+  return resumeIfClear(settleCue(next, now), now);
+}
+
+function wait(room: Room, id: string, reason: Wait | null, now: number): Room {
+  const player = member(room, id);
+  if (!player) return room;
+  // A spent wait can only be cleared, and repeating a wait changes nothing.
+  if (reason !== null && player.waitSpent) return room;
+  if (player.wait === reason && !player.waitSpent) return room;
+  const next = updateMember(room, id, (each) => ({
+    ...each,
+    wait: reason,
+    // Each reason has its own limit, counted from when that reason began.
+    waitSince: reason === null ? null : each.wait === reason ? (each.waitSince ?? now) : now,
+    waitSpent: false,
+  }));
+  return holdOrResume(room, next, id, now);
+}
+
+/**
+ * Who is holding the room. A wait holds only when someone else is watching
+ * (pausing a lone viewer for their own buffering helps nobody). A drop-out
+ * holds only when one person is left watching, who would otherwise watch
+ * alone; while two or more still watch, they keep playing and are just told.
+ */
+function isHeld(room: Room): boolean {
+  let connected = 0;
+  let waiting = false;
+  let dropped = false;
+  for (const each of room.members) {
+    if (each.dropped) dropped = true;
+    if (each.goneSince !== null) continue;
+    connected += 1;
+    if (each.wait !== null) waiting = true;
+  }
+  if (waiting && connected > 1) return true;
+  return dropped && connected === 1;
+}
+
+/** Pauses a playing room that `next` holds, or resumes one that it releases. */
+function holdOrResume(before: Room, next: Room, by: string, now: number): Room {
+  const line = before.timeline;
+  if (line.rate === 0 || !isHeld(next)) return resumeIfClear(next, now);
+  // Hold at the start point of a pending start: some players never got there.
+  const pos = waitsForStart(line, now) ? line.pos : positionAt(line, now);
+  return changeTimeline(next, { ...line, pos, at: now, rate: 0, hold: true, by });
+}
+
+/** Whether the room is paused right now only because someone holds it (not for a cued start). */
+function heldNow(room: Room): boolean {
+  const line = room.timeline;
+  return line.hold && line.rate === 0 && !room.cue && isHeld(room);
+}
+
+function resumeIfClear(room: Room, now: number): Room {
+  const line = room.timeline;
+  if (!line.hold || room.cue || isHeld(room)) return room;
+  // With nobody connected there is nobody to play for; whoever comes back resumes it.
+  if (!room.members.some((each) => each.goneSince === null)) return room;
+  // Everyone already waits at the hold position, so nobody needs to seek.
+  return changeTimeline(room, { ...line, rate: 1, at: now + startLead(room), hold: false });
+}
+
+function measure(room: Room, id: string, roundTrip: number): Room {
+  const known = member(room, id)?.roundTrip;
+  if (known != null && Math.abs(known - roundTrip) < ROUND_TRIP_STEP) return room;
+  return updateMember(room, id, (each) => ({ ...each, roundTrip }));
+}
+
+function connectedIds(room: Room): string[] {
+  return room.members.filter((each) => each.goneSince === null).map((each) => each.id);
+}
+
+function cueReady(room: Room, id: string, seq: number, now: number): Room {
+  const cue = room.cue;
+  if (!cue || cue.seq !== seq || room.timeline.seq !== seq || cue.ready.includes(id)) return room;
+  if (!connectedIds(room).includes(id)) return room;
+  return settleCue({ ...room, cue: { ...cue, ready: [...cue.ready, id] } }, now);
+}
+
+/** Starts a cued start once every connected player is ready for it. */
+function settleCue(room: Room, now: number): Room {
+  const cue = room.cue;
+  if (!cue || connectedIds(room).some((each) => !cue.ready.includes(each))) return room;
+  return resumeIfClear({ ...room, cue: null }, now);
+}
+
+function expireCue(room: Room, now: number): Room {
+  if (!room.cue || room.cue.until > now) return room;
+  return resumeIfClear({ ...room, cue: null }, now);
+}
+
+/**
+ * A pause applies at once, at the sender's position. A start is scheduled a
+ * short lead ahead so every player can be ready for the same instant; while
+ * someone is waiting, a start becomes a hold that resumes once they're ready.
+ */
+function intent(room: Room, id: string, wish: Intent, now: number): Room {
+  const observed = Math.abs(wish.at - now) <= CLOCK_TRUST ? wish.at : now;
+  const title =
+    wish.title !== undefined
+      ? cleanTitle(wish.title)
+      : wish.mediaId === room.timeline.mediaId
+        ? room.timeline.title
+        : '';
+  const base = { mediaId: wish.mediaId, title, by: id };
+  // Any change replaces a start still being cued.
+  const open = { ...room, cue: null, closesAt: keepOpen(room, OPEN_FOR.idle, now) };
+
+  if (!wish.playing) {
+    return changeTimeline(open, {
+      ...base,
+      pos: clampPosition(wish.pos),
+      at: now,
+      rate: 0,
+      hold: false,
+    });
+  }
+  // A rolling player is already past `pos` by the time this arrives.
+  const here = clampPosition(wish.rolling ? wish.pos + (now - observed) / 1000 : wish.pos);
+  const jump =
+    wish.mediaId !== room.timeline.mediaId ||
+    Math.abs(here - positionAt(room.timeline, now)) > SAME_SPOT_SEC;
+  // A start somewhere else cues first, also while the room is held: whoever
+  // isn't being waited for still has to get there before it resumes.
+  if (jump && connectedIds(room).length > 1) {
+    const cued = changeTimeline(open, { ...base, pos: here, at: now, rate: 0, hold: true });
+    const limit = wish.mediaId === room.timeline.mediaId ? CUE_LIMIT.seek : CUE_LIMIT.media;
+    return { ...cued, cue: { seq: cued.timeline.seq, until: now + limit, ready: [] } };
+  }
+  if (isHeld(room)) {
+    return changeTimeline(open, {
+      ...base,
+      pos: here,
+      at: now,
+      rate: 0,
+      hold: true,
+    });
+  }
+  const start = now + startLead(room);
+  const pos = wish.rolling ? wish.pos + (start - observed) / 1000 : wish.pos;
+  return changeTimeline(open, {
+    ...base,
+    pos: clampPosition(pos),
+    at: start,
+    rate: 1,
+    hold: false,
+  });
+}
+
+/** Undoes a member's pause when their service stopped the stream right after it. */
+function undoStopPause(room: Room, id: string, now: number): Room {
+  const line = room.timeline;
+  if (line.rate === 1 || line.hold || line.by !== id || now - line.at > STOP_PAUSE_WINDOW) {
+    return room;
+  }
+  // Nobody pressed play, so `by` is the room and the chat says nothing.
+  return changeTimeline(room, { ...line, rate: 1, at: now + startLead(room), by: null });
+}
+
+/** Marks long-gone members dropped (holding a lone watcher) and removes expired ones. */
+function settleGone(room: Room, now: number): Room {
+  let next = room;
+  for (const each of room.members) {
+    if (each.goneSince === null) continue;
+    if (each.goneSince + RECONNECT_GRACE <= now) {
+      next = withoutMember(next, each.id, now);
+    } else if (!each.dropped && each.goneSince + DROP_OUT_AFTER <= now) {
+      const before = next;
+      next = holdOrResume(
+        before,
+        updateMember(before, each.id, (m) => ({ ...m, dropped: true })),
+        each.id,
+        now,
+      );
+    }
+  }
+  return next;
+}
+
+/** Releases players that held the room longer than their wait allows. */
+function expireWaits(room: Room, now: number): Room {
+  let next = room;
+  for (const each of room.members) {
+    if (each.wait === null || each.waitSince === null) continue;
+    if (each.waitSince + WAIT_LIMIT[each.wait] > now) continue;
+    next = updateMember(next, each.id, (m) => ({
+      ...m,
+      wait: null,
+      waitSince: null,
+      waitSpent: true,
+    }));
+  }
+  return next === room ? room : resumeIfClear(next, now);
+}
+
+/** Keeps a room open while someone is connected to it, up to its lifetime. */
+function stayOpen(room: Room, now: number): Room {
+  if (room.closesAt > now || isOver(room, now)) return room;
+  return { ...room, closesAt: keepOpen(room, OPEN_FOR.idle, now) };
+}

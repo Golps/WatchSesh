@@ -1,0 +1,86 @@
+/* The extension wears WatchSesh's own palette and motion (brand.css). The
+   popup, chat and call set data-theme from the device or the saved choice. */
+@import '@watchsesh/shared/brand.css';
+
+:root {
+  color-scheme: light;
+  --frame-padding: 16px;
+  --icon-control-size: 32px;
+  --call-control-size: 36px;
+  --avatar-edge: 1.5px;
+}
+/* Pages shown in a frame (chat, call) carry data-embedded and stay on the light
+   scheme in either theme: a frame document whose scheme differs from its frame
+   element is given an opaque backdrop (see overlay/frame-style.ts). Their
+   colors come from the palette, never from the scheme. */
+:root[data-theme='dark']:not([data-embedded]) {
+  color-scheme: dark;
+}
+
+input::placeholder {
+  color: var(--muted);
+  opacity: 1;
+}
+
+/* Poster lettering: an ink-outlined cream face over an orange back with its own
+   ink edge. Kept for headings of 28px and up, where the outline stays crisp. */
+.retro-heading {
+  position: relative;
+  isolation: isolate;
+  font-family: var(--font-display);
+  font-weight: var(--weight-display);
+  color: var(--cream);
+  line-height: 1.16;
+  letter-spacing: 0.005em;
+  word-spacing: normal;
+  -webkit-text-stroke: 0.12em var(--ink);
+  paint-order: stroke fill;
+}
+.retro-heading::before {
+  content: attr(data-lettering) / '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  color: var(--tomato);
+  -webkit-text-stroke: 0.075em var(--ink);
+  paint-order: stroke fill;
+  transform: translate(0.075em, 0.11em);
+  pointer-events: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+/* A dialog takes focus itself when it opens (utils/dialog.ts), so it draws no ring. */
+dialog:focus {
+  outline: none;
+}
+
+/* A setting: what it is on the left, with a short hint under it, and its
+   control on the right. The label toggles the control. */
+.setting {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.setting > label {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  cursor: pointer;
+}
+.setting > label > span {
+  font-weight: 600;
+}
+.setting > label > small {
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--muted);
+}

@@ -1,0 +1,593 @@
+import {
+  newSeshCode,
+  RECONNECT_GRACE,
+  photoIn,
+  positionAt,
+  setPhotos,
+  WatchSeshError,
+  withPhotos,
+  type ArgsOf,
+  type Control,
+  type ErrorCode,
+  type RoomEvent,
+  type RoomView,
+  type ServiceId,
+  type ReplyOf,
+  type StreamStop,
+  type Wait,
+} from '@watchsesh/shared';
+import type { Follow, PlayerState } from '../messaging';
+import {
+  savedName,
+  savedAvatar,
+  savedAvatarColor,
+  saveName,
+  callIntent,
+  rememberWait,
+  recallWait,
+} from '../storage/settings';
+import {
+  appendActivity,
+  appendChatLine,
+  clearChatLog,
+  mergeChatLines,
+  startChatLog,
+} from './chat-log';
+import { describeRoomChange, describeStreamStop } from './room-activity';
+import { requireServiceAccess } from '../utils/service-access';
+import { hostRevision } from '../storage/host';
+import { RoomLink } from './room-link';
+import {
+  endedState,
+  readSesh,
+  updateSesh,
+  type Membership,
+  type Rejoin,
+  type SeshState,
+} from './state';
+import { WatchTab } from './watch-tab';
+
+// Long sessions drift, and the start lead needs fresh round trips. Computer
+// clocks drift by milliseconds a minute, and every sample wakes the room, so
+// a few minutes apart is plenty.
+const RESAMPLE_EVERY = 5 * 60_000;
+// A play or pause pressed while the link was down is passed on if the link is back this soon.
+const PRESS_KEPT_FOR = 15_000;
+// A rejoin that keeps failing for other reasons than a lost spot gives up after this many tries.
+const REJOIN_TRIES = 5;
+// How long leaving by mistake can be undone from the popup.
+const REJOIN_FOR = 10 * 60_000;
+const SKIP_SEC = 10;
+
+export type RemotePress = 'play' | 'pause' | 'back' | 'forward';
+
+/** Picks the tab a sesh plays in, once joining has said which service it's on. */
+export type TabFor = (service: ServiceId) => Promise<number>;
+
+/** `room`, offered back from the popup for a while. */
+function rejoinOffer(room: RoomView | null, why: Rejoin['why']): Rejoin | null {
+  if (!room) return null;
+  return {
+    why,
+    code: room.code,
+    service: room.service,
+    title: room.timeline.title,
+    until: Date.now() + REJOIN_FOR,
+  };
+}
+
+/**
+ * This browser's membership in a sesh, from joining to leaving: one room
+ * link, rejoined after every drop with the member's token, and one watch tab
+ * that follows the room. Joins, rejoins and leaves run one at a time.
+ */
+export class Sesh {
+  readonly tab = new WatchTab(
+    () => void this.leave(true),
+    (tabId) => this.pageLoaded(tabId),
+  );
+  #link: RoomLink | null = null;
+  #queue: Promise<unknown> = Promise.resolve();
+  #wait: Wait | null = null;
+  #lastSample = 0;
+  #unsent: { playing: boolean; at: number } | null = null;
+  #rejoinFailures = 0;
+
+  /** Pair only between sessions, including after any pending admission has finished. */
+  whenIdleForPairing(work: () => Promise<void>): Promise<void> {
+    return this.#run(async () => {
+      if ((await readSesh()).membership || this.#link)
+        throw new Error('Leave the current sesh before changing hosts.');
+      await work();
+    });
+  }
+
+  /** Picks up a sesh the service worker was in before it was suspended. */
+  resume(): Promise<void> {
+    return this.#run(async () => {
+      const { membership } = await readSesh();
+      if (membership && !this.#link) {
+        // A suspended background forgot what its player was waiting on.
+        this.#wait ??= await recallWait();
+        await updateSesh((state) => ({ ...state, link: 'reconnecting' }));
+        await requireServiceAccess(true);
+        this.#link = this.#connect(membership.code);
+      }
+    });
+  }
+
+  join(code: string, tabFor: TabFor, password?: string): Promise<void> {
+    return this.#arrive(code, tabFor, async () => undefined, password);
+  }
+
+  /** Makes a new sesh for what `tabId` plays, and joins it. */
+  start(args: Omit<ArgsOf<'create'>, 'name'>, tabId: number): Promise<void> {
+    return this.#arrive(
+      newSeshCode(),
+      async () => tabId,
+      async (link) => {
+        const name = (await savedName.getValue()) ?? '';
+        const made = await link.send('create', { ...args, name });
+        if (!made.ok) throw new WatchSeshError(made.code);
+      },
+      args.password,
+    );
+  }
+
+  #arrive(
+    code: string,
+    tabFor: TabFor,
+    first: (link: RoomLink) => Promise<void>,
+    password?: string,
+  ): Promise<void> {
+    return this.#run(async () => {
+      if ((await readSesh()).membership) throw new WatchSeshError('J03');
+      // The access check explains a refusal the socket can't; it runs while the
+      // socket connects rather than before it, since the room checks access too.
+      const access = requireServiceAccess(true);
+      access.catch(() => undefined);
+      this.tab.reset();
+      await updateSesh((state) => ({ ...state, tabId: null, notice: null }));
+      const link = this.#connect(code);
+      this.#link = link;
+      try {
+        const [, opened] = await Promise.all([access, link.opened()]);
+        if (!opened.ok) throw new WatchSeshError(opened.code);
+        await first(link);
+        await this.#enter(link, null, tabFor, password);
+      } catch (error) {
+        // Admission may already have saved a membership before tab navigation failed.
+        // Detach first so late events cannot revive it, then roll back the whole join.
+        if (this.#link === link) this.#link = null;
+        this.#goodbye(link);
+        try {
+          await this.#end(null);
+        } catch {
+          // Cleanup must never replace the original reason joining failed.
+        }
+        throw error;
+      }
+    });
+  }
+
+  /**
+   * Leaves the sesh. Closing its tab leaves too, the way people expect, but
+   * the popup offers it back for a while in case the tab closed by mistake.
+   */
+  leave(tabClosed = false): Promise<void> {
+    return this.#run(async () => {
+      const link = this.#link;
+      const { room, membership } = await readSesh();
+      if (link?.open) {
+        // Detach before clearing local state so late room events cannot reopen it.
+        // Keep the socket alive until the server acknowledges the departure.
+        this.#link = null;
+        this.#goodbye(link);
+      } else if (link && membership) {
+        // Offline, the room would keep (and, if one person is left, wait for) this spot
+        // until it expires; the link says goodbye once it's back.
+        this.#link = null;
+        void this.#leaveWhenBack(link, membership).catch(() => undefined);
+      }
+      await this.#end(null, tabClosed ? rejoinOffer(room, 'closed') : null);
+    });
+  }
+
+  /** The server gets a chance to release the seat without delaying the local UI. */
+  #goodbye(link: RoomLink): void {
+    if (!link.open) return link.close();
+    void link
+      .send('leave')
+      .catch(() => undefined)
+      .finally(() => link.close());
+  }
+
+  async #leaveWhenBack(link: RoomLink, membership: Membership): Promise<void> {
+    try {
+      const until = Date.now() + RECONNECT_GRACE;
+      while (!link.open && Date.now() < until) {
+        const opened = await link.opened();
+        // Only an open timeout may recover. A terminal close resolves immediately;
+        // retrying it would monopolize the event loop until the grace period ends.
+        if (!opened.ok && opened.code !== 'N01') return;
+      }
+      if (link.open) {
+        const name = (await savedName.getValue()) ?? '';
+        const back = await link.send('join', {
+          code: membership.code,
+          name,
+          token: membership.token,
+        });
+        if (back.ok) await link.send('leave');
+      }
+    } finally {
+      link.close();
+    }
+  }
+
+  // --- from the watch tab ------------------------------------------------------
+
+  async intent(args: ArgsOf<'intent'>): Promise<void> {
+    const link = this.#link;
+    const reply = await link?.send('intent', args);
+    if (!reply) return;
+    if (reply.ok) await this.#show(reply.value);
+    // Not theirs to change: the player goes back to the room's playback.
+    else if (reply.code === 'J12') await this.#steer();
+    // The link is down. The press still counts once it is back, or the room
+    // would undo it when this player is put back on the room's playback.
+    else if (reply.code === 'N04' || reply.code === 'N02')
+      this.#unsent = { playing: args.playing, at: Date.now() };
+  }
+
+  /** Passes on a play or pause pressed while the link was down, from where the player is now. */
+  async #sendUnsent(link: RoomLink): Promise<void> {
+    const unsent = this.#unsent;
+    this.#unsent = null;
+    if (!unsent || Date.now() - unsent.at > PRESS_KEPT_FOR || !link.open) return;
+    const { room, membership, tabId } = await readSesh();
+    if (!room || !membership || tabId === null) return;
+    if (!this.#followFor(room, membership.memberId).mayControl) return;
+    const state = await this.tab.read(tabId);
+    // Changed since (or off the show): what the player does now speaks for itself.
+    if (!state || state.mediaId !== room.timeline.mediaId || state.playing !== unsent.playing)
+      return;
+    if (state.playing === (room.timeline.rate === 1)) return;
+    await this.intent({ ...state, rolling: state.playing, at: link.clock.now() });
+  }
+
+  /** The tab's player is ready on media the room isn't playing. */
+  async arrived(state: PlayerState): Promise<void> {
+    const { room, membership } = await readSesh();
+    if (!room || !membership || state.mediaId === room.timeline.mediaId || !this.tab.chose(state)) {
+      return;
+    }
+    const follow = this.#followFor(room, membership.memberId);
+    if (!follow.mayControl) return this.#steer(true);
+    await this.intent({ ...state, rolling: state.playing, at: Date.now() + follow.offset });
+  }
+
+  async wait(wait: Wait | null): Promise<void> {
+    this.#wait = wait;
+    void rememberWait(wait);
+    await this.#link?.send('wait', { wait });
+  }
+
+  async ready(seq: number): Promise<void> {
+    await this.#link?.send('ready', { seq });
+  }
+
+  async stopped(reason: StreamStop): Promise<void> {
+    await this.#link?.send('stopped', { reason });
+  }
+
+  // --- from the popup, the chat and the website ------------------------------
+
+  profile(profile: ArgsOf<'profile'>): Promise<void> {
+    return this.#run(async () => {
+      const room = await this.#require('profile', profile);
+      await saveName(profile.name);
+      await savedAvatar.setValue(profile.avatar);
+      if (profile.avatarColor !== undefined) await savedAvatarColor.setValue(profile.avatarColor);
+      await this.#show(room);
+    });
+  }
+
+  /** The viewer is off the show (a profile picker, a sign-in, browsing) and wants it back. */
+  backToShow(): Promise<void> {
+    return this.#steer(true);
+  }
+
+  async chat(text: string, replyTo?: string): Promise<void> {
+    await this.#require('chat', { text, ...(replyTo ? { replyTo } : {}) });
+  }
+
+  async password(password: string | null): Promise<void> {
+    await this.#require('password', { password });
+  }
+
+  async remove(memberId: string): Promise<void> {
+    await this.#require('remove', { memberId });
+  }
+
+  async control(control: Control): Promise<void> {
+    await this.#require('control', { control });
+  }
+
+  /** A remote control press: starts from where the room is, not from any player. */
+  async remote(press: RemotePress): Promise<void> {
+    const { room } = await readSesh();
+    const link = this.#link;
+    if (!room || !link?.open) throw new WatchSeshError('P03');
+    const line = room.timeline;
+    const at = link.clock.now();
+    const step = press === 'back' ? -SKIP_SEC : press === 'forward' ? SKIP_SEC : 0;
+    await this.intent({
+      mediaId: line.mediaId,
+      pos: Math.max(0, positionAt(line, at) + step),
+      playing: press === 'play' || (press !== 'pause' && line.rate === 1),
+      rolling: false,
+      at,
+    });
+  }
+
+  /** Called every few seconds: keeps the socket (and the worker) awake, and the clock fresh. */
+  async pulse(): Promise<void> {
+    // A worker may wake while offline. A failed admission check must not leave
+    // a saved membership permanently disconnected until the next reload.
+    if (!this.#link) await this.resume();
+    const link = this.#link;
+    if (!link?.open) return;
+    link.keepAlive();
+    if (Date.now() - this.#lastSample < RESAMPLE_EVERY) return;
+    this.#lastSample = Date.now();
+    await link.syncClock();
+    if (link.clock.roundTrip !== null)
+      await link.send('measure', { roundTrip: link.clock.roundTrip });
+    await this.#steer();
+  }
+
+  // --- the link ------------------------------------------------------------------
+
+  #connect(code: string): RoomLink {
+    const link: RoomLink = new RoomLink(code, {
+      opened: () => {
+        // The first open belongs to `join`; later ones are reconnects.
+        void readSesh().then(({ membership }) => {
+          if (membership && this.#link === link) void this.#run(() => this.#rejoin(link));
+        });
+      },
+      dropped: () => {
+        if (this.#link === link) void updateSesh((state) => ({ ...state, link: 'reconnecting' }));
+      },
+      refused: (why) => {
+        if (this.#link === link) void this.#run(() => this.#end(why));
+      },
+      event: (event) => {
+        if (this.#link === link) void this.#hear(event);
+      },
+    });
+    return link;
+  }
+
+  async #rejoin(link: RoomLink): Promise<void> {
+    const { membership } = await readSesh();
+    if (!membership || this.#link !== link || !link.open) return;
+    try {
+      await this.#enter(link, membership.token);
+      this.#rejoinFailures = 0;
+    } catch (error) {
+      const code = error instanceof WatchSeshError ? error.code : 'S01';
+      // The sesh is gone, or kept no spot for this browser.
+      if (code === 'J01' || code === 'J08') await this.#end('J08');
+      else if (code === 'J02' || code === 'J09') {
+        // Away too long to keep a spot while the sesh went on: offer it back.
+        await this.#end('J09', rejoinOffer((await readSesh()).room, 'dropped'));
+      } else if (!link.open) {
+        // The socket dropped mid-join and is already reconnecting; that brings
+        // the next try, and dropping it again here would only slow it down.
+      } else if (++this.#rejoinFailures >= REJOIN_TRIES) {
+        // Still failing: stop reconnecting (each try counts against this
+        // network's connection limit) and offer the sesh back instead.
+        await this.#end(code, rejoinOffer((await readSesh()).room, 'dropped'));
+      } else link.restart();
+    }
+  }
+
+  /** Joins (or rejoins with `token`) on an open link; a first join picks its tab with `tabFor`. */
+  async #enter(
+    link: RoomLink,
+    token: string | null,
+    tabFor?: TabFor,
+    password?: string,
+  ): Promise<void> {
+    const [storedName, avatar, avatarColor] = await Promise.all([
+      savedName.getValue(),
+      savedAvatar.getValue(),
+      savedAvatarColor.getValue(),
+    ]);
+    const name = storedName ?? '';
+    const sentAt = Date.now();
+    const reply = await link.send('join', {
+      code: link.code,
+      name,
+      ...(password ? { password } : {}),
+      avatar,
+      avatarColor,
+      ...(token ? { token } : {}),
+    });
+    if (!reply.ok) throw new WatchSeshError(reply.code);
+    const { memberId, photos, timing } = reply.value;
+    // Older servers still answer a dedicated time request during a rolling update.
+    if (timing) {
+      link.clock.reset();
+      link.clock.observe(timing.sent, sentAt, Date.now(), timing.received);
+    }
+    const clocked = timing && link.clock.roundTrip !== null ? undefined : link.syncClock(1);
+    // The tab can still be opening when the time request settles.
+    void clocked?.catch(() => undefined);
+    const room = withPhotos(reply.value.room, (id) => photos[id]);
+    const tabId = tabFor ? await tabFor(room.service) : null;
+    const before = await readSesh();
+    const rejoined = before.membership?.memberId === memberId && before.room?.code === room.code;
+    await startChatLog(room.code);
+    await mergeChatLines(room.code, reply.value.chat);
+    await updateSesh((state) => ({
+      ...state,
+      link: 'live',
+      ...(tabId === null ? {} : { tabId }),
+      membership: { code: room.code, memberId, token: reply.value.token },
+      room,
+      notice: null,
+      ended: null,
+      rejoin: null,
+    }));
+    await appendActivity(
+      room.code,
+      rejoined && before.room
+        ? describeRoomChange(before.room, room, memberId, true)
+        : ['You joined. Say hi!'],
+    );
+    // Joining resets this player's wait in the room.
+    if (this.#wait) void link.send('wait', { wait: this.#wait });
+    // A tab that still has to load the show starts loading now; the timeline
+    // follows once the clock is known.
+    await this.#steer(false, undefined, true);
+    await clocked;
+    this.#lastSample = Date.now();
+    const roundTrip = link.clock.roundTrip;
+    await this.#steer();
+    if (roundTrip !== null && link.open)
+      void link.send('measure', { roundTrip }).catch(() => undefined);
+    if (token) await this.#sendUnsent(link);
+  }
+
+  async #hear(event: RoomEvent): Promise<void> {
+    const { membership, room } = await readSesh();
+    if (!membership) return;
+    switch (event.ev) {
+      case 'room':
+        return this.#show(event.room);
+      case 'timeline':
+        return this.#take((current) =>
+          current && current.rev < event.rev
+            ? { ...current, rev: event.rev, timeline: event.timeline }
+            : null,
+        );
+      case 'photos':
+        return updateSesh((state) =>
+          state.room?.code === membership.code
+            ? { ...state, room: setPhotos(state.room, event.photos) }
+            : state,
+        );
+      case 'chat':
+        return appendChatLine(membership.code, event.line);
+      case 'stopped':
+        if (!room) return;
+        return appendActivity(membership.code, [
+          describeStreamStop(
+            event.member.id === membership.memberId ? null : event.member.name,
+            event.reason,
+            room,
+          ),
+        ]);
+      case 'removed':
+        return this.#run(() => this.#end('J14'));
+      case 'closed':
+        return this.#run(() => this.#end('J08'));
+    }
+  }
+
+  /** Takes a newer room view, keeping the photos this browser already has. */
+  #show(room: RoomView): Promise<void> {
+    return this.#take((current) =>
+      current && current.rev >= room.rev ? null : withPhotos(room, (id) => photoIn(current, id)),
+    );
+  }
+
+  /**
+   * Stores the room view `next` makes from the current one (null: keep it), says
+   * what changed, and steers the tab.
+   */
+  async #take(next: (current: RoomView | null) => RoomView | null): Promise<void> {
+    let before: SeshState | null = null;
+    let room: RoomView | null = null;
+    await updateSesh((state) => {
+      const code = state.membership?.code;
+      const taken = next(state.room?.code === code ? state.room : null);
+      if (!taken || taken.code !== code) return state;
+      before = state;
+      room = taken;
+      return { ...state, room };
+    });
+    const was = before as SeshState | null;
+    const now = room as RoomView | null;
+    if (!was?.membership || !now) return;
+    if (was.room)
+      await appendActivity(now.code, describeRoomChange(was.room, now, was.membership.memberId));
+    await this.#steer();
+  }
+
+  #followFor(room: RoomView, me: string): Follow {
+    return {
+      line: room.timeline,
+      offset: this.#link?.clock.offset ?? 0,
+      mayControl: room.control === 'everyone' || room.hostId === me,
+      alone: room.members.filter((each) => !each.dropped).length <= 1,
+    };
+  }
+
+  /** A fresh content script asks for the current timeline once its listeners exist. */
+  async pageLoaded(tabId: number): Promise<void> {
+    await this.#steer(false, tabId);
+  }
+
+  /** `openOnly`: only start loading the room's media in the tab, without following it yet. */
+  async #steer(back = false, expectedTab?: number, openOnly = false): Promise<void> {
+    const link = this.#link;
+    const { room, membership, tabId } = await readSesh();
+    if (!link || link !== this.#link || !room || !membership || membership.code !== link.code)
+      return;
+    if (expectedTab !== undefined && expectedTab !== tabId) return;
+    const follow = this.#followFor(room, membership.memberId);
+    if (back) await this.tab.steerBack(room, follow);
+    else await this.tab.follow(room, follow, openOnly);
+  }
+
+  async #require<Name extends 'chat' | 'control' | 'profile' | 'remove' | 'password'>(
+    op: Name,
+    args: ArgsOf<Name>,
+  ): Promise<ReplyOf<Name>> {
+    const link = this.#link;
+    if (!link?.open) throw new WatchSeshError('N04');
+    const reply = await link.send(op, args);
+    if (!reply.ok) throw new WatchSeshError(reply.code);
+    return reply.value;
+  }
+
+  async #end(why: ErrorCode | null, rejoin: Rejoin | null = null): Promise<void> {
+    this.#link?.close();
+    this.#link = null;
+    this.#wait = null;
+    void rememberWait(null);
+    this.#unsent = null;
+    this.#rejoinFailures = 0;
+    await callIntent.setValue(null);
+    const { tabId } = await readSesh();
+    await this.tab.stop(tabId);
+    await updateSesh(() => endedState(why, rejoin));
+    // Rejoining the same sesh picks the conversation up where it was.
+    if (!rejoin) await clearChatLog();
+  }
+
+  #run<T>(work: () => Promise<T>): Promise<T> {
+    const revision = hostRevision();
+    const guarded = () => {
+      if (revision !== hostRevision()) throw new WatchSeshError('E01');
+      return work();
+    };
+    const next = this.#queue.then(guarded, guarded);
+    this.#queue = next.catch(() => undefined);
+    return next;
+  }
+}

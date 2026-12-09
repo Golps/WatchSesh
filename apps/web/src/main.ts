@@ -1,0 +1,1063 @@
+import { ensureServiceAccess, initAccessGate, refreshAccess } from './service-access';
+import { addReveal, concealPassword } from './reveal';
+
+import {
+  ERROR_AREAS,
+  ERRORS,
+  PLAYER_LIMIT,
+  SERVICES,
+  newSeshCode,
+  positionAt,
+  readSeshCode,
+  servicePage,
+  toneFor as toneIndex,
+  toUserError,
+  WatchSeshError,
+  type ChatLine,
+  type ErrorCode,
+  type ExtensionStatus,
+  type RoomView,
+  type ServiceId,
+} from '@watchsesh/shared';
+import { extensionCommand, extensionPresent, onBridgeReady } from './bridge';
+import { humanCheckToken, preloadHumanCheck } from './human-check';
+import { fadeOut, placeTabIndicator, pop, shake, watchTabIndicator } from './motion';
+import { RoomClient, type NewSesh } from './room-client';
+import { initThemeToggle } from './theme';
+import { initFaq } from './faq';
+
+initFaq(document.getElementById('faq'));
+// The hero bots start downloading as soon as this script runs, in parallel with the rest
+// of the page; their still poster shows until the scene is ready to take over.
+// Visitors who prefer reduced motion keep the poster.
+const botsStage = document.querySelector<HTMLElement>('.bots');
+if (botsStage) {
+  botsStage.addEventListener('contextmenu', (event) => event.preventDefault());
+  const calm = matchMedia('(prefers-reduced-motion: reduce)');
+  const loadBots = () => void import('./bots').then(({ startBots }) => startBots(botsStage));
+  if (calm.matches) calm.addEventListener('change', loadBots, { once: true });
+  else loadBots();
+}
+
+// The sesh demo loads as it nears the screen: it runs the extension's chat and call
+// in frames, with the bots on video.
+const demo = document.querySelector<HTMLElement>('.demo');
+if (demo) {
+  const near = new IntersectionObserver(
+    ([entry]) => {
+      if (!entry?.isIntersecting) return;
+      near.disconnect();
+      void import('./demo/showcase').then(({ startShowcase }) => startShowcase(demo));
+    },
+    { rootMargin: '600px 0px' },
+  );
+  near.observe(demo);
+}
+
+type View =
+  | 'home'
+  | 'setup'
+  | 'loading'
+  | 'room'
+  | 'ended'
+  | 'install'
+  | 'errors'
+  | 'privacy'
+  | 'owner'
+  | 'host';
+type Mode = 'create' | 'join';
+
+const HOME_TITLE = 'WatchSesh — Movies, shows, videos together';
+
+function element<T extends HTMLElement = HTMLElement>(id: string): T {
+  const found = document.getElementById(id);
+  if (!found) throw new Error(`Missing interface element: ${id}`);
+  return found as T;
+}
+const input = (id: string) => element<HTMLInputElement>(id);
+
+let view: View = 'home';
+let mode: Mode = 'create';
+// What the extension popup handed off when it sent the visitor here to create
+// a room: where they were in the video, and the tab to connect afterwards.
+let client: RoomClient | null = null;
+let snapshot: RoomView | null = null;
+let extension: ExtensionStatus | null = null;
+let extensionChecked = false;
+let bridgeChecking: Promise<void> | null = null;
+let unread = 0;
+let noticeTimer: ReturnType<typeof setTimeout>;
+
+/* ---------- Helpers ---------- */
+
+/** Keep the specific support entry one click away. */
+function showError(target: HTMLElement, error: unknown, fallback: ErrorCode): void {
+  const { code, message } = toUserError(error, fallback);
+  const tag = document.createElement('a');
+  tag.className = 'error-help';
+  tag.href = '/errors#' + code;
+  tag.target = '_blank';
+  tag.rel = 'noopener';
+  tag.textContent = 'Get help';
+  tag.setAttribute('aria-label', 'Get help with this error');
+  target.dataset['supportCode'] = code;
+  target.replaceChildren(`${message} `, tag);
+}
+function notifyError(error: unknown, fallback: ErrorCode): void {
+  notify('');
+  showError(element('notice'), error, fallback);
+}
+function notify(message: string): void {
+  const notice = element('notice');
+  for (const fade of notice.getAnimations()) fade.cancel();
+  notice.textContent = message;
+  notice.hidden = false;
+  clearTimeout(noticeTimer);
+  noticeTimer = setTimeout(() => void fadeOut(notice), 6500);
+}
+function toneFor(name: string): string {
+  return `tone-${toneIndex(name)}`;
+}
+function avatar(name: string, size = ''): HTMLSpanElement {
+  const span = document.createElement('span');
+  span.className = `avatar ${size} ${toneFor(name)}`.replace(/\s+/g, ' ').trim();
+  span.setAttribute('aria-hidden', 'true');
+  span.textContent = [...name.trim()][0]?.toUpperCase() ?? '?';
+  return span;
+}
+function formatTime(totalSeconds: number): string {
+  const seconds = Math.max(0, Math.floor(totalSeconds));
+  const hours = Math.floor(seconds / 3600);
+  const minutes = String(Math.floor(seconds / 60) % 60).padStart(2, '0');
+  return `${hours ? `${hours}:` : ''}${minutes}:${String(seconds % 60).padStart(2, '0')}`;
+}
+function inviteUrl(code: string): string {
+  return `${location.origin}/join#room=${code}`;
+}
+
+/* ---------- Views ---------- */
+
+const viewFocus: Record<View, string> = {
+  home: 'main',
+  setup: 'setup-title',
+  loading: 'loading-title',
+  room: 'room-title',
+  ended: 'ended-title',
+  install: 'install-title',
+  errors: 'errors-title',
+  privacy: 'privacy-title',
+  owner: 'owner-title',
+  host: 'host-title',
+};
+function show(next: View, focus = true): void {
+  view = next;
+  for (const id of [
+    'home',
+    'setup',
+    'loading',
+    'room',
+    'ended',
+    'install',
+    'errors',
+    'privacy',
+    'owner',
+    'host',
+  ] as const)
+    element(id).hidden = id !== next;
+  document.body.dataset['view'] = next;
+  window.scrollTo({ top: 0, behavior: 'instant' });
+  if (focus) element(viewFocus[next]).focus({ preventScroll: true });
+}
+function goHome(): void {
+  history.replaceState(null, '', '/');
+  document.title = HOME_TITLE;
+  show('home');
+}
+
+/* ---------- Start / join ---------- */
+
+function openSetup(next: Mode, code = ''): void {
+  mode = next;
+  document.body.dataset['setupMode'] = next;
+  const create = next === 'create';
+  // Hosts may lock a new sesh; guests only see this once a sesh asks for it.
+  input('sesh-password').value = '';
+  concealPassword(input('sesh-password'));
+  input('sesh-password').autocomplete = create ? 'new-password' : 'current-password';
+  element('password-field').hidden = !create;
+  element('password-label').textContent = create ? 'Password' : 'Sesh password';
+  element('password-optional').hidden = !create;
+  element('password-help').textContent = create
+    ? 'Leave it blank and the link is all friends need. Add one and they’ll need both.'
+    : 'Ask the host for the password.';
+  const title = element('setup-title');
+  title.textContent = create ? 'Start a sesh' : 'Join a sesh';
+  // The outlined lettering draws its shadow layer from data-lettering, so it must match the text.
+  title.dataset['lettering'] = title.textContent;
+  element('setup-lede').textContent = create
+    ? 'Name yourself, paste what you’re watching, and you’ll get a link to share.'
+    : extension
+      ? 'What should everyone call you? You’ll only be asked once, then invites open straight into your video.'
+      : 'Pick the name the room will see. You can connect your video once you’re in.';
+  element('setup-help').hidden = !create;
+  element('submit-room').textContent = create ? 'Create room' : 'Join room';
+  element('create-fields').hidden = !create;
+  element('control-field').hidden = !create;
+  element('join-fields').hidden = create;
+  input('video-url').required = create;
+  input('invite-code').required = !create;
+  if (create) preloadHumanCheck();
+  input('invite-code').value = code;
+  setFormError('');
+  try {
+    input('member-name').value = localStorage.getItem('watchsesh:name') ?? '';
+  } catch {
+    /* Private browsing can restrict storage. */
+  }
+  if (location.pathname !== '/' && location.pathname !== '/join')
+    history.replaceState(null, '', '/');
+  show('setup');
+}
+function setFormError(message: string, field?: HTMLInputElement): void {
+  element('form-error').textContent = message;
+  for (const id of ['member-name', 'video-url', 'invite-code', 'sesh-password'])
+    input(id).removeAttribute('aria-invalid');
+  if (field) {
+    field.setAttribute('aria-invalid', 'true');
+    field.focus();
+    shake(field.closest('.input-icon') ?? field);
+  }
+}
+function codeFromInput(raw: string): string {
+  const candidate = raw.trim();
+  let code: string | null = null;
+  if (URL.canParse(candidate)) {
+    const url = new URL(candidate);
+    if (url.origin !== location.origin || !['/', '/join', '/join/'].includes(url.pathname))
+      throw new Error('Open the invitation on the WatchSesh server it came from.');
+    const fromLink =
+      new URLSearchParams(url.hash.slice(1)).get('room') ?? url.searchParams.get('room');
+    if (fromLink && /^[a-z0-9 -]+$/i.test(fromLink)) code = readSeshCode(fromLink);
+  } else if (/^[a-z0-9 -]+$/i.test(candidate)) {
+    code = readSeshCode(candidate);
+  }
+  if (!code) throw new Error('Enter a valid ten-character room code or WatchSesh invite link.');
+  return code;
+}
+function mediaFromInput(raw: string): { serviceId: ServiceId; mediaId: string } {
+  if (!URL.canParse(raw.trim())) throw new Error('Paste a link to a movie, episode or video.');
+  const page = raw.trim().startsWith('https:') ? servicePage(raw.trim()) : null;
+  if (!page) throw new Error('Use a link from a supported streaming service.');
+  if (!page.mediaId || !page.service.validMedia(page.mediaId))
+    throw new Error('Open the movie, episode or video first, then copy its link.');
+  return { serviceId: page.service.id, mediaId: page.mediaId };
+}
+
+/* ---------- Room rendering ---------- */
+
+function memberName(id: string | null, from: RoomView): string | null {
+  return from.members.find((member) => member.id === id)?.name ?? null;
+}
+function describeWait(member: RoomView['members'][number]): string {
+  if (member.dropped) return `${member.name} to reconnect`;
+  if (member.wait === 'ad') return `${member.name}’s ad to end`;
+  return `${member.name} to catch up`;
+}
+function addEvent(text: string, kind: 'play' | 'pause' | 'join' | 'leave'): void {
+  const item = document.createElement('li');
+  item.className = 'event';
+  const pill = document.createElement('span');
+  pill.className = 'event-pill';
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  svg.setAttribute('viewBox', '0 0 18 18');
+  svg.setAttribute('aria-hidden', 'true');
+  const paths: Record<typeof kind, string> = {
+    play: '<circle cx="9" cy="9" r="9" class="pill-bg"/><path d="M7 5.5v7l5.5-3.5z" class="pill-fg"/>',
+    pause:
+      '<circle cx="9" cy="9" r="9" class="pill-bg"/><rect x="6" y="5.5" width="2.2" height="7" rx="0.8" class="pill-fg"/><rect x="9.8" y="5.5" width="2.2" height="7" rx="0.8" class="pill-fg"/>',
+    join: '<circle cx="9" cy="9" r="9" class="pill-bg"/><path d="M9 5.5v7M5.5 9h7" class="pill-fg-line"/>',
+    leave: '<circle cx="9" cy="9" r="9" class="pill-bg"/><path d="M5.5 9h7" class="pill-fg-line"/>',
+  };
+  svg.innerHTML = paths[kind]; // Static markup only; user text is set with textContent below.
+  const label = document.createElement('span');
+  label.textContent = text;
+  pill.append(svg, label);
+  item.append(pill);
+  appendMessage(item);
+}
+function describeChanges(previous: RoomView, next: RoomView): void {
+  const before = new Set(previous.members.map((member) => member.id));
+  const after = new Set(next.members.map((member) => member.id));
+  for (const member of next.members)
+    if (!before.has(member.id))
+      addEvent(`${member.name} connected ${SERVICES[next.service].name}`, 'join');
+  for (const member of previous.members)
+    if (!after.has(member.id))
+      addEvent(`${member.name} left ${SERVICES[previous.service].name}`, 'leave');
+  const was = previous.timeline;
+  const now = next.timeline;
+  if (was.rate !== now.rate || was.hold !== now.hold) {
+    if (now.hold) {
+      const holding = next.members.filter((member) => member.wait !== null || member.dropped);
+      if (holding.length)
+        addEvent(`Waiting for ${holding.map((m) => m.name).join(' and ')}`, 'pause');
+      return;
+    }
+    const who = memberName(now.by, next);
+    const playing = now.rate === 1;
+    if (who) addEvent(`${who} ${playing ? 'pressed play' : 'paused'}`, playing ? 'play' : 'pause');
+  }
+}
+function renderRoom(next: RoomView): void {
+  if (snapshot && snapshot.code === next.code) describeChanges(snapshot, next);
+  snapshot = next;
+
+  const title = next.timeline.title || `${SERVICES[next.service].name} sesh`;
+  element('room-title').textContent = title;
+  document.title = `${title} — WatchSesh`;
+  element('room-code').textContent = next.code;
+  input('invite-link').value = inviteUrl(next.code);
+  element('invite-password-note').hidden = !next.passwordProtected;
+  element<HTMLAnchorElement>('watch-link').href = SERVICES[next.service].watchUrl(
+    next.timeline.mediaId,
+  );
+
+  element('watching-service').textContent = `Watching on ${SERVICES[next.service].name}`;
+  element('empty-members').textContent =
+    `Nobody has connected ${SERVICES[next.service].name} yet. Open your video with the extension to start.`;
+  element('member-count').textContent = `${next.members.length} / ${PLAYER_LIMIT}`;
+  element('empty-members').hidden = next.members.length !== 0;
+  const members = element('members');
+  members.replaceChildren();
+  for (const member of next.members) {
+    const item = document.createElement('li');
+    item.className = 'member';
+    const name = document.createElement('span');
+    name.textContent = member.name;
+    item.append(avatar(member.name), name);
+    members.append(item);
+  }
+
+  const holding = next.timeline.hold
+    ? next.members.filter((member) => member.wait !== null || member.dropped)
+    : [];
+  const waiting = next.members.length === 0 || next.timeline.hold;
+  const playing = !waiting && next.timeline.rate === 1;
+  const dial = element('playback-dial');
+  dial.className = `dial ${waiting ? 'is-waiting' : playing ? 'is-playing' : 'is-paused'}`;
+  element('playback-label').textContent = waiting ? 'Waiting' : playing ? 'Playing' : 'Paused';
+  const who = memberName(next.timeline.by, next);
+  element('playback-status').textContent = holding.length
+    ? `Waiting for ${holding.map(describeWait).join(' and ')}. Playback resumes for everyone right after.`
+    : waiting
+      ? `Nobody is watching on ${SERVICES[next.service].name} yet. Connect your video to start.`
+      : who
+        ? `${playing ? 'Played' : 'Paused'} by ${who}. Watch in your video tab.`
+        : 'Watch in your video tab.';
+  const toggle = document.querySelector<HTMLButtonElement>('[data-control="toggle"]')!;
+  toggle.classList.toggle('is-playing', playing);
+  toggle.setAttribute('aria-label', playing ? 'Pause for everyone' : 'Play for everyone');
+
+  updateExtensionUI();
+  updateClock();
+}
+function appendMessage(item: HTMLLIElement): void {
+  const messages = element('messages');
+  const nearBottom = messages.scrollHeight - messages.scrollTop - messages.clientHeight < 80;
+  messages.append(item);
+  element('messages-empty').hidden = true;
+  while (messages.children.length > 100) messages.firstElementChild?.remove();
+  if (nearBottom) messages.scrollTop = messages.scrollHeight;
+  if (element('room').dataset['panel'] === 'room' && narrow.matches) {
+    unread += 1;
+    const badge = element('chat-unread');
+    badge.textContent = String(unread);
+    badge.hidden = false;
+  }
+}
+function addChat(message: ChatLine): void {
+  const item = document.createElement('li');
+  item.className = `message ${toneFor(message.name)}`;
+  const body = document.createElement('div');
+  const meta = document.createElement('div');
+  meta.className = 'message-meta';
+  const name = document.createElement('strong');
+  name.textContent = message.name;
+  const time = document.createElement('time');
+  time.dateTime = new Date(message.at).toISOString();
+  time.textContent = new Date(message.at).toLocaleTimeString([], {
+    hour: '2-digit',
+    minute: '2-digit',
+  });
+  const text = document.createElement('p');
+  text.textContent = message.text;
+  meta.append(name, time);
+  body.append(meta);
+  if (message.replyTo) {
+    const quote = document.createElement('blockquote');
+    quote.className = 'message-quote';
+    const author = document.createElement('strong');
+    author.textContent = message.replyTo.name;
+    const excerpt = document.createElement('span');
+    excerpt.textContent = message.replyTo.text;
+    quote.append(author, excerpt);
+    body.append(quote);
+  }
+  body.append(text);
+  item.append(avatar(message.name), body);
+  appendMessage(item);
+}
+function updateClock(): void {
+  if (!snapshot) return;
+  // Close enough for a lobby clock; players sync against the room's own clock.
+  element('playback-time').textContent = formatTime(positionAt(snapshot.timeline, Date.now()));
+}
+function setConnection(status: 'connecting' | 'live' | 'reconnecting'): void {
+  const reconnecting = status === 'reconnecting';
+  element('connection-text').textContent = reconnecting
+    ? 'Reconnecting'
+    : status === 'live'
+      ? 'Connected'
+      : 'Connecting';
+  element('connection').dataset['state'] = status === 'connecting' ? '' : status;
+  element('reconnect-banner').hidden = !reconnecting;
+  input('chat-input').disabled = reconnecting;
+  element('chat-form').querySelector('button')!.disabled = reconnecting;
+}
+function updateExtensionUI(): void {
+  const service = snapshot ? SERVICES[snapshot.service].name : 'video';
+  const connected = !!snapshot && extension?.code === snapshot.code && extension.link === 'live';
+  const panel = element('connect-panel');
+  panel.dataset['state'] = connected ? 'connected' : extension ? 'found' : 'missing';
+  element('extension-heading').textContent = connected
+    ? `Your ${service} tab is connected`
+    : extension?.link === 'reconnecting'
+      ? `Reconnecting your ${service} tab…`
+      : extension
+        ? `Extension found — connect ${service}`
+        : extensionChecked
+          ? 'You’re in the lobby'
+          : 'Checking for the extension…';
+  const detail = element('extension-detail');
+  if (connected && extension?.notice) showError(detail, extension.notice, 'S01');
+  else
+    detail.textContent = connected
+      ? 'If playback doesn’t start, press play once in your video tab. Room control settings apply to everyone.'
+      : extension?.link === 'reconnecting'
+        ? 'Your player is reconnecting. Controls return when it’s connected.'
+        : extension
+          ? `Open ${service} from here to connect this browser to the room.`
+          : __COMMUNITY__
+            ? 'Chat works here. To sync your video, open WatchSesh in your desktop browser toolbar and connect to this server. If you need the extension, get it below.'
+            : 'You can chat here, but playback won’t sync until the WatchSesh extension is installed in this browser. On a phone, chat works — sync needs a desktop browser.';
+  element('connect-video').textContent = connected
+    ? `Return to ${service} ↗`
+    : extension
+      ? `Open ${service} & connect ↗`
+      : 'Get the extension ↗';
+  element('controls-hint').textContent = connected
+    ? 'Controls apply to everyone watching in the sesh.'
+    : 'Controls work once your video tab is connected.';
+  for (const button of document.querySelectorAll<HTMLButtonElement>('[data-control]'))
+    button.disabled = !connected;
+}
+function checkExtension(): Promise<void> {
+  bridgeChecking ??= (async () => {
+    try {
+      // A marked page has the extension; its background can take a moment to
+      // wake. An unmarked one gets a short grace in case the mark came late.
+      const result = await extensionCommand({ do: 'status' }, extensionPresent() ? 5000 : 300);
+      extension = result.ok ? result.status : null;
+    } catch {
+      extension = null;
+    } finally {
+      extensionChecked = true;
+      updateExtensionUI();
+      updateInstallStatus();
+    }
+  })().finally(() => {
+    bridgeChecking = null;
+  });
+  return bridgeChecking;
+}
+
+/* ---------- Ended ---------- */
+
+function showEnded(code: ErrorCode): void {
+  const kind = code === 'J08' ? 'expired' : code === 'J02' ? 'full' : 'error';
+  for (const art of document.querySelectorAll<SVGElement>('[data-art]'))
+    art.toggleAttribute('hidden', art.dataset['art'] !== kind);
+  element('ended-title').textContent =
+    kind === 'expired'
+      ? 'This sesh has wrapped'
+      : kind === 'full'
+        ? 'This room is full'
+        : 'The room connection closed';
+  element('ended-detail').textContent =
+    kind === 'expired'
+      ? 'Rooms close when they’ve been idle for a while, so this invite no longer works. Start a new room and send a fresh link.'
+      : kind === 'full'
+        ? 'This room has reached its limit. Try again when someone leaves, or start a room of your own.'
+        : `${ERRORS[code].message} You can start a new room, or reopen your invite link to try again.`;
+  const help = element<HTMLAnchorElement>('ended-code');
+  help.href = '/errors#' + code;
+  help.textContent = 'Get help with this room';
+  history.replaceState(null, '', '/');
+  document.title = HOME_TITLE;
+  show('ended');
+}
+
+/* ---------- Enter / leave ---------- */
+
+async function enterRoom(code: string, name: string, create?: NewSesh): Promise<void> {
+  client?.close();
+  snapshot = null;
+  unread = 0;
+  element('chat-unread').hidden = true;
+  element('messages').replaceChildren();
+  element('messages-empty').hidden = false;
+  setConnection('connecting');
+  const candidate = new RoomClient(code, name, {
+    room: renderRoom,
+    chat: addChat,
+    status: setConnection,
+    ended: (reason) => {
+      client = null;
+      snapshot = null;
+      showEnded(reason);
+    },
+  });
+  client = candidate;
+  try {
+    await candidate.start(create, input('sesh-password').value || undefined);
+  } catch (error) {
+    candidate.close();
+    if (client === candidate) client = null;
+    throw error;
+  }
+  history.replaceState(null, '', `/join#room=${code}`);
+  element('invite-panel').hidden = !create;
+  selectRoomPanel('room', false);
+  show('room');
+  void checkExtension();
+}
+
+/* ---------- Tabs ---------- */
+
+function wireTabs(tablist: HTMLElement, onSelect: (tab: HTMLButtonElement) => void): void {
+  watchTabIndicator(tablist);
+  const tabs = [...tablist.querySelectorAll<HTMLButtonElement>('[role="tab"]')];
+  for (const tab of tabs) {
+    tab.addEventListener('click', () => onSelect(tab));
+    tab.addEventListener('keydown', (event) => {
+      const index = tabs.indexOf(tab);
+      const target =
+        event.key === 'ArrowRight'
+          ? tabs[(index + 1) % tabs.length]
+          : event.key === 'ArrowLeft'
+            ? tabs[(index - 1 + tabs.length) % tabs.length]
+            : event.key === 'Home'
+              ? tabs[0]
+              : event.key === 'End'
+                ? tabs.at(-1)
+                : undefined;
+      if (!target) return;
+      event.preventDefault();
+      onSelect(target);
+      target.focus();
+    });
+  }
+}
+function markSelected(tablist: HTMLElement, selected: HTMLButtonElement): void {
+  for (const tab of tablist.querySelectorAll<HTMLButtonElement>('[role="tab"]')) {
+    const on = tab === selected;
+    tab.setAttribute('aria-selected', String(on));
+    tab.tabIndex = on ? 0 : -1;
+  }
+  placeTabIndicator(tablist);
+}
+function selectRoomPanel(panel: 'room' | 'chat', focusTab = true): void {
+  const tab = element<HTMLButtonElement>(panel === 'room' ? 'tab-room' : 'tab-chat');
+  markSelected(tab.parentElement!, tab);
+  element('room').dataset['panel'] = panel;
+  if (panel === 'chat') {
+    unread = 0;
+    element('chat-unread').hidden = true;
+    const messages = element('messages');
+    messages.scrollTop = messages.scrollHeight;
+  }
+  if (focusTab) tab.focus();
+}
+function selectBrowser(name: string): void {
+  const tab = document.querySelector<HTMLButtonElement>(`[data-browser="${name}"]`);
+  if (!tab) return;
+  markSelected(tab.parentElement!, tab);
+  for (const panel of document.querySelectorAll<HTMLElement>('.browser-panel'))
+    panel.hidden = panel.id !== `panel-${name}`;
+}
+function updateInstallStatus(): void {
+  const status = element('install-status');
+  status.dataset['found'] = String(!!extension);
+  element('install-status-text').textContent = extension
+    ? 'Already installed in this browser. You’re all set.'
+    : __COMMUNITY__
+      ? 'To connect this browser, open WatchSesh in your toolbar and choose Connect.'
+      : 'Not installed in this browser yet.';
+}
+
+/* ---------- Events ---------- */
+
+initThemeToggle(element<HTMLButtonElement>('theme-toggle'));
+addReveal(input('sesh-password'));
+initAccessGate(
+  async (pass) => {
+    // The first tester visit must discover the extension before sharing access.
+    await checkExtension();
+    if (extension) {
+      const result = await extensionCommand({ do: 'access', pass });
+      if (!result.ok) throw new WatchSeshError(result.code);
+    }
+  },
+  (error) => notifyError(error, 'S01'),
+);
+if (__COMMUNITY__)
+  onBridgeReady(() => {
+    // The first status request may already have gone out before content registration.
+    void (bridgeChecking ?? Promise.resolve()).then(checkExtension).then(refreshAccess);
+  });
+for (const button of document.querySelectorAll<HTMLElement>('[data-action="start"]'))
+  button.addEventListener('click', () => openSetup('create'));
+for (const button of document.querySelectorAll<HTMLElement>('[data-action="home"]'))
+  button.addEventListener('click', goHome);
+document.addEventListener('keydown', (event) => {
+  if (event.key === 'Escape' && view === 'setup') goHome();
+});
+
+element<HTMLFormElement>('hero-join').addEventListener('submit', (event) => {
+  event.preventDefault();
+  const field = input('hero-join-code');
+  try {
+    const code = codeFromInput(field.value);
+    field.removeAttribute('aria-invalid');
+    element('hero-join-error').textContent = '';
+    void openInvite(code);
+  } catch (error) {
+    field.setAttribute('aria-invalid', 'true');
+    element('hero-join-error').textContent =
+      error instanceof Error ? error.message : 'Invalid invite.';
+    field.focus();
+    shake(field.closest('.join-row') ?? field);
+  }
+});
+
+element<HTMLFormElement>('room-form').addEventListener('submit', async (event) => {
+  event.preventDefault();
+  const submit = element<HTMLButtonElement>('submit-room');
+  const name = input('member-name').value.trim();
+  setFormError('');
+  if (!name) return setFormError('Choose a display name.', input('member-name'));
+  const password = input('sesh-password').value;
+  if (password && password.length < 4)
+    return setFormError('Passwords need at least 4 characters.', input('sesh-password'));
+  let media: { serviceId: ServiceId; mediaId: string } | undefined;
+  let code = '';
+  try {
+    if (mode === 'create') media = mediaFromInput(input('video-url').value);
+    else code = codeFromInput(input('invite-code').value);
+  } catch (error) {
+    return setFormError(
+      error instanceof Error ? error.message : 'Check the link.',
+      input(mode === 'create' ? 'video-url' : 'invite-code'),
+    );
+  }
+  try {
+    localStorage.setItem('watchsesh:name', name);
+  } catch {
+    /* Nonessential preference. */
+  }
+  submit.disabled = true;
+  try {
+    if (!(await ensureServiceAccess())) return;
+    if (media) {
+      submit.textContent = __COMMUNITY__ ? 'Creating your room…' : 'Checking your browser…';
+      const turnstileToken = await humanCheckToken(element('human-check'));
+      show('loading');
+      await enterRoom(newSeshCode(), name, {
+        service: media.serviceId,
+        mediaId: media.mediaId,
+        title: '',
+        pos: 0,
+        playing: false,
+        control: input('host-only').checked ? 'host' : 'everyone',
+        proof: turnstileToken,
+        ...(password ? { password } : {}),
+      });
+    } else if (extension) {
+      await joinInThisTab(code, name);
+    } else {
+      show('loading');
+      await enterRoom(code, name);
+    }
+  } catch (error) {
+    show('setup', false);
+    // A code that didn't work has to be editable again.
+    element('join-fields').hidden = mode === 'create';
+    setFormError('');
+    if (toUserError(error, 'S01').code === 'J15') {
+      element('password-field').hidden = false;
+      input('sesh-password').focus();
+    }
+    showError(element('form-error'), error, 'S01');
+    element<HTMLButtonElement>('submit-room').focus();
+  } finally {
+    submit.disabled = false;
+    submit.textContent = mode === 'create' ? 'Create room' : 'Join room';
+  }
+});
+
+async function copyInvite(event: MouseEvent): Promise<void> {
+  if (!snapshot) return;
+  try {
+    await navigator.clipboard.writeText(inviteUrl(snapshot.code));
+    pop(event.currentTarget as HTMLElement);
+    notify('Invite copied. Send it to your group.');
+  } catch {
+    input('invite-link').select();
+    notify('Copy the invite link to share it with your group.');
+  }
+}
+element('copy-invite').addEventListener('click', copyInvite);
+element('copy-invite-ticket').addEventListener('click', copyInvite);
+element('dismiss-invite').addEventListener('click', () => {
+  element('copy-invite').focus();
+  void fadeOut(element('invite-panel'));
+});
+
+/** Asks the extension to join from the room view, in a new video tab. */
+async function connectVideo(): Promise<void> {
+  if (!snapshot) return;
+  const button = element<HTMLButtonElement>('connect-video');
+  button.disabled = true;
+  try {
+    if (!(await ensureServiceAccess())) return;
+    const typedName = input('member-name').value.trim();
+    const result = await extensionCommand(
+      {
+        do: 'join',
+        code: snapshot.code,
+        ...(input('sesh-password').value ? { password: input('sesh-password').value } : {}),
+        ...(typedName ? { name: typedName } : {}),
+        tab: 'new',
+      },
+      15000,
+    );
+    if (!result.ok) throw new WatchSeshError(result.code);
+    extension = result.status;
+    updateExtensionUI();
+  } catch (error) {
+    notifyError(error, 'S01');
+  } finally {
+    button.disabled = false;
+  }
+}
+element('connect-video').addEventListener('click', () => {
+  if (!extension) {
+    window.open('/install' + (snapshot ? '#room=' + snapshot.code : ''), '_blank', 'noopener');
+    return;
+  }
+  void connectVideo();
+});
+for (const button of document.querySelectorAll<HTMLButtonElement>('[data-control]')) {
+  button.addEventListener('click', async () => {
+    try {
+      const control = button.dataset['control'];
+      const press =
+        control === 'toggle'
+          ? snapshot?.timeline.rate === 1
+            ? 'pause'
+            : 'play'
+          : (control as 'back' | 'forward');
+      const result = await extensionCommand({ do: 'remote', press });
+      if (!result.ok) throw new WatchSeshError(result.code);
+    } catch (error) {
+      notifyError(error, 'S01');
+    }
+  });
+}
+element<HTMLFormElement>('chat-form').addEventListener('submit', async (event) => {
+  event.preventDefault();
+  const field = input('chat-input');
+  const text = field.value.trim();
+  if (!text || !client) return;
+  field.disabled = true;
+  try {
+    await client.chat(text);
+    field.value = '';
+  } catch (error) {
+    if (view === 'room') notifyError(error, 'S01');
+  } finally {
+    field.disabled = element('reconnect-banner').hidden === false;
+    field.focus();
+  }
+});
+element('leave').addEventListener('click', async () => {
+  if (extension?.code === snapshot?.code) {
+    try {
+      const result = await extensionCommand({ do: 'leave' });
+      if (!result.ok) throw new WatchSeshError(result.code);
+    } catch (error) {
+      notifyError(error, 'S01');
+      return;
+    }
+  }
+  client?.close();
+  client = null;
+  snapshot = null;
+  goHome();
+});
+
+wireTabs(element('room').querySelector('.room-tabs')!, (tab) =>
+  selectRoomPanel(tab.id === 'tab-chat' ? 'chat' : 'room', false),
+);
+wireTabs(element('install').querySelector('.browser-tabs')!, (tab) =>
+  selectBrowser(tab.dataset['browser'] ?? 'chrome'),
+);
+
+// The room and chat are tabs only on narrow screens; on wide screens they sit side by side.
+const narrow = window.matchMedia('(max-width: 900px)');
+function syncRoomTabRoles(): void {
+  for (const [id, tab] of [
+    ['room-main', 'tab-room'],
+    ['chat-panel', 'tab-chat'],
+  ] as const) {
+    const panel = element(id);
+    if (narrow.matches) {
+      panel.setAttribute('role', 'tabpanel');
+      panel.setAttribute('aria-labelledby', tab);
+    } else {
+      panel.removeAttribute('role');
+      panel.removeAttribute('aria-labelledby');
+    }
+  }
+  element('chat-panel').setAttribute('aria-label', 'Room chat');
+}
+narrow.addEventListener('change', syncRoomTabRoles);
+syncRoomTabRoles();
+
+setInterval(() => {
+  if (snapshot && !document.hidden) void checkExtension();
+}, 5000);
+setInterval(updateClock, 1000);
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden && (snapshot || view === 'install')) void checkExtension();
+});
+
+/* ---------- Error codes ---------- */
+
+function renderErrorCodes(): void {
+  const groups = Object.entries(ERROR_AREAS).map(([prefix, area]) => {
+    const group = document.createElement('section');
+    group.className = 'errors-group';
+    const heading = document.createElement('h2');
+    heading.textContent = area;
+    const list = document.createElement('dl');
+    for (const [code, entry] of Object.entries(ERRORS)) {
+      if (!code.startsWith(prefix)) continue;
+      const row = document.createElement('div');
+      row.className = 'error-entry';
+      row.id = code;
+      row.dataset['code'] = code;
+      const term = document.createElement('dt');
+      term.textContent = code;
+      const lines = [entry.message, entry.cause, entry.fix].map((text) => {
+        const line = document.createElement('dd');
+        line.textContent = text;
+        return line;
+      });
+      row.append(term, ...lines);
+      list.append(row);
+    }
+    group.append(heading, list);
+    return group;
+  });
+  element('errors-list').replaceChildren(...groups);
+}
+function filterErrorCodes(): void {
+  const query = input('errors-filter').value.trim().toUpperCase();
+  let shown = 0;
+  for (const group of element('errors-list').querySelectorAll<HTMLElement>('.errors-group')) {
+    let groupShown = 0;
+    for (const row of group.querySelectorAll<HTMLElement>('.error-entry')) {
+      row.hidden = !row.dataset['code']!.startsWith(query);
+      if (!row.hidden) groupShown += 1;
+    }
+    group.hidden = groupShown === 0;
+    shown += groupShown;
+  }
+  element('errors-empty').hidden = shown > 0;
+}
+input('errors-filter').addEventListener('input', filterErrorCodes);
+/** `/errors#C08` opens the page showing just that code. */
+function filterErrorCodesFromHash(): void {
+  const requested = location.hash.slice(1).toUpperCase();
+  if (!(requested in ERRORS)) return;
+  input('errors-filter').value = requested;
+  filterErrorCodes();
+}
+
+/* ---------- Routing ---------- */
+
+function openInviteFromHash(): boolean {
+  const room = new URLSearchParams(location.hash.slice(1)).get('room');
+  if (!room) return false;
+  try {
+    void openInvite(codeFromInput(room));
+  } catch (error) {
+    notify(error instanceof Error ? error.message : 'Invalid invite.');
+  }
+  return true;
+}
+/**
+ * Opens an invite the way Teleparty's links do: with the extension installed
+ * and a name saved, this tab joins and turns into the sesh's video tab with
+ * no form in between. The name is asked for once, the first time; without the
+ * extension the visitor joins the room here and is offered the extension.
+ */
+async function openInvite(code: string): Promise<void> {
+  show('loading');
+  await checkExtension();
+  if (extension?.code === code) {
+    // Already in it: the extension brings its video tab forward.
+    await extensionCommand({ do: 'join', code, tab: 'here' }).catch(() => null);
+    goHome();
+    notify('You’re already in this sesh. It’s playing in your connected video tab.');
+    return;
+  }
+  if (extension) {
+    try {
+      await joinInThisTab(code);
+      return;
+    } catch (error) {
+      openSetup('join', code);
+      setFormError('');
+      if (toUserError(error, 'S01').code === 'J15') {
+        element('password-field').hidden = false;
+        input('sesh-password').focus();
+      }
+      showError(element('form-error'), error, 'S01');
+      return;
+    }
+  }
+  openSetup('join', code);
+  // The link already carries the code; only the name is left to ask.
+  element('join-fields').hidden = true;
+}
+/** The extension joins, then moves this tab to the watch page; nothing here changes after. */
+async function joinInThisTab(code: string, name?: string): Promise<void> {
+  if (!(await ensureServiceAccess())) {
+    openSetup('join', code);
+    element('join-fields').hidden = true;
+    return;
+  }
+  show('loading');
+  const result = await extensionCommand(
+    {
+      do: 'join',
+      code,
+      tab: 'here',
+      ...(input('sesh-password').value ? { password: input('sesh-password').value } : {}),
+      ...(name ? { name } : {}),
+    },
+    15000,
+  );
+  if (!result.ok) throw new WatchSeshError(result.code);
+  extension = result.status;
+}
+window.addEventListener('hashchange', () => {
+  if (view === 'errors') return filterErrorCodesFromHash();
+  if (view === 'room' || view === 'loading' || view === 'install' || view === 'owner') return;
+  if (openInviteFromHash()) return;
+  const target = location.hash.slice(1);
+  if (!['how', 'inside', 'faq'].includes(target)) return;
+  if (view !== 'home') show('home', false);
+  element(target).scrollIntoView();
+});
+
+for (const link of document.querySelectorAll<HTMLElement>('[data-host-link]'))
+  link.hidden = !__COMMUNITY__ && !__DEPLOY_URL__;
+if (__DEPLOY_URL__) {
+  element<HTMLDetailsElement>('host-local').open = false;
+  document.querySelector<HTMLElement>('[data-template-copy]')!.hidden = false;
+}
+for (const link of document.querySelectorAll<HTMLAnchorElement>('[data-deploy]')) {
+  if (__DEPLOY_URL__) {
+    link.href = __DEPLOY_URL__;
+    link.hidden = false;
+  }
+}
+for (const node of document.querySelectorAll<HTMLElement>('[data-owner-link], [data-invite-copy]'))
+  node.hidden = !__COMMUNITY__;
+for (const node of document.querySelectorAll<HTMLElement>('[data-turnstile-copy]'))
+  node.hidden = __COMMUNITY__;
+if ((__COMMUNITY__ || __DEPLOY_URL__) && /^\/host\/?$/.test(location.pathname)) {
+  show('host', false);
+  document.title = 'Host your own — WatchSesh';
+} else if (__COMMUNITY__ && /^\/owner\/?$/.test(location.pathname)) {
+  show('owner', false);
+  document.title = 'Manage access — WatchSesh';
+  void import('./owner').then(({ initOwner }) => initOwner());
+} else if (location.pathname === '/errors' || location.pathname === '/errors/') {
+  renderErrorCodes();
+  show('errors', false);
+  document.title = 'Error codes — WatchSesh';
+  filterErrorCodesFromHash();
+} else if (location.pathname === '/privacy' || location.pathname === '/privacy/') {
+  show('privacy', false);
+  document.title = 'Privacy policy — WatchSesh';
+} else if (location.pathname === '/install' || location.pathname === '/install/') {
+  show('install', false);
+  document.title = 'Set up the extension — WatchSesh';
+  const requested = location.hash.slice(1);
+  const detected = /Firefox\//.test(navigator.userAgent)
+    ? 'firefox'
+    : /Safari\//.test(navigator.userAgent) && !/(?:Chrome|Chromium|Edg)\//.test(navigator.userAgent)
+      ? 'safari'
+      : 'chrome';
+  selectBrowser(['chrome', 'firefox', 'safari'].includes(requested) ? requested : detected);
+  if (__COMMUNITY__) {
+    for (const step of document.querySelectorAll('[data-pair-step]'))
+      step.textContent =
+        'On this page or your invite, open WatchSesh in your browser toolbar. Choose Connect and allow access to this server.';
+  }
+  for (const browser of ['chrome', 'firefox', 'safari'] as const) {
+    const url = __STORE_LINKS__[browser];
+    if (!url) continue;
+    const download = element('panel-' + browser).querySelector<HTMLAnchorElement>('a.button')!;
+    const listing = document.createElement('a');
+    const description = element('panel-' + browser).querySelector('.store-card .muted')!;
+    description.textContent = {
+      chrome: 'For Chrome on a computer.',
+      firefox: 'For Firefox on a computer.',
+      safari: 'For Safari on a Mac.',
+    }[browser];
+    listing.className = 'button button-accent';
+    listing.href = url;
+    listing.target = '_blank';
+    listing.rel = 'noopener noreferrer';
+    listing.textContent = {
+      chrome: 'Add to Chrome',
+      firefox: 'Add to Firefox',
+      safari: 'Get it on the App Store',
+    }[browser];
+    download.before(listing);
+    download.className = 'text-link';
+    element('panel-' + browser).querySelector('details')!.open = false;
+  }
+  const room = readSeshCode(new URLSearchParams(requested).get('room') ?? '');
+  if (room) {
+    const back = element<HTMLAnchorElement>('return-invite');
+    back.href = '/join#room=' + room;
+    back.hidden = false;
+  }
+  void checkExtension();
+} else openInviteFromHash();

@@ -1,0 +1,12 @@
+/* The browser check, framed by the extension: nothing but the widget. */
+html,
+body {
+  margin: 0;
+  background: transparent;
+  overflow: hidden;
+}
+
+#check {
+  display: flex;
+  justify-content: center;
+}

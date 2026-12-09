@@ -1,0 +1,296 @@
+import { browser } from 'wxt/browser';
+import { defineBackground } from 'wxt/utils/define-background';
+import {
+  servicePage,
+  siteCommandSchema,
+  toUserError,
+  WatchSeshError,
+  type ExtensionStatus,
+  type SiteAnswer,
+  type SiteCommand,
+} from '@watchsesh/shared';
+import { onMessage } from '../messaging';
+import { communityBuild, hostRevision, loadHost } from '../storage/host';
+import { configurePairing } from '../storage/pairing';
+import { appendActivity } from '../sesh/chat-log';
+import { Sesh } from '../sesh/sesh';
+import { readSesh, seshState, updateSesh, withNotice } from '../sesh/state';
+import { chatOpenItem } from '../storage/overlay';
+import { nameOrFriendly, testerPassItem, savedName, saveName } from '../storage/settings';
+
+// Chrome suspends an extension's service worker after about 30 s of quiet; a
+// keep-alive on the room socket this often keeps it, and the sesh, running.
+// The room answers keep-alives without waking, so a short interval costs
+// nothing and finds a dead socket (after sleep, a network switch) sooner.
+const HEARTBEAT_EVERY = 10_000;
+// Timers alone don't keep a sesh connected: browsers slow them in hidden tabs
+// and Safari suspends an idle background. An alarm wakes the background on its
+// own clock, and a port held open by the sesh's tab keeps it from idling.
+const PULSE_ALARM = 'sesh-pulse';
+const PULSE_ALARM_MINUTES = 0.5;
+const SESH_TAB_PORT = 'sesh-tab';
+
+export default defineBackground(() => {
+  const sesh = new Sesh();
+  if (communityBuild) configurePairing(sesh);
+  sesh.tab.listen();
+  reloadTabsOnInstall();
+  listenToWatchPages(sesh);
+  listenToPopupAndChat(sesh);
+  listenToWebsite(sesh);
+  setInterval(() => void sesh.pulse().catch(() => undefined), HEARTBEAT_EVERY);
+  keepAwakeInSesh(sesh);
+  void sesh.resume().catch((error: unknown) => notice(toUserError(error, 'S01').code));
+});
+
+/** Keeps the pulse alarm set exactly while this browser is in a sesh. */
+async function planPulseAlarm(inSesh: boolean): Promise<void> {
+  const set = await browser.alarms.get(PULSE_ALARM);
+  if (inSesh && !set)
+    await browser.alarms.create(PULSE_ALARM, { periodInMinutes: PULSE_ALARM_MINUTES });
+  else if (!inSesh && set) await browser.alarms.clear(PULSE_ALARM);
+}
+
+function keepAwakeInSesh(sesh: Sesh): void {
+  seshState.watch((state) => void planPulseAlarm(state.membership !== null).catch(() => undefined));
+  void readSesh()
+    .then((state) => planPulseAlarm(state.membership !== null))
+    .catch(() => undefined);
+  browser.alarms.onAlarm.addListener((alarm) => {
+    if (alarm.name === PULSE_ALARM) void sesh.pulse().catch(() => undefined);
+  });
+  // Nothing is said over the port; being open is its whole job.
+  browser.runtime.onConnect.addListener((port) => {
+    if (port.name === SESH_TAB_PORT) port.onDisconnect.addListener(() => undefined);
+  });
+}
+
+function notice(code: Parameters<typeof withNotice>[1]): Promise<void> {
+  return updateSesh((state) => withNotice(state, code));
+}
+
+/**
+ * Pages loaded before an install or an update can't reach this version of the
+ * extension. Someone who opened an invite before installing still has it
+ * open; reloading it lets it join the sesh by itself. After an update, the
+ * sesh's own tab is reloaded so it keeps playing in sync with the room. Other
+ * open tabs are left alone; the popup offers to reload them when needed.
+ */
+function reloadTabsOnInstall(): void {
+  browser.runtime.onInstalled.addListener(async ({ reason }) => {
+    if (reason === 'install') {
+      const host = await loadHost();
+      if (!host || communityBuild) return;
+      for (const tab of await browser.tabs.query({ url: `${host.origin}/*` })) {
+        if (tab.id !== undefined && tab.url && /[#&]room=/.test(new URL(tab.url).hash)) {
+          await browser.tabs.reload(tab.id).catch(() => undefined);
+        }
+      }
+    } else if (reason === 'update') {
+      const { tabId, membership } = await readSesh();
+      if (membership && tabId !== null) {
+        await browser.tabs.reload(tabId).catch(() => undefined);
+        await appendActivity(membership.code, ['WatchSesh updated, so this tab reloaded']);
+      }
+    }
+  });
+}
+
+/** Messages from a watch page count only when they come from the sesh's tab. */
+async function fromSeshTab(tabId: number | undefined): Promise<boolean> {
+  return tabId !== undefined && (await readSesh()).tabId === tabId;
+}
+
+function listenToWatchPages(sesh: Sesh): void {
+  onMessage('page:tab-id', ({ sender }) => sender.tab?.id ?? null);
+  onMessage('page:loaded', async ({ sender }) => {
+    if (sender.tab?.id !== undefined) await sesh.pageLoaded(sender.tab.id);
+  });
+  onMessage('page:alive', async ({ sender }) => {
+    if (await fromSeshTab(sender.tab?.id)) await sesh.pulse();
+  });
+  onMessage('player:intent', async ({ data, sender }) => {
+    if (await fromSeshTab(sender.tab?.id)) await sesh.intent(data);
+  });
+  onMessage('player:arrived', async ({ data, sender }) => {
+    if (await fromSeshTab(sender.tab?.id)) await sesh.arrived(data);
+  });
+  onMessage('player:wait', async ({ data, sender }) => {
+    if (await fromSeshTab(sender.tab?.id)) await sesh.wait(data);
+  });
+  onMessage('player:ready', async ({ data, sender }) => {
+    if (await fromSeshTab(sender.tab?.id)) await sesh.ready(data);
+  });
+  onMessage('player:stopped', async ({ data, sender }) => {
+    if (await fromSeshTab(sender.tab?.id)) await sesh.stopped(data);
+  });
+}
+
+function listenToPopupAndChat(sesh: Sesh): void {
+  onMessage('sesh:start', async ({ data, sender }) => {
+    const tabId = data.tabId ?? sender.tab?.id;
+    if (tabId === undefined) throw new WatchSeshError('E02');
+    if ((await readSesh()).membership) throw new WatchSeshError('J03');
+    if (data.name) await saveName(data.name);
+    else await nameOrFriendly();
+    const player = await requireWatchTab(tabId, sesh);
+    await sesh.start(
+      {
+        service: player.service,
+        mediaId: player.mediaId,
+        ...(player.title ? { title: player.title } : {}),
+        pos: player.pos,
+        playing: player.playing,
+        control: 'everyone',
+        proof: data.proof,
+        ...(data.password ? { password: data.password } : {}),
+      },
+      tabId,
+    );
+    await chatOpenItem.setValue(true);
+  });
+  onMessage('popup:join', async ({ data }) => {
+    if ((await readSesh()).membership) throw new WatchSeshError('J03');
+    if (data.name) await saveName(data.name);
+    else await nameOrFriendly();
+    // The popup's tab plays the sesh only when it is already on the sesh's
+    // service; anything else someone had open there stays as it was.
+    const activeTab = await browser.tabs.get(data.tabId).catch(() => {
+      throw new WatchSeshError('E02');
+    });
+    const here = servicePage(activeTab.url)?.service.id;
+    await sesh.join(
+      data.code,
+      async (service) => {
+        if (service !== here) return newTab();
+        // A page loaded before WatchSesh was installed or updated can't sync until it reloads.
+        if (!(await sesh.tab.answers(data.tabId)))
+          await browser.tabs.reload(data.tabId).catch(() => {
+            throw new WatchSeshError('E04');
+          });
+        return data.tabId;
+      },
+      data.password,
+    );
+    await chatOpenItem.setValue(true);
+  });
+  onMessage('sesh:open-chat', async () => {
+    const { tabId } = await readSesh();
+    if (tabId === null) throw new WatchSeshError('P03');
+    await chatOpenItem.setValue(true);
+    await bringForward(tabId);
+  });
+  onMessage('sesh:back-to-show', async ({ sender }) => {
+    if (await fromSeshTab(sender.tab?.id)) await sesh.backToShow();
+  });
+  onMessage('popup:dismiss', ({ data }) =>
+    updateSesh((state) =>
+      data === 'ended' ? { ...state, ended: null } : { ...state, notice: null },
+    ),
+  );
+  onMessage('sesh:profile', ({ data }) => sesh.profile(data));
+  onMessage('sesh:chat', ({ data }) => sesh.chat(data.text, data.replyTo));
+  onMessage('sesh:control', ({ data }) => sesh.control(data));
+  onMessage('sesh:password', ({ data }) => sesh.password(data.password));
+  onMessage('sesh:remove', ({ data }) => sesh.remove(data.memberId));
+  onMessage('sesh:leave', () => sesh.leave());
+}
+
+function listenToWebsite(sesh: Sesh): void {
+  onMessage('site:command', async ({ data, sender }): Promise<SiteAnswer> => {
+    try {
+      const expected = hostRevision();
+      const guard = () => {
+        if (hostRevision() !== expected) throw new WatchSeshError('E01');
+      };
+      const host = await loadHost();
+      guard();
+      if (
+        !host ||
+        sender.id !== browser.runtime.id ||
+        (sender.frameId ?? 0) !== 0 ||
+        sender.tab?.id === undefined ||
+        !sender.url ||
+        new URL(sender.url).origin !== host.origin
+      ) {
+        throw new WatchSeshError('E01');
+      }
+      const command = siteCommandSchema.parse(data);
+      if (command.do === 'access') await testerPassItem.setValue(command.pass);
+      else if (command.do === 'join') await joinFromWebsite(command, sender.tab.id, sesh, guard);
+      else if (command.do === 'leave') await sesh.leave();
+      else if (command.do === 'remote') await sesh.remote(command.press);
+      const result = await status();
+      guard();
+      return { ok: true, status: result };
+    } catch (error) {
+      return { ok: false, code: toUserError(error, 'S01').code };
+    }
+  });
+}
+
+async function status(): Promise<ExtensionStatus> {
+  const state = await readSesh();
+  return {
+    version: browser.runtime.getManifest().version,
+    link: state.link,
+    code: state.membership?.code ?? null,
+    notice: state.notice,
+    name: await savedName.getValue(),
+  };
+}
+
+async function joinFromWebsite(
+  command: Extract<SiteCommand, { do: 'join' }>,
+  siteTabId: number,
+  sesh: Sesh,
+  guard: () => void,
+): Promise<void> {
+  const state = await readSesh();
+  guard();
+  if (state.membership?.code === command.code && state.tabId !== null) {
+    await bringForward(state.tabId);
+    return;
+  }
+  if (state.membership) throw new WatchSeshError('J03');
+  if (command.name) await saveName(command.name);
+  else await nameOrFriendly();
+
+  guard();
+  // The invite's own tab can become the sesh's: once joined, the room steers
+  // it to the show, so a wrong code leaves the visitor on the site to read why.
+  await sesh.join(
+    command.code,
+    async () => (command.tab === 'new' ? newTab() : siteTabId),
+    command.password,
+  );
+  await chatOpenItem.setValue(true);
+}
+
+/**
+ * A tab for a sesh that has just been joined; the room steers it to the show.
+ * It opens only once the join worked, so a wrong code leaves no stray tab.
+ */
+async function newTab(): Promise<number> {
+  const tab = await browser.tabs.create({ url: 'about:blank', active: true }).catch(() => {
+    throw new WatchSeshError('P04');
+  });
+  if (tab.id === undefined) throw new WatchSeshError('P04');
+  return tab.id;
+}
+
+/** The player state of a tab that is on a watch page with its player ready. */
+async function requireWatchTab(tabId: number, sesh: Sesh) {
+  const tab = await browser.tabs.get(tabId);
+  const page = servicePage(tab.url);
+  if (!page?.mediaId) throw new WatchSeshError('P01');
+  const player = await sesh.tab.read(tabId);
+  if (!player || player.service !== page.service.id || player.mediaId !== page.mediaId)
+    throw new WatchSeshError('P02');
+  return player;
+}
+
+async function bringForward(tabId: number): Promise<void> {
+  const tab = await browser.tabs.update(tabId, { active: true });
+  if (tab?.windowId !== undefined) await browser.windows.update(tab.windowId, { focused: true });
+}
