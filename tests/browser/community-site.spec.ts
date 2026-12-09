@@ -4,8 +4,7 @@ const base = new URL(process.env['TEST_URL'] ?? 'http://127.0.0.1:8788');
 const key = process.env['TEST_SERVICE_ADMIN_KEY'];
 if (!['127.0.0.1', 'localhost'].includes(base.hostname))
   throw new Error('Community browser checks require an isolated loopback server.');
-// The hosted test runner also discovers this file. Its controls and deployed
-// build are a different edition. Never issue a credential on a hosted server.
+// Owner actions run only on isolated loopback instances.
 test.beforeEach(async ({ request, page }) => {
   test.skip(process.env['TEST_COMMUNITY'] !== '1', 'Use the isolated community runner');
   const response = await request.get('/api/instance');
@@ -13,7 +12,7 @@ test.beforeEach(async ({ request, page }) => {
   expect(descriptor?.edition).toBe('community');
   await page.emulateMedia({ reducedMotion: 'reduce' });
 });
-// One-time pass fields must never end up in a report when an assertion fails.
+// Keep owner keys and room invitations out of browser reports.
 test.use({ screenshot: 'off', trace: 'off', video: 'off' });
 
 for (const width of [390, 1280]) {
@@ -50,7 +49,7 @@ for (const width of [390, 1280]) {
   );
 }
 
-test('public community pages browse locally and protected actions check the host', async ({
+test('public pages and extension downloads work without a room or personal credential', async ({
   page,
 }) => {
   const requests: string[] = [];
@@ -71,63 +70,110 @@ test('public community pages browse locally and protected actions check the host
     }
   }
   expect(requests).toEqual([]);
+  const downloadReady = page.waitForEvent('download');
   await page.getByRole('link', { name: 'Download the Chrome build', exact: true }).click();
-  await expect(page.getByRole('dialog')).toBeVisible();
-  expect(requests).toContain('/api/access');
+  expect((await downloadReady).suggestedFilename()).toBe('watchsesh-chrome.zip');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  expect(requests).toEqual([]);
 });
 
-test('an owner can issue and revoke access, and members can create a room and chat', async ({
+test('an owner creates a room and a guest joins with its code and chats', async ({
   page,
   browser,
-  request,
 }) => {
-  if (!key) throw new Error('Run the community test server with --browser.');
-  const issuedLabel = 'Room member ' + crypto.randomUUID().slice(0, 8);
-  const guest = await browser.newContext({ baseURL: base.href, reducedMotion: 'reduce' });
-  await page.goto('/owner');
+  if (!key) throw new Error('Use the local community server.');
+  await page.goto('/');
+  await page.locator('.site-header').getByRole('link', { name: 'Host dashboard' }).click();
   await page.getByLabel('Owner key').fill(key);
   await page.getByRole('button', { name: 'Unlock' }).click();
-  await page.getByLabel('Member name').fill(issuedLabel);
-  await page.getByRole('button', { name: 'Create pass' }).click();
-  const field = page.getByLabel('New access pass');
-  await expect(field).toBeVisible();
-  const pass = await field.inputValue();
-  await page.getByRole('button', { name: 'Done', exact: true }).click();
-  const saved = await page.evaluate(() => Object.values(localStorage).join('|'));
-  expect(saved.includes(key) || saved.includes(pass)).toBe(false);
-  await page.getByRole('button', { name: 'Lock owner settings' }).click();
-  await expect(page.getByLabel('Owner key')).toHaveValue('');
+  await page.getByRole('button', { name: 'Create a room', exact: true }).click();
+  await page.locator('#member-name').fill('Host');
+  await page.locator('#video-url').fill('https://www.youtube.com/watch?v=aqz-KE-bpKQ');
+  await page.locator('#submit-room').click();
+  await expect(page.locator('#room')).toBeVisible({ timeout: 15000 });
+  const invite = new URL(await page.locator('#invite-link').inputValue());
+  expect(invite.origin).toBe(base.origin);
+  const code = new URLSearchParams(invite.hash.slice(1)).get('room')!;
+  expect(code).toHaveLength(10);
+  expect(page.url()).toBe(invite.href);
+  const persisted = await page.evaluate(() =>
+    [location.href, ...Object.values(localStorage), ...Object.values(sessionStorage)].join('|'),
+  );
+  expect(persisted.includes(key)).toBe(false);
+  const guest = await browser.newContext({ baseURL: base.href, reducedMotion: 'reduce' });
   try {
-    await page.goto('/?access');
-    await page.getByLabel('Access pass', { exact: true }).fill(pass);
-    await page.getByRole('button', { name: 'Continue', exact: true }).click();
-    await page.locator('.hero-actions button[data-action="start"]').click();
-    await page.locator('#member-name').fill('Host');
-    await page.locator('#video-url').fill('https://www.youtube.com/watch?v=aqz-KE-bpKQ');
-    await page.locator('#submit-room').click();
-    await expect(page.locator('#room')).toBeVisible({ timeout: 15000 });
     const friend = await guest.newPage();
-    await friend.goto(page.url());
+    await friend.goto('/');
+    await friend.locator('#hero-join-code').fill(code);
+    await friend.getByRole('button', { name: 'Join', exact: true }).click();
     await friend.locator('#member-name').fill('Guest');
     await friend.locator('#submit-room').click();
-    await friend.getByLabel('Access pass', { exact: true }).fill(pass);
-    await friend.getByRole('button', { name: 'Continue', exact: true }).click();
     await expect(friend.locator('#room')).toBeVisible({ timeout: 15000 });
     await friend.locator('#chat-input').fill('Ready to watch');
     await friend.locator('#chat-input').press('Enter');
     await expect(page.locator('#messages')).toContainText('Ready to watch');
-    await page.goto('/owner');
-    await page.getByLabel('Owner key').fill(key);
-    await page.getByRole('button', { name: 'Unlock' }).click();
-    page.once('dialog', (d) => d.accept());
-    const revoke = page.getByRole('button', { name: 'Revoke access for ' + issuedLabel });
-    await revoke.click();
-    await expect(revoke).toHaveCount(0);
-    const revoked = await request.post('/api/access', { data: { pass }, maxRedirects: 0 });
-    expect((await revoked.json()).allowed).toBe(false);
   } finally {
     await guest.close();
   }
+});
+
+test('a full invite can only be submitted on the server that issued it', async ({ page }) => {
+  const sockets: string[] = [];
+  page.on('websocket', (socket) => sockets.push(new URL(socket.url()).pathname));
+  for (const path of ['/', '/join']) {
+    await page.goto(path);
+    if (path === '/') {
+      await page.locator('#hero-join-code').fill('https://another.example/join#room=ABC234DEFG');
+      await page.getByRole('button', { name: 'Join', exact: true }).click();
+      await expect(page.locator('#hero-join-error')).toContainText('server it came from');
+    } else {
+      await page.locator('#member-name').fill('Guest');
+      await page.locator('#invite-code').fill('https://another.example/join#room=ABC234DEFG');
+      await page.locator('#submit-room').click();
+      await expect(page.locator('#form-error')).toContainText('server it came from');
+    }
+  }
+  expect(sockets).toEqual([]);
+});
+
+test('an extension handoff prefills the canonical watch URL only after owner authentication', async ({
+  page,
+}) => {
+  if (!key) throw new Error('Use the local community server.');
+  const watch = 'https://www.youtube.com/watch?v=aqz-KE-bpKQ';
+  await page.goto(
+    '/owner#' + new URLSearchParams({ video: watch + '&list=example', pos: '10', playing: '1' }),
+  );
+  await expect(page.locator('#owner-key')).toBeVisible();
+  await expect(page).toHaveURL(new URL('/owner', base).href);
+  await page.locator('#owner-key').fill(key);
+  await page.getByRole('button', { name: 'Unlock' }).click();
+  await expect(page.locator('#video-url')).toHaveValue(watch);
+  await expect(page.locator('#setup')).toBeVisible();
+  await page.reload();
+  await expect(page.locator('#owner-key')).toHaveValue('');
+  await expect(page.locator('#owner-tools')).toBeHidden();
+});
+
+test('returning guest opens an invitation without forwarding an old personal credential', async ({
+  page,
+}) => {
+  const accessRequests: string[] = [];
+  page.on('request', (req) => {
+    if (new URL(req.url()).pathname === '/api/access') accessRequests.push(req.method());
+  });
+  await page.addInitScript(() => localStorage.setItem('watchsesh:tester-pass', 'obsolete-fixture'));
+  await page.goto('/?beta');
+  await expect(page.locator('#hero-join')).toBeVisible();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  const retiredCredential = await page.evaluate(() =>
+    localStorage.getItem('watchsesh:tester-pass'),
+  );
+  expect(retiredCredential).toBeNull();
+  await page.goto('/join#room=ABC234DEFG');
+  await expect(page.locator('#member-name')).toBeVisible();
+  await expect(page.locator('#join-fields')).toBeHidden();
+  expect(accessRequests).toEqual([]);
 });
 
 test('owners see the current provider and calling policy before changing it', async ({ page }) => {
@@ -148,7 +194,7 @@ test('owners see the current provider and calling policy before changing it', as
       enabled = command.enabled;
     }
     await route.fulfill({
-      json: { policy: { mode, callsEnabled: enabled }, callProviderReady: ready, testers: [] },
+      json: { policy: { mode, callsEnabled: enabled }, callProviderReady: ready },
     });
   });
   async function unlock() {

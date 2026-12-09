@@ -3,16 +3,15 @@ import test from 'node:test';
 import * as shared from '../packages/shared/src/index';
 import { loadRuntime } from './helpers/runtime';
 
-const { requireServiceAccess } = loadRuntime<{ requireServiceAccess(): Promise<string | null> }>(
+const { requireServiceAccess } = loadRuntime<{ requireServiceAccess(): Promise<void> }>(
   new URL('../apps/extension/src/utils/service-access.ts', import.meta.url),
   {
     '@watchsesh/shared': shared,
-    '../storage/settings': { testerPassItem: { getValue: async () => 'test-code' } },
   },
 );
 for (const [label, response, code] of [
   ['offline', null, 'N01'],
-  ['expired pass', new Response('', { status: 401 }), 'J18'],
+  ['unauthorized host', new Response('', { status: 401 }), 'J18'],
   ['rate limited', new Response('', { status: 429 }), 'N03'],
   ['maintenance', new Response('', { status: 503 }), 'J19'],
   ['gateway error', new Response('<html>Error</html>', { status: 502 }), 'S02'],
@@ -26,10 +25,11 @@ for (const [label, response, code] of [
     await assert.rejects(requireServiceAccess(), { code });
   });
 }
-test('admission keeps the tester credential private and accepts only allowed status', async (t) => {
+test('guest checks host availability without credentials', async (t) => {
   t.mock.method(globalThis, 'fetch', async (_url: string, options: RequestInit) => {
-    assert.equal(new Headers(options.headers).get(shared.ACCESS_HEADER), 'test-code');
+    assert.deepEqual([...new Headers(options.headers)], []);
+    assert.equal(options.credentials, 'omit');
     return Response.json({ mode: 'private', callsEnabled: true, allowed: true });
   });
-  assert.equal(await requireServiceAccess(), 'test-code');
+  await requireServiceAccess();
 });

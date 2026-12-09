@@ -2,7 +2,6 @@ import { PLAYER_LIMIT } from '@watchsesh/shared';
 
 /** What the room remembers about one WebSocket (kept across hibernation). */
 export type Seat = {
-  readonly accessId?: string | null;
   /** The member this connection plays as; null until it joins. */
   readonly memberId: string | null;
   /** Set when this is a website lobby viewer: the name they chat as. */

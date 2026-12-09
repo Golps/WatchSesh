@@ -98,7 +98,7 @@ const stores = {
 };
 export default defineConfig({
   plugins: [
-    seoPlugin(community, origin),
+    seoPlugin(origin),
     demoStandIns(),
     svelte(),
     {
@@ -126,11 +126,9 @@ export default defineConfig({
     // Icons get hashed /assets/ names so browsers pick up a new logo; never inline them as data URLs.
     assetsInlineLimit: (file) => (file.includes('/icons/') ? false : undefined),
     rollupOptions: {
-      // The site, the browser check the extension frames (src/check.ts), and the
-      // demo's chat and call frames.
+      // The site and the demo's chat and call frames.
       input: {
         main: 'index.html',
-        check: 'check.html',
         'demo-chat': 'demo/chat.html',
         'demo-call': 'demo/call.html',
       },

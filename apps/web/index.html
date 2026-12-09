@@ -1,12 +1,12 @@
 <!doctype html>
-<html lang="en" data-access="beta">
+<html lang="en">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="theme-color" content="#faf3e6" />
     <meta
       name="description"
-      content="A browser extension for watching movies, shows and videos together with friends. Share a link, sync playback and chat on Netflix, YouTube, Disney+, Prime Video and more."
+      content="Open-source watch parties on your own Cloudflare account. Invite friends with a room code to watch in sync and chat."
     />
     <script src="/theme.js"></script>
     <link rel="stylesheet" href="/src/style.css" />
@@ -50,7 +50,7 @@
       <nav class="site-nav" aria-label="Main">
         <a href="/#how">How it works</a>
         <a href="/install">Get the extension</a>
-        <a href="/host" data-host-link hidden>Host your own</a>
+        <a href="/host">Host your own</a>
       </nav>
       <div class="header-actions">
         <button
@@ -70,17 +70,9 @@
             <path class="theme-moon" d="M20 14.6A8.2 8.2 0 0 1 9.4 4a8.2 8.2 0 1 0 10.6 10.6Z" />
           </svg>
         </button>
-        <button
-          type="button"
-          class="button button-accent button-small"
-          data-action="start"
-          data-open
+        <a class="button button-paper button-small" href="/owner" aria-label="Host dashboard"
+          ><span><span class="dashboard-label">Host </span>dashboard</span></a
         >
-          Start a sesh <span class="chev" aria-hidden="true">›</span>
-        </button>
-        <button type="button" class="button button-paper button-small" data-action="pass" data-beta>
-          Enter access pass
-        </button>
       </div>
     </header>
 
@@ -97,7 +89,8 @@
               Movies, shows, videos together.
             </h1>
             <p class="lede">
-              Your watch-together extension. Send one link, watch in sync, and chat with friends.
+              Host an open-source watch party on your own Cloudflare account, or join a friend’s
+              room to watch in sync.
             </p>
           </div>
 
@@ -108,25 +101,13 @@
           </div>
 
           <div class="hero-copy hero-cta">
-            <div class="beta-callout" data-beta>
-              <p class="beta-title">Watching with friends?</p>
-              <p>Ask your host for a room link and your own WatchSesh access pass.</p>
-              <div class="beta-actions">
-                <a class="button button-accent button-large" href="/#inside">
-                  See it in action <span class="chev" aria-hidden="true">›</span>
-                </a>
-                <button type="button" class="button button-paper" data-action="pass">
-                  Enter my access pass
-                </button>
+            <div class="hero-actions">
+              <div class="hero-links">
+                <a class="button button-accent host-own" href="/host"
+                  >Host your own <span aria-hidden="true">↗</span></a
+                >
+                <a class="text-link" href="#inside">See the demo</a>
               </div>
-            </div>
-            <a class="text-link host-own" href="/host" data-host-link hidden
-              >Host your own WatchSesh <span aria-hidden="true">↗</span></a
-            >
-            <div class="hero-actions" data-open>
-              <button type="button" class="button button-accent button-large" data-action="start">
-                Start a sesh <span class="chev" aria-hidden="true">›</span>
-              </button>
               <form id="hero-join" class="hero-join" novalidate>
                 <label for="hero-join-code">Have an invite?</label>
                 <div class="join-row">
@@ -257,8 +238,8 @@
                   <rect class="art-face" x="7" y="11" width="78" height="54" rx="10" />
                   <path class="art-pop" d="M38 26v24l20-12z" />
                 </svg>
-                <h3>Pick a show</h3>
-                <p>Start a room on any movie or video.</p>
+                <h3>Host a room</h3>
+                <p>Set up WatchSesh once, then choose a video in your host dashboard.</p>
               </li>
               <li>
                 <svg class="step-art" viewBox="0 0 96 80" aria-hidden="true">
@@ -268,7 +249,7 @@
                   <path class="art-pop" d="M26 34h20M26 46h14" />
                 </svg>
                 <h3>Send the link</h3>
-                <p>Friends join with one invite link.</p>
+                <p>Friends open your link or enter the room code on your site.</p>
               </li>
               <li>
                 <svg class="step-art" viewBox="0 0 96 80" aria-hidden="true">
@@ -277,7 +258,7 @@
                   <path class="art-pop" d="M40 27v26l21-13z" />
                 </svg>
                 <h3>Press play</h3>
-                <p>Everyone watches in perfect sync.</p>
+                <p>Add the extension to sync your video and chat while you watch.</p>
               </li>
             </ol>
           </div>
@@ -293,6 +274,15 @@
               Questions, answered.
             </h2>
             <div class="faq">
+              <details>
+                <summary>Do my friends need Cloudflare?</summary>
+                <div class="faq-answer">
+                  <p>
+                    Only the host needs a Cloudflare account. As a guest, use the link or room code
+                    your host shares. If they set a room password, they’ll share that too.
+                  </p>
+                </div>
+              </details>
               <details>
                 <summary>Does everyone need the extension?</summary>
                 <div class="faq-answer">
@@ -688,22 +678,13 @@
         </section>
 
         <section class="cta-band">
-          <div class="container" data-open>
+          <div class="container">
             <h2 class="poster poster-l" data-lettering="Ready to press play?">
               Ready to press play?
             </h2>
-            <button type="button" class="button button-paper button-large" data-action="start">
-              Start a sesh <span class="chev" aria-hidden="true">›</span>
-            </button>
-          </div>
-          <div class="container" data-beta>
-            <h2 class="poster poster-l" data-lettering="Have an invitation?">
-              Have an invitation?
-            </h2>
-            <p class="cta-band-note">Your host’s access pass unlocks this WatchSesh.</p>
-            <button type="button" class="button button-paper button-large" data-action="pass">
-              Enter my access pass
-            </button>
+            <a class="button button-paper button-large" href="/join"
+              >Join a room <span class="chev" aria-hidden="true">›</span></a
+            >
           </div>
         </section>
       </section>
@@ -720,12 +701,13 @@
         <div class="card">
           <h2>Set up your server</h2>
           <p data-template-copy hidden>
-            Connect Cloudflare to your copy of the project, pick a Worker name, and save a new owner
-            key in your password manager.
+            Deploy your own copy, choose a Worker name, and set a private owner key of at least 32
+            characters. Your rooms use your Cloudflare allowance.
           </p>
           <a class="button button-accent" data-deploy hidden
             >Deploy to Cloudflare <span aria-hidden="true">↗</span></a
           >
+          <a class="text-link" data-source hidden>View the source</a>
           <details id="host-local" open>
             <summary>Deploy from the source</summary>
             <p>
@@ -746,25 +728,23 @@ pnpm --filter @watchsesh/server exec wrangler secret put SERVICE_ADMIN_KEY --con
         <div class="card">
           <h2>Invite your friends</h2>
           <p>
-            Open <strong>Manage access</strong> on your new site. Unlock it with your owner key and
-            make a separate pass for yourself and each friend. Send each person their pass
-            privately.
+            Open the <strong>Host dashboard</strong> on your new site. Unlock it with the owner key,
+            choose a video, and create a room.
           </p>
           <p>
-            Start a sesh on your site and share the room link. With their pass, friends can join
-            chat in the browser or use the desktop extension to sync their video. Only the server
-            owner needs a Cloudflare account.
+            Share the room link, or send the room code with your site address. Friends can chat in
+            their browser or add the extension to sync playback. Keep your owner key private.
           </p>
         </div>
       </section>
 
       <section id="owner" class="view container owner-panel" aria-labelledby="owner-title" hidden>
         <header class="section-head">
-          <h1 class="display-l" id="owner-title" tabindex="-1" data-lettering="Manage access.">
-            Manage access.
+          <h1 class="display-l" id="owner-title" tabindex="-1" data-lettering="Host dashboard.">
+            Host dashboard.
           </h1>
           <p class="lede">
-            Give people a pass to this WatchSesh. They’ll use it alongside your room invitation.
+            Start a room on this server, then share its link or code with your friends.
           </p>
         </header>
         <form id="owner-auth" class="card">
@@ -774,23 +754,17 @@ pnpm --filter @watchsesh/server exec wrangler secret put SERVICE_ADMIN_KEY --con
           <button class="button button-accent" type="submit">Unlock</button>
         </form>
         <div id="owner-tools" hidden>
-          <form id="issue-pass" class="card">
-            <label for="pass-label">Member name</label>
-            <input class="input" id="pass-label" required maxlength="48" autocomplete="off" />
-            <p class="help">
-              Each pass is valid for 30 days. Create one for yourself to start a room.
-            </p>
-            <button class="button button-accent">Create pass</button>
-          </form>
-          <div id="issued" class="card" hidden>
-            <label for="issued-pass">New access pass</label>
-            <input id="issued-pass" class="input" type="text" readonly autocomplete="off" />
-            <p class="help">Copy this pass now and send it privately. It can only be shown once.</p>
-            <button type="button" class="button button-paper" id="dismiss-pass">Done</button>
-          </div>
-          <section class="card" aria-label="Issued passes">
-            <h2>Member access</h2>
-            <ul id="owner-members"></ul>
+          <section class="card" aria-labelledby="owner-rooms-title">
+            <h2 id="owner-rooms-title">Watch with friends</h2>
+            <p id="owner-rooms-help" class="help">Choose a video and get a fresh room invite.</p>
+            <button
+              type="button"
+              class="button button-accent"
+              id="owner-create"
+              aria-describedby="owner-rooms-help"
+            >
+              Create a room
+            </button>
           </section>
           <section class="card" aria-labelledby="owner-calls-title">
             <h2 id="owner-calls-title">Voice and video calls</h2>
@@ -922,7 +896,6 @@ pnpm --filter @watchsesh/server exec wrangler secret put SERVICE_ADMIN_KEY --con
               />
             </div>
           </div>
-          <div id="human-check" class="human-check"></div>
           <p id="form-error" class="form-error" role="alert"></p>
           <button
             id="submit-room"
@@ -931,7 +904,7 @@ pnpm --filter @watchsesh/server exec wrangler secret put SERVICE_ADMIN_KEY --con
           >
             Create room
           </button>
-          <p class="help">Rooms are private: only people with the link can get in. No sign-up.</p>
+          <p class="help">Share your room code or link only with the people you want to invite.</p>
         </form>
       </section>
 
@@ -1057,7 +1030,10 @@ pnpm --filter @watchsesh/server exec wrangler secret put SERVICE_ADMIN_KEY --con
                   </svg>
                 </button>
               </div>
-              <p>Your room is open. Send this link to everyone who’s watching.</p>
+              <p>
+                Connect your video first to take the host controls. Then share this link with your
+                friends.
+              </p>
               <p id="invite-password-note" class="help" hidden>
                 They’ll need your password too, so send it separately.
               </p>
@@ -1340,9 +1316,7 @@ pnpm --filter @watchsesh/server exec wrangler secret put SERVICE_ADMIN_KEY --con
           <p id="ended-detail" class="muted"></p>
           <a id="ended-code" class="text-link" target="_blank" rel="noopener"></a>
           <div class="row-wrap">
-            <button type="button" class="button button-accent" data-action="start">
-              Start a new sesh
-            </button>
+            <a class="button button-accent" href="/join">Join another room</a>
             <button type="button" class="button button-outline" data-action="home">Home</button>
           </div>
         </div>
@@ -1362,9 +1336,6 @@ pnpm --filter @watchsesh/server exec wrangler secret put SERVICE_ADMIN_KEY --con
           <p class="lede">
             Add WatchSesh to the browser you watch in. You can already join a room and chat on this
             site.
-          </p>
-          <p class="install-beta" data-beta>
-            Ask your host for access to download this server’s build.
           </p>
           <p id="install-status" class="install-status" role="status">
             <svg class="status-icon" viewBox="0 0 24 24" aria-hidden="true">
@@ -1586,7 +1557,7 @@ pnpm --filter @watchsesh/server exec wrangler secret put SERVICE_ADMIN_KEY --con
           <h2>What the room holds</h2>
           <p>
             A room holds the names people chose, random player ids, the room code, the title and the
-            playback state. Members with access can use the invite to enter the room.
+            playback state. Anyone with the room code or link can enter while the room is open.
             Password-protected rooms also require the room password. Names are not verified.
           </p>
           <h2>Chat</h2>
@@ -1603,17 +1574,8 @@ pnpm --filter @watchsesh/server exec wrangler secret put SERVICE_ADMIN_KEY --con
           </p>
           <h2>Keeping sessions safe</h2>
           <p>
-            <span data-turnstile-copy
-              >We use a background browser check to help prevent abuse when a session is created.
-              This is provided by Cloudflare Turnstile under its
-              <a href="https://www.cloudflare.com/privacypolicy/">Privacy Policy</a> and
-              <a href="https://www.cloudflare.com/turnstile-privacy-policy/"
-                >Turnstile Privacy Addendum</a
-              >.</span
-            ><span data-invite-copy hidden
-              >The host controls who can join and can withdraw access at any time. Your pass is
-              shared only with this WatchSesh server.</span
-            >
+            Only the server owner can create rooms. Friends enter with a room code or invite link. A
+            host can add a room password and remove participants.
           </p>
           <h2>How long it lasts</h2>
           <p>
@@ -1634,8 +1596,8 @@ pnpm --filter @watchsesh/server exec wrangler secret put SERVICE_ADMIN_KEY --con
         <a href="/privacy">Privacy policy</a>
         <a href="/THIRD-PARTY-LICENSES.txt">Software licenses</a>
         <a href="/install">Extension setup</a>
-        <a href="/owner" data-owner-link hidden>Manage access</a>
-        <a href="/host" data-host-link hidden>Host your own</a>
+        <a href="/owner">Host dashboard</a>
+        <a href="/host">Host your own</a>
       </nav>
     </footer>
     <div id="notice" class="toast" role="status" hidden></div>

@@ -1,4 +1,4 @@
-import { ensureServiceAccess, initAccessGate, refreshAccess } from './service-access';
+import type { IssueRoom } from './owner';
 import { addReveal, concealPassword } from './reveal';
 
 import {
@@ -6,7 +6,6 @@ import {
   ERRORS,
   PLAYER_LIMIT,
   SERVICES,
-  newSeshCode,
   positionAt,
   readSeshCode,
   servicePage,
@@ -20,7 +19,6 @@ import {
   type ServiceId,
 } from '@watchsesh/shared';
 import { extensionCommand, extensionPresent, onBridgeReady } from './bridge';
-import { humanCheckToken, preloadHumanCheck } from './human-check';
 import { fadeOut, placeTabIndicator, pop, shake, watchTabIndicator } from './motion';
 import { RoomClient, type NewSesh } from './room-client';
 import { initThemeToggle } from './theme';
@@ -78,8 +76,8 @@ const input = (id: string) => element<HTMLInputElement>(id);
 
 let view: View = 'home';
 let mode: Mode = 'create';
-// What the extension popup handed off when it sent the visitor here to create
-// a room: where they were in the video, and the tab to connect afterwards.
+let issueRoom: IssueRoom | undefined;
+let selectedVideo: { url: string; pos: number; playing: boolean } | undefined;
 let client: RoomClient | null = null;
 let snapshot: RoomView | null = null;
 let extension: ExtensionStatus | null = null;
@@ -206,7 +204,7 @@ function openSetup(next: Mode, code = ''): void {
   element('join-fields').hidden = create;
   input('video-url').required = create;
   input('invite-code').required = !create;
-  if (create) preloadHumanCheck();
+
   input('invite-code').value = code;
   setFormError('');
   try {
@@ -214,8 +212,7 @@ function openSetup(next: Mode, code = ''): void {
   } catch {
     /* Private browsing can restrict storage. */
   }
-  if (location.pathname !== '/' && location.pathname !== '/join')
-    history.replaceState(null, '', '/');
+  if (create) history.replaceState(null, '', '/owner');
   show('setup');
 }
 function setFormError(message: string, field?: HTMLInputElement): void {
@@ -497,8 +494,8 @@ function showEnded(code: ErrorCode): void {
     kind === 'expired'
       ? 'Rooms close when they’ve been idle for a while, so this invite no longer works. Start a new room and send a fresh link.'
       : kind === 'full'
-        ? 'This room has reached its limit. Try again when someone leaves, or start a room of your own.'
-        : `${ERRORS[code].message} You can start a new room, or reopen your invite link to try again.`;
+        ? 'This room has reached its limit. Try again when someone leaves.'
+        : `${ERRORS[code].message} Reopen your invite link or ask your host for a new one.`;
   const help = element<HTMLAnchorElement>('ended-code');
   help.href = '/errors#' + code;
   help.textContent = 'Get help with this room';
@@ -609,24 +606,17 @@ function updateInstallStatus(): void {
 
 initThemeToggle(element<HTMLButtonElement>('theme-toggle'));
 addReveal(input('sesh-password'));
-initAccessGate(
-  async (pass) => {
-    // The first tester visit must discover the extension before sharing access.
-    await checkExtension();
-    if (extension) {
-      const result = await extensionCommand({ do: 'access', pass });
-      if (!result.ok) throw new WatchSeshError(result.code);
-    }
-  },
-  (error) => notifyError(error, 'S01'),
-);
+// Retire any old per-person credential without sending it to the extension or server.
+try {
+  localStorage.removeItem('watchsesh:tester-pass');
+} catch {
+  /* Storage may be unavailable in private browsing. */
+}
+
 if (__COMMUNITY__)
   onBridgeReady(() => {
-    // The first status request may already have gone out before content registration.
-    void (bridgeChecking ?? Promise.resolve()).then(checkExtension).then(refreshAccess);
+    void (bridgeChecking ?? Promise.resolve()).then(checkExtension);
   });
-for (const button of document.querySelectorAll<HTMLElement>('[data-action="start"]'))
-  button.addEventListener('click', () => openSetup('create'));
 for (const button of document.querySelectorAll<HTMLElement>('[data-action="home"]'))
   button.addEventListener('click', goHome);
 document.addEventListener('keydown', (event) => {
@@ -677,19 +667,31 @@ element<HTMLFormElement>('room-form').addEventListener('submit', async (event) =
   }
   submit.disabled = true;
   try {
-    if (!(await ensureServiceAccess())) return;
     if (media) {
-      submit.textContent = __COMMUNITY__ ? 'Creating your room…' : 'Checking your browser…';
-      const turnstileToken = await humanCheckToken(element('human-check'));
+      submit.textContent = 'Creating your room…';
+      if (!issueRoom) return location.assign('/owner');
+      let grant: Awaited<ReturnType<IssueRoom>>;
+      try {
+        grant = await issueRoom();
+      } catch (error) {
+        setFormError(
+          error instanceof Error ? error.message : 'Couldn’t create the room. Try again.',
+        );
+        return;
+      }
+      const selected =
+        selectedVideo?.url === SERVICES[media.serviceId].watchUrl(media.mediaId)
+          ? selectedVideo
+          : undefined;
       show('loading');
-      await enterRoom(newSeshCode(), name, {
+      await enterRoom(grant.code, name, {
         service: media.serviceId,
         mediaId: media.mediaId,
         title: '',
-        pos: 0,
-        playing: false,
+        pos: selected?.pos ?? 0,
+        playing: selected?.playing ?? false,
         control: input('host-only').checked ? 'host' : 'everyone',
-        proof: turnstileToken,
+        proof: grant.proof,
         ...(password ? { password } : {}),
       });
     } else if (extension) {
@@ -706,9 +708,8 @@ element<HTMLFormElement>('room-form').addEventListener('submit', async (event) =
     if (toUserError(error, 'S01').code === 'J15') {
       element('password-field').hidden = false;
       input('sesh-password').focus();
-    }
+    } else submit.focus();
     showError(element('form-error'), error, 'S01');
-    element<HTMLButtonElement>('submit-room').focus();
   } finally {
     submit.disabled = false;
     submit.textContent = mode === 'create' ? 'Create room' : 'Join room';
@@ -739,7 +740,6 @@ async function connectVideo(): Promise<void> {
   const button = element<HTMLButtonElement>('connect-video');
   button.disabled = true;
   try {
-    if (!(await ensureServiceAccess())) return;
     const typedName = input('member-name').value.trim();
     const result = await extensionCommand(
       {
@@ -908,7 +908,9 @@ function filterErrorCodesFromHash(): void {
 /* ---------- Routing ---------- */
 
 function openInviteFromHash(): boolean {
-  const room = new URLSearchParams(location.hash.slice(1)).get('room');
+  const room =
+    new URLSearchParams(location.hash.slice(1)).get('room') ??
+    new URL(location.href).searchParams.get('room');
   if (!room) return false;
   try {
     void openInvite(codeFromInput(room));
@@ -954,11 +956,6 @@ async function openInvite(code: string): Promise<void> {
 }
 /** The extension joins, then moves this tab to the watch page; nothing here changes after. */
 async function joinInThisTab(code: string, name?: string): Promise<void> {
-  if (!(await ensureServiceAccess())) {
-    openSetup('join', code);
-    element('join-fields').hidden = true;
-    return;
-  }
   show('loading');
   const result = await extensionCommand(
     {
@@ -983,10 +980,15 @@ window.addEventListener('hashchange', () => {
   element(target).scrollIntoView();
 });
 
-for (const link of document.querySelectorAll<HTMLElement>('[data-host-link]'))
-  link.hidden = !__COMMUNITY__ && !__DEPLOY_URL__;
 if (__DEPLOY_URL__) {
   element<HTMLDetailsElement>('host-local').open = false;
+  const sourceUrl = new URL(__DEPLOY_URL__).searchParams.get('url');
+  if (sourceUrl) {
+    const source = document.querySelector<HTMLAnchorElement>('[data-source]')!;
+    source.href = sourceUrl;
+    source.textContent = 'View the source';
+    source.hidden = false;
+  }
   document.querySelector<HTMLElement>('[data-template-copy]')!.hidden = false;
 }
 for (const link of document.querySelectorAll<HTMLAnchorElement>('[data-deploy]')) {
@@ -995,17 +997,34 @@ for (const link of document.querySelectorAll<HTMLAnchorElement>('[data-deploy]')
     link.hidden = false;
   }
 }
-for (const node of document.querySelectorAll<HTMLElement>('[data-owner-link], [data-invite-copy]'))
-  node.hidden = !__COMMUNITY__;
-for (const node of document.querySelectorAll<HTMLElement>('[data-turnstile-copy]'))
-  node.hidden = __COMMUNITY__;
-if ((__COMMUNITY__ || __DEPLOY_URL__) && /^\/host\/?$/.test(location.pathname)) {
+if (/^\/host\/?$/.test(location.pathname)) {
   show('host', false);
   document.title = 'Host your own — WatchSesh';
-} else if (__COMMUNITY__ && /^\/owner\/?$/.test(location.pathname)) {
+} else if (/^\/owner\/?$/.test(location.pathname)) {
   show('owner', false);
-  document.title = 'Manage access — WatchSesh';
-  void import('./owner').then(({ initOwner }) => initOwner());
+  document.title = 'Host dashboard — WatchSesh';
+  const params = new URLSearchParams(location.hash.slice(1));
+  if (params.has('video')) {
+    try {
+      const media = mediaFromInput(params.get('video') ?? '');
+      const pos = Number(params.get('pos'));
+      selectedVideo = {
+        url: SERVICES[media.serviceId].watchUrl(media.mediaId),
+        pos: Number.isFinite(pos) && pos > 0 && pos < 604800 ? pos : 0,
+        playing: params.get('playing') === '1',
+      };
+    } catch {
+      /* The owner can enter a supported link in the form. */
+    }
+    history.replaceState(null, '', '/owner');
+  }
+  void import('./owner').then(({ initOwner }) =>
+    initOwner((issue) => {
+      issueRoom = issue;
+      openSetup('create');
+      if (selectedVideo) input('video-url').value = selectedVideo.url;
+    }, !!selectedVideo),
+  );
 } else if (location.pathname === '/errors' || location.pathname === '/errors/') {
   renderErrorCodes();
   show('errors', false);
@@ -1060,4 +1079,4 @@ if ((__COMMUNITY__ || __DEPLOY_URL__) && /^\/host\/?$/.test(location.pathname)) 
     back.hidden = false;
   }
   void checkExtension();
-} else openInviteFromHash();
+} else if (!openInviteFromHash() && /^\/join\/?$/.test(location.pathname)) openSetup('join');

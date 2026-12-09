@@ -9,6 +9,15 @@ export const pairingItem = storage.defineItem<PairedHost | null>(
   { fallback: null },
 );
 
+// Older builds kept instance-wide tester credentials, optionally scoped to a
+// paired host. Remove their value and WXT metadata on upgrade, preserving rooms.
+export async function removeRetiredPasses(): Promise<void> {
+  const area = browser.storage.local;
+  const keys = area.getKeys ? await area.getKeys() : Object.keys(await area.get(null));
+  const retired = keys.filter((key) => /^(?:host:[^:]+:)?tester-pass\$?$/.test(key));
+  if (retired.length) await area.remove(retired);
+}
+
 let current: PairedHost | null = __SITE_ORIGIN__ ? { origin: __SITE_ORIGIN__, calls: true } : null;
 let loading: Promise<PairedHost | null> | undefined;
 const listeners = new Set<() => void>();

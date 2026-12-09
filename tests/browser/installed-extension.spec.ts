@@ -1,7 +1,7 @@
 import { test, expect, chromium } from '@playwright/test';
 import { mkdtemp, rm, readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
-import { extension, TEST_PASS } from './extension';
+import { extension, hostCurrentVideo } from './extension';
 
 // TEST_CHROMIUM points at a Chromium binary where Playwright's own isn't installed.
 const browserChoice = process.env['TEST_CHROMIUM']
@@ -23,7 +23,7 @@ test('installed extension preserves join errors across the background boundary',
     const id = new URL(worker.url()).host;
     const page = await context.newPage();
     await page.goto(`chrome-extension://${id}/popup.html`);
-    const result = await page.evaluate(async (pass) => {
+    const result = await page.evaluate(async () => {
       const api = (
         globalThis as unknown as {
           chrome: {
@@ -37,7 +37,7 @@ test('installed extension preserves join errors across the background boundary',
           };
         }
       ).chrome;
-      await api.storage.local.set({ 'tester-pass': pass, name: 'Test viewer' });
+      await api.storage.local.set({ name: 'Test viewer' });
       const tabs = await api.tabs.query({ active: true });
       return api.runtime.sendMessage({
         id: 1,
@@ -45,7 +45,7 @@ test('installed extension preserves join errors across the background boundary',
         timestamp: Date.now(),
         data: { code: 'QA234DEFGH', name: 'Test viewer', tabId: tabs[0]!.id },
       });
-    }, TEST_PASS);
+    });
     expect(
       result.err,
       'A nonexistent room must return a catalogued error, never an uncaught exception',
@@ -139,11 +139,11 @@ test('three installed viewers create, join, seek and recover from an ad', async 
       const popup = await context.newPage();
       await popup.goto(`chrome-extension://${id}/popup.html`);
       await popup.evaluate(
-        async ({ name, pass }) => {
+        async (name) => {
           const api = (globalThis as unknown as { chrome: Api }).chrome;
-          await api.storage.local.set({ 'tester-pass': pass, name, theme: 'dark' });
+          await api.storage.local.set({ name, theme: 'dark' });
         },
-        { name: `Viewer ${i + 1}`, pass: TEST_PASS },
+        `Viewer ${i + 1}`,
       );
       const video = await context.newPage();
       video.on('pageerror', (error) => console.log('fixture error', error.message));
@@ -178,18 +178,13 @@ test('three installed viewers create, join, seek and recover from an ad', async 
     await viewers[0]!.video
       .getByRole('button', { name: 'Watch together', exact: true })
       .click({ timeout: 10_000 });
+    await hostCurrentVideo(viewers[0]!.video, 'Viewer 1');
     await expect.poll(async () => (await room(0))?.code, { timeout: 40_000 }).toBeTruthy();
     const code = (await room(0))!.code;
     await send(1, 'popup:join', { code, name: 'Viewer 2' });
     // The third person follows the real website invite, through its content-script
     // bridge and back into the same tab's player. Popup-only tests miss this path.
     const base = process.env['TEST_URL'] ?? 'http://127.0.0.1:8788';
-    await viewers[2]!.video.addInitScript(
-      ({ origin, pass }) => {
-        if (location.origin === origin) localStorage.setItem('watchsesh:tester-pass', pass);
-      },
-      { origin: new URL(base).origin, pass: TEST_PASS },
-    );
     await viewers[2]!.video.goto(`${base}/join#room=${code}`);
     await expect(viewers[2]!.video).toHaveURL('https://www.youtube.com/watch?v=aqz-KE-bpKQ', {
       timeout: 30_000,

@@ -1,5 +1,4 @@
 import {
-  newSeshCode,
   RECONNECT_GRACE,
   photoIn,
   positionAt,
@@ -62,7 +61,7 @@ const SKIP_SEC = 10;
 export type RemotePress = 'play' | 'pause' | 'back' | 'forward';
 
 /** Picks the tab a sesh plays in, once joining has said which service it's on. */
-export type TabFor = (service: ServiceId) => Promise<number>;
+export type TabFor = (service: ServiceId, mediaId: string) => Promise<number>;
 
 /** `room`, offered back from the popup for a while. */
 function rejoinOffer(room: RoomView | null, why: Rejoin['why']): Rejoin | null {
@@ -117,29 +116,6 @@ export class Sesh {
   }
 
   join(code: string, tabFor: TabFor, password?: string): Promise<void> {
-    return this.#arrive(code, tabFor, async () => undefined, password);
-  }
-
-  /** Makes a new sesh for what `tabId` plays, and joins it. */
-  start(args: Omit<ArgsOf<'create'>, 'name'>, tabId: number): Promise<void> {
-    return this.#arrive(
-      newSeshCode(),
-      async () => tabId,
-      async (link) => {
-        const name = (await savedName.getValue()) ?? '';
-        const made = await link.send('create', { ...args, name });
-        if (!made.ok) throw new WatchSeshError(made.code);
-      },
-      args.password,
-    );
-  }
-
-  #arrive(
-    code: string,
-    tabFor: TabFor,
-    first: (link: RoomLink) => Promise<void>,
-    password?: string,
-  ): Promise<void> {
     return this.#run(async () => {
       if ((await readSesh()).membership) throw new WatchSeshError('J03');
       // The access check explains a refusal the socket can't; it runs while the
@@ -153,7 +129,6 @@ export class Sesh {
       try {
         const [, opened] = await Promise.all([access, link.opened()]);
         if (!opened.ok) throw new WatchSeshError(opened.code);
-        await first(link);
         await this.#enter(link, null, tabFor, password);
       } catch (error) {
         // Admission may already have saved a membership before tab navigation failed.
@@ -427,7 +402,7 @@ export class Sesh {
     // The tab can still be opening when the time request settles.
     void clocked?.catch(() => undefined);
     const room = withPhotos(reply.value.room, (id) => photos[id]);
-    const tabId = tabFor ? await tabFor(room.service) : null;
+    const tabId = tabFor ? await tabFor(room.service, room.timeline.mediaId) : null;
     const before = await readSesh();
     const rejoined = before.membership?.memberId === memberId && before.room?.code === room.code;
     await startChatLog(room.code);

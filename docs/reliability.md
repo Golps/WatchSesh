@@ -15,11 +15,10 @@ These requirements apply equally to UI cleanups and backend work. Keep the exten
 
 ## Access and sessions
 
-- A slow access-control refresh must not block the room's serialized playback/chat queue. Adopt explicit policy answers in order, enforce revocation, and ignore late timed-out responses.
-- Never reject a newly admitted tester using a validity snapshot that did not include that tester.
-- Transient network failure is not explicit revocation. New admissions still require authorization; existing sessions retry without inventing an allow decision.
-- A returning approved website visitor must be able to restore credentials to a newly installed extension. Credentials must not appear in URLs, logs, screenshots, or release files.
-- Separate routine high-entropy credential checks from short-code guessing limits without weakening guessing protection.
+- Only the server owner can authorize creating a new room. Bind that authorization to the individual room and give it a short lifetime.
+- A guest can join an existing room with its code and any room password. A code from another instance, an unknown code, and a closed room do not create a room.
+- Member reconnect and call authorization still require their scoped credentials. Keep owner keys, creation proofs, room passwords and reconnect tokens out of invite links and logs.
+- Keep per-address connection and join limits in place. A public download or a failed room lookup confers no hosting privileges.
 - Failed joins must clear partially saved membership and release the server seat without waiting for a goodbye acknowledgement. Cleanup errors must not replace the original failure.
 - A terminal socket close must end offline departure retries; it must never spin on an immediately resolved promise. Website joins must retain explicit access and maintenance refusal codes.
 - Restoring a saved session while offline must recover when connectivity returns. Terminal socket refusals settle pending joins promptly and stop reconnect loops.
@@ -27,18 +26,18 @@ These requirements apply equally to UI cleanups and backend work. Keep the exten
 - A join that cannot be stored leaves the connection, and the member's other connections, as they were.
 - Whoever is no longer in the room has their call sessions queued for closure, whether they left, were removed or timed out.
 - A full room makes space for a new connection by dropping one that never joined, and website viewers are capped so returning players fit.
-- Rooms are told when access changes and otherwise re-check rarely. A room back from hibernation reuses its saved answer unless the owner codes changed. Do not reintroduce per-wake or timed polling of the control plane: each ask is a billed request.
+- Rooms are told when access changes and otherwise re-check rarely. Room policy and maintenance remain the operator’s responsibility across hibernation. Do not reintroduce per-wake or timed polling of the control plane: each ask is a billed request.
 - A room with people connected stays open past its idle time, never past its lifetime.
 - One usage report the call budget never answered must not end a call, also after hibernation; calls stop once the budget has been silent for longer than two reports.
 
 ## Regression coverage
 
-| User action                                                                            | Automated evidence                                                                                                                                                                                                                   |
-| -------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Create, join or reclaim a seat, including after a dropped connection or a refused pass | Local Worker and WebSocket journeys in `tests/integration.ts`                                                                                                                                                                        |
-| Join a playing room or seek across an ad                                               | `tests/join-speed.test.ts` and the three installed viewers in `tests/browser/installed-extension.spec.ts`                                                                                                                            |
-| Open chat, type spaces, send with Enter, enter fullscreen and return                   | `tests/browser/player-overlay.spec.ts` covers focus, native controls and draft continuity. The three-viewer test also checks the room timeline.                                                                                      |
-| Speak, listen, mute and leave                                                          | `tests/call-lifecycle.test.ts` covers device errors and cleanup. `tests/browser/call-audio.spec.ts` sends synthetic audio over WebRTC, plays the returned audio in the installed extension and exercises fullscreen during the call. |
+| User action                                                                                | Automated evidence                                                                                                                                                                                                                   |
+| ------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Owner creates a room, guests join by invite, and members reclaim seats after disconnecting | Local Worker and WebSocket journeys in `tests/self-host.integration.ts`                                                                                                                                                              |
+| Join a playing room or seek across an ad                                                   | `tests/join-speed.test.ts` and the three installed viewers in `tests/browser/installed-extension.spec.ts`                                                                                                                            |
+| Open chat, type spaces, send with Enter, enter fullscreen and return                       | `tests/browser/player-overlay.spec.ts` covers focus, native controls and draft continuity. The three-viewer test also checks the room timeline.                                                                                      |
+| Speak, listen, mute and leave                                                              | `tests/call-lifecycle.test.ts` covers device errors and cleanup. `tests/browser/call-audio.spec.ts` sends synthetic audio over WebRTC, plays the returned audio in the installed extension and exercises fullscreen during the call. |
 
 A bug fix should add a test that fails for the original symptom. Run both room and installed-browser checks even if the change appeared cosmetic when it touches one of these actions. Record live service and physical-device checks separately from local fixtures.
 

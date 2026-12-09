@@ -1,19 +1,15 @@
-import { servicePolicySchema, testerPassSchema } from '@watchsesh/shared';
+import { readSeshCode, servicePolicySchema } from '@watchsesh/shared';
 
-type Member = { id: string; label: string; until: number };
+export type IssueRoom = () => Promise<{ code: string; proof: string }>;
 
 const byId = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 
 /** Credentials live only in this page, and requests cannot follow a redirect. */
-export function initOwner(): void {
+export function initOwner(start: (issueRoom: IssueRoom) => void, startOnUnlock: boolean): void {
   const keyInput = byId<HTMLInputElement>('owner-key');
   const auth = byId<HTMLFormElement>('owner-auth');
-  const issue = byId<HTMLFormElement>('issue-pass');
-  const label = byId<HTMLInputElement>('pass-label');
-  const pass = byId<HTMLInputElement>('issued-pass');
-  const issued = byId('issued');
+  const create = byId<HTMLButtonElement>('owner-create');
   const status = byId('owner-status');
-  const members = byId('owner-members');
   const controls = byId('owner-tools');
   const callToggle = byId<HTMLButtonElement>('owner-calls-toggle');
   const callHelp = byId('owner-calls-help');
@@ -23,15 +19,9 @@ export function initOwner(): void {
   let generation = 0;
   let busy = false;
 
-  function dismiss() {
-    pass.value = '';
-    issued.hidden = true;
-  }
   function lock() {
     generation++;
-    key = keyInput.value = label.value = '';
-    members.replaceChildren();
-    dismiss();
+    key = keyInput.value = '';
     status.textContent = '';
     canChangeCalls = callsEnabled = false;
     callToggle.disabled = true;
@@ -75,9 +65,7 @@ export function initOwner(): void {
         ...(body && { body: JSON.stringify(body) }),
       });
     } catch {
-      throw new Error(
-        'Couldn’t reach this server. Reopen the member list before retrying a change.',
-      );
+      throw new Error('Couldn’t reach this server. Check your connection and try again.');
     }
     if (response.status === 401) throw new Error('Check your owner key and try again.');
     if (response.status === 409)
@@ -104,39 +92,23 @@ export function initOwner(): void {
   }
   async function refresh(current: () => boolean) {
     const info = await request();
-    const { testers } = info;
     if (!current()) return;
     displayCalls(info);
-    const items = (testers as Member[])
-      .filter((entry) => entry.until > Date.now())
-      .map((entry) => {
-        const row = document.createElement('li');
-        const name = document.createElement('span');
-        name.textContent = entry.label;
-        const remove = document.createElement('button');
-        remove.type = 'button';
-        remove.className = 'text-link';
-        remove.textContent = 'Revoke';
-        remove.setAttribute('aria-label', 'Revoke access for ' + entry.label);
-        remove.addEventListener('click', () => {
-          if (!confirm('Revoke access for ' + entry.label + '?')) return;
-          run(remove, async (active) => {
-            await request({ do: 'revoke', id: entry.id });
-            if (!active()) return;
-            dismiss();
-            await refresh(active);
-          });
-        });
-        row.append(name, remove);
-        return row;
-      });
-    members.replaceChildren(...items);
-    if (!items.length) {
-      const empty = document.createElement('li');
-      empty.textContent = 'No active passes yet.';
-      members.append(empty);
-    }
+    const policy = servicePolicySchema.safeParse(info.policy);
+    create.disabled = !policy.success || policy.data.mode === 'maintenance';
+    byId('owner-rooms-help').textContent = create.disabled
+      ? 'New rooms are paused while this server is in maintenance.'
+      : 'Choose a video and get a fresh room invite.';
   }
+  async function issueRoom() {
+    const epoch = generation;
+    const result = await request({ do: 'createRoom' });
+    const code = typeof result?.code === 'string' ? readSeshCode(result.code) : null;
+    if (epoch !== generation || !code || typeof result.proof !== 'string' || !result.proof)
+      throw new Error('Reopen the host dashboard and try creating the room again.');
+    return { code, proof: result.proof as string };
+  }
+  create.addEventListener('click', () => start(issueRoom));
   auth.addEventListener('submit', (event) => {
     event.preventDefault();
     run(auth, async (current) => {
@@ -151,25 +123,8 @@ export function initOwner(): void {
       if (!current()) return;
       auth.hidden = true;
       controls.hidden = false;
-      label.focus();
-    });
-  });
-  issue.addEventListener('submit', (event) => {
-    event.preventDefault();
-    if (!label.value.trim()) return label.focus();
-    run(issue, async (current) => {
-      dismiss();
-      const result = await request({ do: 'issue', label: label.value.trim(), days: 30 });
-      if (!current()) return;
-      const value = testerPassSchema.safeParse(result?.pass);
-      if (!value.success)
-        throw new Error('Reopen member access and check whether this pass was created.');
-      pass.value = value.data;
-      label.value = '';
-      issued.hidden = false;
-      pass.focus();
-      pass.select();
-      await refresh(current);
+      if (startOnUnlock && !create.disabled) start(issueRoom);
+      else create.focus();
     });
   });
   callToggle.addEventListener('click', () => {
@@ -188,7 +143,6 @@ export function initOwner(): void {
       }
     });
   });
-  byId('dismiss-pass').addEventListener('click', dismiss);
   byId('lock-owner').addEventListener('click', () => {
     lock();
     keyInput.focus();

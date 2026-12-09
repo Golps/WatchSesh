@@ -98,7 +98,7 @@ const opSchema = z.discriminatedUnion('op', [
       pos: positionSchema,
       playing: z.boolean(),
       control: controlSchema,
-      // Cloudflare Turnstile token: rooms are only made by people.
+      // One-use creation grant issued to this instance owner for this room code.
       proof: z.string().min(1).max(2_048),
       password: sessionPasswordSchema.optional(),
     }),

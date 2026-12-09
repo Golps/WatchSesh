@@ -11,6 +11,7 @@ const descriptor = {
   protocol: 1,
   edition: 'community',
   admission: 'invite-only',
+  guestAccess: 'room-code',
   calls: false,
 };
 const hostFile = new URL('../apps/extension/src/storage/host.ts', import.meta.url);
@@ -46,6 +47,7 @@ test('a host must advertise the supported protocol and admission contract', () =
     { ...descriptor, protocol: 2 },
     { ...descriptor, edition: 'hosted' },
     { ...descriptor, admission: 'public' },
+    { ...descriptor, guestAccess: undefined },
     { ...descriptor, calls: 'off' },
   ]) {
     assert.equal(policy.communityHost(wrong, b), null);
@@ -82,7 +84,7 @@ test('credentials and room state are bound to the host where their context start
   const boot = (site = '') =>
     loadRuntime<typeof import('../apps/extension/src/storage/host')>(hostFile, mocks, site);
   const guest = boot();
-  const token = 'local:tester-pass';
+  const token = 'local:room-membership';
   const empty = guest.hostItem<string | null>(token, { fallback: null });
   assert.equal(await empty.getValue(), null);
   await assert.rejects(empty.setValue('discarded'));
@@ -104,7 +106,7 @@ test('credentials and room state are bound to the host where their context start
   assert.equal(await secondPass.getValue(), 'second-member');
   assert.equal(await firstPass.getValue(), 'late-update');
   assert.equal(store.entries.has(token), false);
-  // The current hosted build continues to use existing rooms/passes after upgrade.
+  // The current hosted build continues to use existing room membership after upgrade.
   const hosted = boot(a);
   await hosted.hostItem<string | null>(token, { fallback: null }).setValue('hosted-member');
   assert.equal(store.entries.get(token), 'hosted-member');
@@ -134,3 +136,42 @@ test('credentials and room state are bound to the host where their context start
   assert.equal(await revoked.loadHost(), null);
   assert.equal(await revoked.hostItem<string | null>(token, { fallback: null }).getValue(), null);
 });
+
+for (const supportsGetKeys of [true, false]) {
+  test(
+    'upgrade clears every old instance pass and preserves memberships (getKeys=' +
+      supportsGetKeys +
+      ')',
+    async () => {
+      const old = [
+        'tester-pass',
+        'tester-pass$',
+        'host:https%3A%2F%2Ffirst.example:tester-pass',
+        'host:https%3A%2F%2Fother.example:tester-pass$',
+      ];
+      const kept = [
+        'watchsesh-paired-instance',
+        'host:https%3A%2F%2Ffirst.example:sesh',
+        'sesh',
+        'name',
+      ];
+      const values = new Map([...old, ...kept].map((key) => [key, 'fixture']));
+      const local = {
+        ...(supportsGetKeys && { getKeys: async () => [...values.keys()] }),
+        get: async () => Object.fromEntries(values),
+        remove: async (keys: string[]) => {
+          for (const key of keys) values.delete(key);
+        },
+      };
+      const host = loadRuntime<typeof import('../apps/extension/src/storage/host')>(hostFile, {
+        'wxt/browser': { browser: { storage: { local } } },
+        'wxt/utils/storage': { storage: storage() },
+        '@watchsesh/shared': { WatchSeshError },
+        './host-policy': policy,
+      });
+      await host.removeRetiredPasses();
+      await host.removeRetiredPasses();
+      assert.deepEqual([...values.keys()], kept);
+    },
+  );
+}

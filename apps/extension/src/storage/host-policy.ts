@@ -10,7 +10,7 @@ export function pairingUrl(input: string, allowLoopback = false): URL | null {
     if (
       url.username ||
       url.password ||
-      !['/', '/join', '/join/', '/install', '/install/'].includes(url.pathname)
+      !['/', '/join', '/join/', '/install', '/install/', '/owner', '/owner/'].includes(url.pathname)
     )
       return null;
     return url;
@@ -21,11 +21,15 @@ export function pairingUrl(input: string, allowLoopback = false): URL | null {
 
 export function communityHost(value: unknown, origin: string): PairedHost | null {
   if (!value || typeof value !== 'object') return null;
-  const { app, edition, protocol, admission, calls } = value as Record<string, unknown>;
+  const { app, edition, protocol, admission, guestAccess, calls } = value as Record<
+    string,
+    unknown
+  >;
   return app === 'WatchSesh' &&
     edition === 'community' &&
     protocol === 1 &&
     admission === 'invite-only' &&
+    guestAccess === 'room-code' &&
     typeof calls === 'boolean'
     ? { origin, calls }
     : null;

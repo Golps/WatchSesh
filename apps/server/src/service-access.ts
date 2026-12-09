@@ -1,29 +1,22 @@
 import { DurableObject } from 'cloudflare:workers';
 import { communityPolicy, type CommunityEnv } from './community';
-import {
-  PRIVATE_POLICY,
-  servicePolicySchema,
-  testerPassKey,
-  testerPassSchema,
-  type ServicePolicy,
-} from '@watchsesh/shared';
+import { newSeshCode, servicePolicySchema, type ServicePolicy } from '@watchsesh/shared';
 
 export interface AccessEnv extends CommunityEnv {
   SERVICE_ACCESS: DurableObjectNamespace<ServiceAccess>;
   ACCESS_LIMITER: RateLimit;
   CONNECTION_LIMITER: RateLimit;
   SERVICE_ADMIN_KEY?: string;
-  /** Owner-named tester codes, separated by commas or new lines. */
-  TESTER_CODES?: string;
   /** The sesh rooms, which are told when access changes. */
   rooms?: Pick<DurableObjectNamespace, 'idFromName' | 'get'>;
 }
-export type Tester = { id: string; label: string; until: number };
-export type AccessDecision = { policy: ServicePolicy; allowed: boolean; testerId: string | null };
 /** The room route the control plane calls when access changed; the Worker never routes it. */
 export const ACCESS_CHANGED_PATH = 'access-changed';
 const POLICY = 'policy';
-const TESTERS = 'testers';
+const GRANTS = 'room-creation-grants';
+const GRANT_TTL = 2 * 60_000;
+const MAX_GRANTS = 40;
+type RoomGrant = { code: string; hash: string; until: number };
 // Rooms that asked about their members lately, and until when each is kept.
 const ROOMS = 'rooms';
 const ROOM_KEPT_MS = 30 * 60_000;
@@ -33,53 +26,60 @@ const ROOMS_KEPT = 2_000;
 // One change tells at most this many rooms (a request may only make so many
 // calls); any others notice at their next routine check.
 const ROOMS_TOLD = 40;
-type StoredTester = Tester & { hash: string };
 
 /** Small control-plane state; room events and media never pass through this object. */
 export class ServiceAccess extends DurableObject<AccessEnv> {
   async policy(): Promise<ServicePolicy> {
     const stored = await this.ctx.storage.get<ServicePolicy>(POLICY);
-    if (this.env.WATCHSESH_EDITION === 'community') return communityPolicy(this.env, stored);
-    return stored ?? PRIVATE_POLICY;
+    return communityPolicy(this.env, stored);
   }
 
-  async authorize(hash: string | null): Promise<AccessDecision> {
-    const policy = await this.policy();
-    const tester = hash
-      ? (await this.#testers()).find((entry) => entry.hash === hash && entry.until > Date.now())
-      : undefined;
-    const testerId =
-      tester?.id ?? (hash ? (await this.#codes()).find((code) => code.hash === hash)?.id : null);
-    return {
-      policy,
-      allowed: policy.mode === 'public' || (policy.mode === 'private' && !!testerId),
-      testerId: testerId ?? null,
-    };
+  /** Only a live room registers for immediate policy changes. */
+  async inspect(room?: string): Promise<ServicePolicy> {
+    if (room) await this.#noteRoom(room, Date.now());
+    return this.policy();
   }
 
-  /** What applies to `ids` now. A live room names itself, to be told when that changes. */
-  async inspect(
-    ids: readonly string[],
-    room?: string,
-  ): Promise<{ policy: ServicePolicy; valid: string[] }> {
-    const policy = await this.policy();
-    const now = Date.now();
-    if (room) await this.#noteRoom(room, now);
-    const wanted = new Set(ids.slice(0, 20));
-    return {
-      policy,
-      valid: [
-        ...(await this.#testers())
-          .filter((entry) => wanted.has(entry.id) && entry.until > now)
-          .map((entry) => entry.id),
-        ...(await this.#codes()).filter((code) => wanted.has(code.id)).map((code) => code.id),
-      ],
-    };
+  /** Called only by the authenticated owner route. No room object is allocated here. */
+  async issueRoomGrant() {
+    const code = newSeshCode();
+    const proof = crypto.randomUUID();
+    const hash = await passHash(proof);
+    return this.ctx.storage.transaction(async (txn) => {
+      const policy = communityPolicy(this.env, await txn.get<ServicePolicy>(POLICY));
+      if (policy.mode === 'maintenance') return { error: 'J19' } as const;
+      const now = Date.now();
+      const pending = ((await txn.get<RoomGrant[]>(GRANTS)) ?? []).filter((g) => g.until > now);
+      if (pending.length >= MAX_GRANTS) return { error: 'N03' } as const;
+      await txn.put(GRANTS, [...pending, { code, hash, until: now + GRANT_TTL }]);
+      return { code, proof };
+    });
+  }
+
+  /** A proof is consumed once, for the assigned room, by this instance alone. */
+  async consumeRoomGrant(code: string, proof: string): Promise<'J18' | 'J19' | null> {
+    if (!/^[a-f0-9-]{36}$/.test(proof)) return 'J18';
+    const hash = await passHash(proof);
+    return this.ctx.storage.transaction(async (txn) => {
+      const policy = communityPolicy(this.env, await txn.get<ServicePolicy>(POLICY));
+      if (policy.mode === 'maintenance') return 'J19';
+      const pending = (await txn.get<RoomGrant[]>(GRANTS)) ?? [];
+      const now = Date.now();
+      if (!pending.some((g) => g.code === code && g.hash === hash && g.until > now)) return 'J18';
+      await txn.put(
+        GRANTS,
+        pending.filter((g) => g.hash !== hash && g.until > now),
+      );
+      return null;
+    });
   }
 
   async configure(input: unknown): Promise<ServicePolicy> {
     const policy = servicePolicySchema.parse(input);
-    await this.ctx.storage.put(POLICY, policy);
+    await this.ctx.storage.transaction(async (txn) => {
+      await txn.put(POLICY, policy);
+      if (policy.mode === 'maintenance') await txn.delete(GRANTS);
+    });
     this.ctx.waitUntil(this.#tellRooms());
     return policy;
   }
@@ -95,45 +95,6 @@ export class ServiceAccess extends DurableObject<AccessEnv> {
     });
     if (policy) this.ctx.waitUntil(this.#tellRooms());
     return policy;
-  }
-
-  async list(): Promise<{ policy: ServicePolicy; testers: Tester[] }> {
-    return {
-      policy: await this.policy(),
-      testers: (await this.#testers()).map(({ id, label, until }) => ({ id, label, until })),
-    };
-  }
-
-  async issue(label: string, days: number): Promise<Tester & { pass: string }> {
-    const now = Date.now();
-    const bytes = crypto.getRandomValues(new Uint8Array(32));
-    const pass =
-      'wsb_' +
-      btoa(String.fromCharCode(...bytes))
-        .replaceAll('+', '-')
-        .replaceAll('/', '_')
-        .replaceAll('=', '');
-    const tester = { id: crypto.randomUUID(), label, until: now + days * 86_400_000 };
-    const hash = await passHash(pass);
-    await this.ctx.storage.transaction(async (txn) => {
-      const testers = ((await txn.get<StoredTester[]>(TESTERS)) ?? []).filter(
-        (entry) => entry.until > now,
-      );
-      if (testers.length >= 100) throw new Error('Tester limit reached');
-      await txn.put(TESTERS, [...testers, { ...tester, hash }]);
-    });
-    return { ...tester, pass };
-  }
-
-  async revoke(id: string): Promise<void> {
-    await this.ctx.storage.transaction(async (txn) => {
-      const testers = (await txn.get<StoredTester[]>(TESTERS)) ?? [];
-      await txn.put(
-        TESTERS,
-        testers.filter((entry) => entry.id !== id),
-      );
-    });
-    this.ctx.waitUntil(this.#tellRooms());
   }
 
   async #noteRoom(name: string, now: number): Promise<void> {
@@ -174,43 +135,12 @@ export class ServiceAccess extends DurableObject<AccessEnv> {
       console.log({
         event: 'access_change_untold',
         rooms: missed.length,
-        error: String((missed[0] as PromiseRejectedResult).reason),
       });
-  }
-
-  async #testers(): Promise<StoredTester[]> {
-    return (await this.ctx.storage.get<StoredTester[]>(TESTERS)) ?? [];
-  }
-
-  /** Codes stay valid while they are listed in the Worker secret; removing one revokes it. */
-  async #codes(): Promise<{ id: string; hash: string }[]> {
-    if (this.env.WATCHSESH_EDITION === 'community') return [];
-    return ownerCodes(this.env.TESTER_CODES);
   }
 }
 
 export function accessControl(env: AccessEnv): DurableObjectStub<ServiceAccess> {
   return env.SERVICE_ACCESS.getByName('service');
-}
-
-export async function ownerCodes(
-  list: string | undefined,
-): Promise<{ id: string; hash: string }[]> {
-  const codes = (list ?? '')
-    .split(/[\s,]+/)
-    .filter((code) => code && !code.startsWith('wsb_') && testerPassSchema.safeParse(code).success)
-    .slice(0, 100);
-  return Promise.all(
-    codes.map(async (code) => {
-      const hash = await testerHash(code);
-      return { id: 'code-' + hash.slice(0, 24), hash };
-    }),
-  );
-}
-
-/** The stored form of a tester pass or owner-named code. */
-export function testerHash(pass: string): Promise<string> {
-  return passHash(testerPassKey(pass));
 }
 
 export async function passHash(pass: string): Promise<string> {

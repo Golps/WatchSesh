@@ -56,16 +56,8 @@ interface Messages {
   'sync:navigate'(request: { service: ServiceId; mediaId: string }): Promise<boolean>;
 
   // The popup and the chat.
-  /**
-   * Starts a sesh for what a watch tab plays: the popup names the tab, the
-   * chat frame's Watch together means its own. `proof` is the browser check.
-   */
-  'sesh:start'(request: {
-    tabId: number | null;
-    proof: string;
-    name?: string;
-    password?: string;
-  }): void;
+  /** Opens the paired owner's website with the video and current playback position. */
+  'sesh:host-video'(request: { tabId: number | null }): void;
   'popup:join'(request: { code: string; name?: string; password?: string; tabId: number }): void;
   'sesh:open-chat'(): void;
   /** From the chat on a page other than the show: steer the tab back to it. */

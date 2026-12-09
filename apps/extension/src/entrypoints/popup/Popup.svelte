@@ -68,7 +68,7 @@
     {:else if now.membership}
       <InSesh sesh={now} />
     {:else}
-      <Lobby {tab} name={savedName.current} {rejoin} />
+      <Lobby {tab} name={savedName.current} {rejoin} onSwitchHost={(link) => { candidate = link; changeHost = true; }} />
     {/if}
     {#if ended || notice}
       <div class="notices">

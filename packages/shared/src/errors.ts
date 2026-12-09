@@ -44,11 +44,6 @@ export const ERRORS = {
     cause: 'This connection tried to join too many times in a row.',
     fix: 'Wait a minute, then try again.',
   },
-  J05: {
-    message: "We couldn't verify this browser.",
-    cause: "Cloudflare's browser check, which protects new seshes from bots, didn't pass.",
-    fix: 'Try again. If it keeps happening, pause ad blockers or VPNs for your WatchSesh site.',
-  },
   J06: {
     message: 'The browser check expired.',
     cause: 'The browser check is only valid for a short time.',
@@ -110,9 +105,9 @@ export const ERRORS = {
     fix: 'Start a new message in the main chat.',
   },
   J18: {
-    message: 'An invitation is required.',
-    cause: 'Your access pass is missing, expired, or revoked.',
-    fix: 'Open your host’s WatchSesh site, enter your access pass, then try again.',
+    message: 'The owner needs to start this room.',
+    cause: 'The room creation request is missing or has expired.',
+    fix: 'Create a new room from the owner page, or join an existing room with its invite.',
   },
   J19: {
     message: 'WatchSesh is taking a break.',

@@ -6,8 +6,8 @@ One person hosts. Everyone else joins through the host’s website. The Worker s
 
 1. From the published template, choose **Deploy to Cloudflare**. Sign in to Cloudflare and connect the GitHub or GitLab account where you want the project copy. Use the repository root as the project directory.
 2. Name your Worker. Generate a unique random key of 32–256 characters in your password manager and enter it in **SERVICE_ADMIN_KEY**. Save it for the owner page. Use the build and deploy scripts from the root package.
-3. Open the HTTPS address Cloudflare shows after deployment. The default address ends in `workers.dev`. Visit `/owner`, unlock it with your owner key, and issue a separate access pass for yourself and each guest. Send each pass privately. You can revoke a pass from the same page. Guests need only their WatchSesh pass and invite link. Keep your owner key, Cloudflare login, and dashboard permissions to yourself.
-4. Open a room and share its room link. Each guest opens that link on **your** site. Room links identify a room. An access pass authorizes a person to use the instance, and a room password is optional.
+3. Open the HTTPS address Cloudflare shows after deployment. The default address ends in `workers.dev`. On your site, open `/owner`, unlock it with your owner key and start a room. Keep this key in your password manager for future rooms.
+4. Send the room’s invite link to your friends. A friend already on your WatchSesh site can enter just the room code. If you set a room password, share it privately too. Guests choose a display name and join. Each invite belongs to one room on one host.
 
 Cloudflare provisions the room storage using the template’s SQLite Durable Object migrations. The default installation needs one owner-provided secret. Chat and playback use the host’s Workers allowance. Optional calling has separate provider configuration and usage. [Cloudflare deployment flow](https://developers.cloudflare.com/workers/platform/deploy-buttons/)
 
@@ -30,7 +30,7 @@ pnpm build
 
 To test locally, save a development-only `SERVICE_ADMIN_KEY` in an ignored root `.dev.vars` file and run `pnpm run dev:community`. Open the localhost URL printed by Wrangler. Ordinary published extension builds require HTTPS. For local pairing tests only, build a browser directly with `WATCHSESH_EDITION=community WATCHSESH_TEST_LOOPBACK=1 pnpm build:chrome` (or the Firefox or Safari build command). Use `pnpm build` again to generate distribution archives.
 
-For your own cloud deployment, authenticate to your account with Wrangler, choose your own Worker name in root `wrangler.jsonc`, and set the required owner secret through the dashboard or Wrangler’s interactive secret prompt. Run `pnpm run deploy`. Preview the upload locally with `pnpm run deploy --dry-run`. Keep the owner key out of source, URLs, client-side configuration, and messages to guests. A `GET /api/instance` on your deployed site should identify the community edition and invite-only admission.
+For your own cloud deployment, authenticate to your account with Wrangler, choose your own Worker name in root `wrangler.jsonc`, and set the required owner secret through the dashboard or Wrangler’s interactive secret prompt. Run `pnpm run deploy`. Preview the upload locally with `pnpm run deploy --dry-run`. Enter the owner key only on your own HTTPS owner page. The invite is all a guest needs unless you set a room password. A `GET /api/instance` on your deployed site should identify the community edition and invite-only admission.
 
 ## Optional voice and video
 

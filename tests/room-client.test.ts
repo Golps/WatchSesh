@@ -31,7 +31,6 @@ function setup(t: test.TestContext) {
     {
       partysocket: { PartySocket: Socket },
       '@watchsesh/shared': shared,
-      './service-access': { readTesterPass: () => null },
     },
   );
   const client = new Client('QA234DEFGH', 'Viewer', {

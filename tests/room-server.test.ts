@@ -5,8 +5,8 @@ import { newSeat, SOCKETS_PER_ROOM, WATCHERS_PER_ROOM } from '../apps/server/src
 import { FakeSocket, roomWith, type Inspect } from './helpers/fake-room';
 
 const allowed: Inspect = async () => ({
-  policy: { mode: 'public', callsEnabled: true },
-  valid: [],
+  mode: 'private',
+  callsEnabled: true,
 });
 
 let nextId = 0;
@@ -40,7 +40,7 @@ test('a full room makes space for a new connection by dropping one that never jo
   sockets.push(...pending);
   const newcomer = new FakeSocket(newSeat(now), 'newcomer');
   sockets.push(newcomer);
-  await server.onConnect(newcomer as never, { request: new Request('https://rooms/') } as never);
+  await server.onConnect(newcomer as never);
   assert.equal(newcomer.closed, null);
   assert.equal(pending[0]!.closed, 'Room busy');
   assert.equal(pending[1]!.closed, null);
@@ -54,7 +54,7 @@ test('a room full of people who all joined or watch still turns a new connection
     sockets.push(new FakeSocket({ ...newSeat(now), lobbyName: 'Viewer' }, `viewer-${index}`));
   const newcomer = new FakeSocket(newSeat(now), 'newcomer');
   sockets.push(newcomer);
-  await server.onConnect(newcomer as never, { request: new Request('https://rooms/') } as never);
+  await server.onConnect(newcomer as never);
   assert.equal(newcomer.closed, 'J02');
 });
 

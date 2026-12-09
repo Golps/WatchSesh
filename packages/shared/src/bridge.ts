@@ -2,12 +2,11 @@ import { z } from 'zod';
 import type { ErrorCode } from './errors';
 import { isSeshCode } from './sesh-code';
 import { sessionPasswordSchema } from './wire';
-import { testerPassSchema } from './service-access';
 import { NAME_MAX } from './text';
 
 // ---------------------------------------------------------------------------
 // The website talks to the extension through window messages that the
-// extension's content script on watchsesh.com relays. These are the commands
+// extension's content script on the paired host relays. These are the commands
 // the website may send, and what it gets back.
 // ---------------------------------------------------------------------------
 
@@ -21,7 +20,6 @@ export const BRIDGE_MARK = 'data-watchsesh-extension';
 
 export const siteCommandSchema = z.discriminatedUnion('do', [
   z.object({ do: z.literal('status') }),
-  z.object({ do: z.literal('access'), pass: testerPassSchema }).strict(),
   z.object({
     do: z.literal('join'),
     code: z.string().refine(isSeshCode),

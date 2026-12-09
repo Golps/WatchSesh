@@ -5,8 +5,8 @@
   "license": "MIT",
   "type": "module",
   "scripts": {
-    "dev": "wrangler dev --var TURNSTILE_HOSTNAMES:localhost,127.0.0.1",
-    "deploy": "wrangler deploy",
+    "dev": "wrangler dev --config ../../wrangler.jsonc --local",
+    "deploy": "pnpm --dir ../.. run deploy",
     "typecheck": "tsc -p tsconfig.json"
   },
   "dependencies": {

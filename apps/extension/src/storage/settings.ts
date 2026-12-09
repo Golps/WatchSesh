@@ -58,11 +58,6 @@ export async function savePeopleVolume(
   });
 }
 
-/** Instance access credential. Kept out of profiles and invite links. */
-export const testerPassItem = hostItem<string | null>('local:tester-pass', {
-  fallback: null,
-});
-
 /**
  * The newest build the connected site offers, from the last check, and the build a
  * reload was meant to pick up (to tell when the files weren't replaced yet).

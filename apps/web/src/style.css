@@ -540,8 +540,7 @@ code {
   display: none;
 }
 .field-error:empty,
-.form-error:empty,
-.human-check:empty {
+.form-error:empty {
   display: none;
 }
 .card {
@@ -978,41 +977,11 @@ body[data-view='room'] .site-footer {
   color: var(--muted);
 }
 
-/* Private beta: visitors without a tester pass see [data-beta]; testers see [data-open]. */
-:root[data-access='beta'] [data-open],
-:root:not([data-access='beta']) [data-beta] {
-  display: none !important;
-}
-.beta-callout {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 10px;
-  max-width: 520px;
-}
-.beta-title {
-  font-weight: 800;
-  font-size: 22px;
-  color: var(--text);
-}
-.beta-callout p:not(.beta-title) {
-  color: var(--muted);
-}
-.beta-actions {
+.hero-links {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 12px 20px;
-  margin-top: 12px;
-}
-.cta-band-note {
-  margin-top: -12px;
-  color: var(--cream);
-  font-weight: 600;
-}
-.install-beta {
-  max-width: 46ch;
-  font-weight: 600;
+  gap: 12px 22px;
 }
 
 /* Three toy bots watching TV. A still poster shows first; bots.ts fades the live scene in over it. */
@@ -2646,15 +2615,6 @@ body[data-view='room'] .site-footer {
     align-items: stretch;
     width: 100%;
   }
-  .beta-callout,
-  .beta-actions {
-    align-items: stretch;
-    max-width: none;
-    width: 100%;
-  }
-  .beta-actions {
-    flex-direction: column;
-  }
   .hero-join {
     width: 100%;
   }
@@ -2871,19 +2831,27 @@ body[data-view='room'] .site-footer {
 }
 
 @media (max-width: 480px) {
-  .header-actions > [data-action='start'],
-  .header-actions > [data-action='pass'] {
+  .header-actions .dashboard-label {
     display: none;
   }
-  .site-header .brand {
-    gap: 5px;
+  .header-actions a {
+    text-transform: capitalize;
+  }
+  .site-header > .brand {
+    display: grid;
+    grid-template-columns: minmax(0, 1.34fr) minmax(0, 3.86fr);
+    gap: 4px;
+    width: min(100%, 210px);
+  }
+  .site-header .brand img {
+    width: 100%;
+    height: auto;
   }
 }
 
 /* Header hit targets hug their contents and share one control height. */
 .site-header > .brand {
   justify-self: start;
-  width: fit-content;
 }
 .header-actions > .theme-toggle,
 .header-actions > .button {
@@ -3111,7 +3079,6 @@ body[data-view='room'] .site-footer {
     padding: 10px 16px;
     font-size: 18px;
   }
-  body[data-view='setup'][data-setup-mode='join'] .human-check:empty,
   body[data-view='setup'][data-setup-mode='join'] .form-error:empty {
     display: none;
   }
@@ -3176,77 +3143,6 @@ body[data-view='room'] .site-footer {
   opacity: 1;
 }
 
-/* Private testing uses the same poster controls; the public demo never opens this. */
-.access-dialog {
-  width: min(380px, calc(100% - 32px));
-  max-height: calc(100dvh - 40px);
-  overflow: auto;
-  padding: 24px;
-  border: 2.5px solid var(--edge);
-  border-radius: 20px;
-  background: var(--card);
-  color: var(--text);
-  box-shadow: 5px 5px 0 var(--edge);
-  animation: access-in 180ms var(--ease-out);
-}
-.access-dialog::backdrop {
-  background: rgb(0 0 0 / 0.6);
-}
-.access-dialog h2 {
-  margin: 0 0 16px;
-  font: var(--weight-display) 30px var(--font-display);
-  line-height: 1.15;
-}
-.access-dialog p {
-  margin: 0;
-  line-height: 1.55;
-}
-.access-dialog .eyebrow {
-  margin-bottom: 12px;
-}
-.access-dialog label {
-  display: block;
-  font-weight: 600;
-  margin: 24px 0 12px;
-}
-.access-dialog .input {
-  font-family: var(--font-mono);
-}
-.access-dialog #access-help {
-  margin-top: 12px;
-  font-size: 13px;
-  color: var(--muted);
-}
-.access-dialog #access-error:not(:empty) {
-  margin-top: 12px;
-}
-.access-actions {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: flex-end;
-  gap: 10px;
-  margin-top: 24px;
-}
-@keyframes access-in {
-  from {
-    opacity: 0;
-    transform: translateY(6px);
-  }
-  to {
-    opacity: 1;
-    transform: none;
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .access-dialog {
-    animation: none;
-  }
-}
-
-.host-own {
-  margin-block: 0.75rem;
-  justify-self: start;
-}
 .owner-panel {
   max-width: 38rem;
   padding-block: clamp(1.5rem, 5vw, 4rem);
@@ -3269,18 +3165,6 @@ body[data-view='room'] .site-footer {
 .owner-panel h2,
 .owner-panel ul {
   margin: 0;
-}
-#owner-members {
-  list-style: none;
-  padding: 0;
-}
-#owner-members li {
-  display: flex;
-  gap: 0.75rem;
-  justify-content: space-between;
-  align-items: baseline;
-  padding-block: 0.35rem;
-  overflow-wrap: anywhere;
 }
 #return-invite {
   display: table;

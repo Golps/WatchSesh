@@ -8,7 +8,7 @@
     "noEmit": true,
     "skipLibCheck": true,
     "allowImportingTsExtensions": true,
-    "types": ["cloudflare-turnstile"]
+    "types": []
   },
   "include": ["src"]
 }

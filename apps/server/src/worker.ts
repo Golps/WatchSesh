@@ -3,8 +3,7 @@ import { BUILD_PATH, buildStampSchema, describeError, ERRORS, isSeshCode } from 
 import { CALL_PATH, callError } from './call';
 import { callPreflight, EXTENSION_ORIGIN, withCallCors } from './call-cors';
 import { log, type Env } from './sesh-room';
-import { accessDenied, accessEndpoint, authorizeService } from './access-http';
-import { accessControl } from './service-access';
+import { accessDenied, accessEndpoint, admissionPolicy } from './access-http';
 import { communityCallsConfigured } from './community';
 
 export { RealtimeBudget } from './realtime-budget';
@@ -38,32 +37,17 @@ async function answer(request: Request, env: Env): Promise<Response> {
   const url = new URL(request.url);
   if (url.pathname === '/api/health') return Response.json({ app: 'WatchSesh' });
   try {
-    if (url.pathname === '/api/instance' && env.WATCHSESH_EDITION === 'community') {
-      if (request.method === 'OPTIONS') return callPreflight(request);
-      if (request.method !== 'GET')
-        return new Response(null, { status: 405, headers: { Allow: 'GET, OPTIONS' } });
-      const calls =
-        communityCallsConfigured(env) && (await accessControl(env).policy()).callsEnabled;
-      return withCallCors(
-        request,
-        Response.json(
-          { app: 'WatchSesh', protocol: 1, edition: 'community', admission: 'invite-only', calls },
-          { headers: { 'Cache-Control': 'no-store' } },
-        ),
-      );
-    }
-    if (url.pathname === '/api/access' && request.method === 'OPTIONS')
-      return callPreflight(request);
-    const limited =
-      url.pathname === '/api/access'
-        ? 'access:'
-        : url.pathname === '/api/admin/access'
-          ? 'admin:'
-          : null;
+    const publicStatus = url.pathname === '/api/access' || url.pathname === '/api/instance';
+    if (publicStatus && request.method === 'OPTIONS') return callPreflight(request);
+    const limited = publicStatus
+      ? 'access:'
+      : url.pathname === '/api/admin/access'
+        ? 'admin:'
+        : null;
     if (
       limited &&
       !(
-        await (url.pathname === '/api/access' ? env.ACCESS_LIMITER : env.CONNECTION_LIMITER).limit({
+        await (publicStatus ? env.ACCESS_LIMITER : env.CONNECTION_LIMITER).limit({
           key: limited + clientAddress(request),
         })
       ).success
@@ -75,22 +59,29 @@ async function answer(request: Request, env: Env): Promise<Response> {
           headers: { 'Cache-Control': 'no-store' },
         }),
       );
+    if (url.pathname === '/api/instance') {
+      if (request.method !== 'GET')
+        return new Response(null, { status: 405, headers: { Allow: 'GET, OPTIONS' } });
+      const calls = communityCallsConfigured(env) && (await admissionPolicy(env)).callsEnabled;
+      return withCallCors(
+        request,
+        Response.json(
+          {
+            app: 'WatchSesh',
+            protocol: 1,
+            edition: 'community',
+            admission: 'invite-only',
+            guestAccess: 'room-code',
+            calls,
+          },
+          { headers: { 'Cache-Control': 'no-store' } },
+        ),
+      );
+    }
     const access = await accessEndpoint(request, env);
     if (access) return withCallCors(request, access);
     if (url.pathname === BUILD_PATH) return withCallCors(request, await latestBuild(url, env));
-    if (url.pathname === '/api/config') {
-      return Response.json({ turnstileSiteKey: env.TURNSTILE_SITE_KEY });
-    }
-
     const roomPath = ROOM_PATH.exec(url.pathname);
-    if (url.pathname.startsWith('/downloads/')) {
-      const decision = await authorizeService(request, env);
-      if (!decision.allowed) return accessDenied(decision);
-      const downloaded = await serveSite(request, url, env);
-      const privateDownload = new Response(downloaded.body, downloaded);
-      privateDownload.headers.set('Cache-Control', 'private, no-store');
-      return privateDownload;
-    }
     if (!roomPath) {
       if (url.pathname.startsWith('/parties/') || url.pathname.startsWith('/api/')) {
         return new Response('Not found', { status: 404 });
@@ -105,6 +96,9 @@ async function answer(request: Request, env: Env): Promise<Response> {
     if (!isCall && request.headers.get('Upgrade')?.toLowerCase() !== 'websocket') {
       return new Response('WebSocket required', { status: 426 });
     }
+    // Current clients do not negotiate a credential-bearing subprotocol.
+    if (!isCall && request.headers.has('Sec-WebSocket-Protocol'))
+      return new Response('Update your extension and reopen the room invite.', { status: 400 });
     if (isCall && request.method === 'OPTIONS') return callPreflight(request);
 
     const routed = await routePartykitRequest(request, env, {
@@ -125,17 +119,7 @@ async function answer(request: Request, env: Env): Promise<Response> {
         return protectedRequest(call, env, true);
       },
     });
-    let response = routed ?? new Response('Not found', { status: 404 });
-    const protocol = request.headers
-      .get('Sec-WebSocket-Protocol')
-      ?.split(',')
-      .map((value) => value.trim())
-      .find((value) => value.startsWith('watchsesh-access.'));
-    if (!isCall && response.status === 101 && protocol) {
-      const headers = new Headers(response.headers);
-      headers.set('Sec-WebSocket-Protocol', protocol);
-      response = new Response(null, { status: 101, headers, webSocket: response.webSocket });
-    }
+    const response = routed ?? new Response('Not found', { status: 404 });
     return isCall ? withCallCors(request, response) : response;
   } catch (error) {
     // The control plane refusing to answer is still a refusal, never admission,
@@ -205,22 +189,26 @@ function clientAddress(request: Request): string {
   return request.headers.get('CF-Connecting-IP') ?? 'unknown';
 }
 
-/** Overwrite untrusted internal headers only after server-side approval. */
+/** Fail closed on new socket and call requests if the instance is paused. */
 async function protectedRequest(
   request: Request,
   env: Env,
   call = false,
 ): Promise<Request | Response> {
-  const decision = await authorizeService(request, env);
-  if (!decision.allowed) return accessDenied(decision);
+  const policy = await admissionPolicy(env);
+  if (policy.mode === 'maintenance') return accessDenied();
   if (
     call &&
-    !decision.policy.callsEnabled &&
+    !policy.callsEnabled &&
     !(request.method === 'PUT' && new URL(request.url).pathname.endsWith('/state'))
   )
     return callError(503, 'C12');
-  const headers = new Headers(request.headers);
-  headers.delete('X-WatchSesh-Tester');
-  if (decision.testerId) headers.set('X-WatchSesh-Tester', decision.testerId);
-  return new Request(request, { headers });
+  if (call && !policy.callsEnabled) {
+    // Permit the room to retire an old session, even during a call shutdown.
+    // The current edge decision also applies if the room just woke from hibernation.
+    const headers = new Headers(request.headers);
+    headers.set('X-WatchSesh-Calls', 'off');
+    return new Request(request, { headers });
+  }
+  return request;
 }

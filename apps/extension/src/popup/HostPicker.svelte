@@ -36,6 +36,7 @@
 
 <form class="pair" onsubmit={connect}>
   <h1 class="retro-heading" data-lettering="Connect to a host">Connect to a host</h1>
+  <p>Paste the invite link your friend shared. Once connected, you can also join with a room code.</p>
   <label class="label" for="host-address">Host or invite link</label>
   <input id="host-address" class="field" type="url" autocomplete="off" spellcheck="false"
     placeholder="https://…" value={value}

@@ -1,14 +1,39 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { once } from 'node:events';
+import { randomBytes } from 'node:crypto';
+import { request as forward } from 'node:http';
+import { createRequire } from 'node:module';
+import { tsImport } from 'tsx/esm/api';
 import { mkdtemp, mkdir, readFile, writeFile, rm } from 'node:fs/promises';
 import { createServer } from 'node:https';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { chromium, expect } from '@playwright/test';
 
+// Give two isolated local Workers separate HTTPS origins, as in a real install.
+function upstream(req, instance) {
+  const target = new URL(req.url, instance.target);
+  const headers = { ...req.headers, host: target.host };
+  if (headers.origin === 'https://' + req.headers.host) headers.origin = target.origin;
+  return forward(target, { headers, method: req.method });
+}
+
 const work = await mkdtemp(join(tmpdir(), 'watchsesh-browser-'));
 const archive = resolve('apps/web/dist/downloads/watchsesh-chrome.zip');
+const { createTestHarness } = createRequire(
+  new URL('../apps/server/package.json', import.meta.url),
+)('wrangler');
+const { Requests, readServerFrame } = await tsImport(
+  '../packages/shared/src/index.ts',
+  import.meta.url,
+);
+const { PLAYERS, servePlayer } = await tsImport(
+  '../tests/browser/players/index.ts',
+  import.meta.url,
+);
+const instances = [];
+const sockets = [];
 let browser;
 let server;
 try {
@@ -45,29 +70,109 @@ try {
     ],
     { stdio: 'ignore' },
   );
-  const seen = new Map();
-  const admissions = new Map();
+  const roomPassword = 'room fixture password';
+  for (const [index, hostname] of names.entries()) {
+    const owner = randomBytes(32).toString('base64url');
+    const harness = createTestHarness({
+      workers: [{ configPath: 'wrangler.jsonc', secrets: { SERVICE_ADMIN_KEY: owner } }],
+    });
+    const instance = {
+      harness,
+      hostname,
+      owner,
+      access: [],
+      sockets: [],
+      target: null,
+      code: null,
+    };
+    instances.push(instance);
+    const { url } = await harness.listen();
+    instance.target = url;
+    const grant = await fetch(new URL('/api/admin/access', url), {
+      method: 'POST',
+      headers: { Authorization: 'Bearer ' + owner, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ do: 'createRoom' }),
+      redirect: 'error',
+    });
+    assert.equal(grant.status, 200);
+    const { code, proof } = await grant.json();
+    instance.code = code;
+    const address = new URL('/parties/rooms/' + code, url);
+    address.protocol = 'ws:';
+    const ws = new WebSocket(address);
+    sockets.push(ws);
+    const ops = new Requests((frame) => ws.send(frame));
+    ws.addEventListener('message', ({ data }) => {
+      const response = readServerFrame(data);
+      if (response && 're' in response) ops.settle(response);
+    });
+    await once(ws, 'open', { signal: AbortSignal.timeout(8000) });
+    const created = await ops.send('create', {
+      service: 'youtube',
+      mediaId: 'aqz-KE-bpKQ',
+      name: 'Fixture host',
+      control: 'everyone',
+      pos: 0,
+      playing: false,
+      title: 'Local test video',
+      proof,
+      ...(index === 1 && { password: roomPassword }),
+    });
+    assert.equal(created.ok, true, 'The owner must be able to create a real room.');
+  }
+
+  const selected = (req) =>
+    instances.find((item) => item.hostname === req.headers.host?.split(':')[0]);
   server = createServer({ cert: await readFile(cert), key: await readFile(key) }, (req, res) => {
-    if (req.url === '/api/instance') {
-      seen.set(req.headers.host, (seen.get(req.headers.host) ?? 0) + 1);
-      res.writeHead(200, { 'content-type': 'application/json' });
-      res.end(
-        JSON.stringify({
-          app: 'WatchSesh',
-          edition: 'community',
-          admission: 'invite-only',
-          protocol: 1,
-          calls: false,
-        }),
-      );
-    } else if (req.url === '/api/access') {
-      admissions.set(req.headers.host, req.headers['x-watchsesh-access'] ?? null);
-      res.writeHead(401, { 'content-type': 'application/json' });
-      res.end(JSON.stringify({ mode: 'private', callsEnabled: false, allowed: false }));
-    } else {
-      res.writeHead(200, { 'content-type': 'text/html' });
-      res.end('<!doctype html><title>Group invite</title>');
+    const instance = selected(req);
+    if (!instance) {
+      res.writeHead(404).end();
+      return;
     }
+    if (req.url.startsWith('/join')) {
+      // A quiet page for explicit website-bridge commands. The real website
+      // auto-joins and is separately exercised by the community-site tests.
+      res
+        .writeHead(200, { 'content-type': 'text/html' })
+        .end('<!doctype html><title>Local invite</title>');
+      return;
+    }
+    if (req.url === '/api/access') instance.access.push(req.headers['x-watchsesh-access'] ?? null);
+    const out = upstream(req, instance);
+    out.on('response', (reply) => {
+      res.writeHead(reply.statusCode, reply.headers);
+      reply.pipe(res);
+    });
+    out.on('error', () => res.destroy());
+    req.pipe(out);
+  });
+  server.on('upgrade', (req, client, initial) => {
+    const instance = selected(req);
+    if (!instance) {
+      client.destroy();
+      return;
+    }
+    instance.sockets.push({
+      path: req.url.split('?')[0],
+      protocol: req.headers['sec-websocket-protocol'] ?? null,
+    });
+    const out = upstream(req, instance);
+    out.on('error', () => client.destroy());
+    out.on('response', () => client.destroy());
+    out.on('upgrade', (reply, socket, head) => {
+      const lines = ['HTTP/1.1 101 Switching Protocols'];
+      for (let i = 0; i < reply.rawHeaders.length; i += 2)
+        lines.push(reply.rawHeaders[i] + ': ' + reply.rawHeaders[i + 1]);
+      client.write(lines.join('\r\n') + '\r\n\r\n');
+      if (head.length) client.write(head);
+      if (initial.length) socket.write(initial);
+      client.on('error', () => socket.destroy());
+      socket.on('error', () => client.destroy());
+      client.on('close', () => socket.destroy());
+      socket.on('close', () => client.destroy());
+      client.pipe(socket).pipe(client);
+    });
+    out.end();
   });
   server.listen(0, '127.0.0.1');
   await once(server, 'listening');
@@ -94,26 +199,33 @@ try {
     await page.goto(popupURL);
     return page;
   };
+  await servePlayer(
+    browser,
+    PLAYERS.find((player) => player.id === 'youtube'),
+  );
   let previous;
+  let openedForeign;
+  const fixtureCode = instances.map((instance) => instance.code);
   for (const [index, origin] of origins.entries()) {
-    const popup = await pop();
-    if (previous) await popup.getByRole('button', { name: /Change host/ }).click();
-    const invite = origin + '/join#room=ABC234DEFG';
-    await popup.getByLabel('Host or invite link').fill(invite);
-    const opened = browser.waitForEvent('page');
-    await popup.getByRole('button', { name: 'Connect to host' }).click();
-    const host = await opened;
+    const invite = origin + '/join#room=' + fixtureCode[index];
+    let host = openedForeign;
+    if (!host) {
+      const popup = await pop();
+      await popup.getByLabel('Host or invite link').fill(invite);
+      const opened = browser.waitForEvent('page');
+      await popup.getByRole('button', { name: 'Connect to host' }).click();
+      host = await opened;
+    }
     await host.waitForURL(invite);
     await expect(host.locator('html')).toHaveAttribute('data-watchsesh-extension', '', {
       timeout: 15000,
     });
-    assert.ok(seen.get(new URL(origin).host));
-    // The same real website bridge the access form uses must reply on this site.
+    // The site bridge must reply only on this paired origin.
     const send = (command) =>
       host.evaluate(async (message) => {
         return new Promise((done) => {
           const id = crypto.randomUUID();
-          const timeout = setTimeout(() => done(false), 5000);
+          const timeout = setTimeout(() => done(false), 15000);
           window.addEventListener('message', function listener({ data, origin: senderOrigin }) {
             if (
               senderOrigin !== location.origin ||
@@ -129,20 +241,90 @@ try {
         });
       }, command);
     assert.equal((await send({ do: 'status' })).ok, true);
-    const hostname = new URL(origin).host;
-    const joinRoom = { do: 'join', code: 'ABC234DEFG', tab: 'new', name: 'Fixture viewer' };
-    assert.equal((await send(joinRoom)).code, 'J18');
+    const instance = instances[index];
+    const room = { do: 'join', code: fixtureCode[index], tab: 'new', name: 'Fixture viewer' };
+    // An old installation may still have saved a credential before updating.
+    // Even then an HTTP request or reconnect must never attach it.
+    await worker.evaluate(async (pairedOrigin) => {
+      await chrome.storage.local.set({
+        ['host:' + encodeURIComponent(pairedOrigin) + ':tester-pass']: 'obsolete-fixture',
+      });
+    }, origin);
+    assert.equal((await send({ ...room, code: fixtureCode[1 - index] })).code, 'J01');
+    if (index === 1) {
+      assert.equal((await send(room)).code, 'J15');
+      assert.equal((await send({ ...room, password: 'incorrect' })).code, 'J15');
+    }
+    const joined = await send({ ...room, ...(index === 1 && { password: roomPassword }) });
     assert.ok(
-      admissions.has(hostname) && admissions.get(hostname) === null,
-      'A fresh host must receive no saved pass.',
+      joined.ok && joined.status.code === instance.code,
+      'Guest should join with this room invitation.',
     );
-    const pass = 'Fixture-' + index + '-Member';
-    assert.equal((await send({ do: 'access', pass })).ok, true);
-    assert.equal((await send(joinRoom)).code, 'J18');
-    assert.ok(admissions.get(hostname) === pass, 'The current host should receive its own pass.');
+    assert.equal((await send({ do: 'leave' })).ok, true);
+    assert.ok(
+      instance.access.length > 0 && instance.access.every((credential) => credential === null),
+    );
+    assert.ok(instance.sockets.some((ws) => ws.path === '/parties/rooms/' + instance.code));
+    assert.ok(instance.sockets.every((ws) => ws.protocol === null));
     if (previous) {
       await previous.reload();
       await expect(previous.locator('html')).not.toHaveAttribute('data-watchsesh-extension', '');
+    } else {
+      const numeric = await pop();
+      await numeric.getByLabel('Invite link or code').fill(fixtureCode[index].toLowerCase());
+      await numeric.getByRole('button', { name: 'Join', exact: true }).click();
+      await expect
+        .poll(async () => (await send({ do: 'status' })).status?.code)
+        .toBe(fixtureCode[index]);
+      assert.equal((await send({ do: 'leave' })).ok, true);
+      const popup = await pop();
+      await expect(popup.getByRole('button', { name: 'Join', exact: true })).toBeVisible();
+      const foreign = origins[1] + '/join#room=' + fixtureCode[1];
+      const previousRequests = instance.sockets.length;
+      await popup.getByLabel('Invite link or code').fill(foreign);
+      await expect(popup.getByRole('button', { name: 'Join', exact: true })).toHaveCount(0);
+      await popup.getByRole('button', { name: 'Connect to this host' }).click();
+      await expect(popup.getByLabel('Host or invite link')).toHaveValue(foreign);
+      assert.equal(instance.sockets.length, previousRequests);
+      const opened = browser.waitForEvent('page');
+      await popup.getByRole('button', { name: 'Connect to host' }).click();
+      openedForeign = await opened;
+    }
+    if (index === 1) {
+      const playerUrl = 'https://www.youtube.com/watch?v=aqz-KE-bpKQ';
+      const video = await browser.newPage();
+      await video.goto(playerUrl);
+      await video.locator('video').evaluate(async (element) => {
+        await element.play();
+        element.pause();
+        element.currentTime = 3;
+      });
+      await video.getByRole('button', { name: 'Watch together', exact: true }).first().click();
+      const opened = browser.waitForEvent('page');
+      await video
+        .frameLocator('iframe[src*="chat.html"]')
+        .getByRole('button', { name: 'Host this video' })
+        .click();
+      const owner = await opened;
+      await owner.waitForURL((url) => url.origin === origin && url.pathname === '/owner');
+      await owner.locator('#owner-key').fill(instance.owner);
+      await owner.getByRole('button', { name: 'Unlock' }).click();
+      await expect(owner.locator('#video-url')).toHaveValue(playerUrl);
+      await owner.locator('#member-name').fill('Local owner');
+      await owner.locator('#room-form button[type="submit"]').click();
+      await owner.waitForURL((url) => url.pathname === '/join' && url.hash.includes('room='));
+      const owned = new URLSearchParams(new URL(owner.url()).hash.slice(1)).get('room');
+      await owner.locator('#connect-video').click();
+      await expect.poll(async () => (await send({ do: 'status' })).status?.code).toBe(owned);
+      const returned = await worker.evaluate(async () => {
+        const [tab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
+        return tab?.url;
+      });
+      assert.equal(returned, playerUrl);
+      await expect(
+        video.frameLocator('iframe[src*="chat.html"]').getByPlaceholder('Message the sesh'),
+      ).toBeVisible();
+      assert.equal((await send({ do: 'leave' })).ok, true);
     }
     previous = host;
     console.log(
@@ -154,5 +336,7 @@ try {
 } finally {
   await browser?.close();
   if (server) await new Promise((done) => server.close(done));
+  for (const socket of sockets) socket.close();
+  await Promise.all(instances.map(({ harness }) => harness.close()));
   await rm(work, { recursive: true, force: true });
 }

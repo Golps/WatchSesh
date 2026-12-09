@@ -34,7 +34,6 @@
   import ErrorCodeTag from '../components/ErrorCode.svelte';
   import LeaveDialog from '../components/LeaveDialog.svelte';
   import { hasHost, hostOrigin, hostCalls } from '../storage/host';
-  import HumanCheck from '../components/HumanCheck.svelte';
   import { initTheme, theme, toggleTheme } from '../styles/theme.svelte';
   import { sendMessage } from '../messaging';
   import { chatOpenItem } from '../storage/overlay';
@@ -271,7 +270,7 @@
         if (page.movieVolume !== undefined) movieVolume = Math.round(page.movieVolume * 100);
         playRefused = page.playRefused;
         if (page.revealChat && page.controlled) setOpen(true);
-        if (page.revealStart && showStart && startPhase === 'idle') { focusComposer = true; startSesh(); }
+        if (page.revealStart && showStart && startPhase === 'idle') { focusComposer = true; startError = null; startPhase = 'choose'; }
         return;
       }
       const message = readCallFrameMessage(event, callFrame);
@@ -310,32 +309,21 @@
     return () => observer.disconnect();
   }
 
-  // Starting a sesh from the watch page, when this browser isn't in one:
-  // Cloudflare's browser check, then the sesh.
   const showStart = $derived(background.loaded && hasHost() && !bg.membership && watchPage);
-  let startPhase = $state<'idle' | 'checking' | 'starting' | 'failed'>('idle');
+  let startPhase = $state<'idle' | 'choose' | 'opening'>('idle');
   let startError: UserError | null = $state(null);
 
-  function startSesh(): void {
-    if (startPhase === 'checking' || startPhase === 'starting') return;
+  async function hostVideo(): Promise<void> {
+    if (startPhase === 'opening') return;
+    startPhase = 'opening';
     startError = null;
-    startPhase = 'checking';
-  }
-
-  async function checked(proof: string): Promise<void> {
-    startPhase = 'starting';
     try {
-      await sendMessage('sesh:start', { tabId: null, proof });
+      await sendMessage('sesh:host-video', { tabId: null });
       startPhase = 'idle';
     } catch (error) {
-      startFailed(toUserError(error, 'S01'));
+      startError = toUserError(error, 'S01');
+      startPhase = 'choose';
     }
-  }
-
-  // Keep errors and fresh-token retries inside the setup panel.
-  function startFailed(error: UserError): void {
-    startError = error;
-    startPhase = 'failed';
   }
 
   // The panel stays on screen while it closes, so the watch page can fade
@@ -811,28 +799,22 @@
     </button>
   </div>
 {:else if showStart && startPhase !== 'idle'}
-    <section class={['panel', 'setup-panel', docked && 'docked']} aria-label="Start a WatchSesh">
+    <section class={['panel', 'setup-panel', docked && 'docked']} aria-label="Watch together">
       <header>
         <div class="title"><img class="wordmark" src="/images/logo-wordmark.svg" alt="WatchSesh" /></div>
         <div class="header-controls">
           <button class="icon quiet theme-toggle" type="button" aria-label={theme.dark ? 'Switch to light mode' : 'Switch to dark mode'} aria-pressed={theme.dark} onclick={toggleTheme}>
             {#if theme.dark}<Moon size={16} fill="currentColor" aria-hidden="true" />{:else}<Sun size={16} aria-hidden="true" />{/if}
           </button>
-          <button class="icon quiet" type="button" aria-label="Close setup" disabled={startPhase === 'starting'} onclick={() => { startPhase = 'idle'; startError = null; }}><X size={16} aria-hidden="true" /></button>
+          <button class="icon quiet" type="button" aria-label="Close setup" disabled={startPhase === 'opening'} onclick={() => { startPhase = 'idle'; startError = null; }}><X size={16} aria-hidden="true" /></button>
         </div>
       </header>
       <div class="setup-content">
-        <h2 class="retro-heading" data-lettering="Start a sesh">Start a sesh</h2>
-        {#if startPhase === 'failed'}
-          <p role="alert">{startError?.message} <ErrorCodeTag code={startError?.code ?? 'S01'} /></p>
-          <button type="button" class="setup-action raised tomato" onclick={startSesh}>Try again</button>
-        {:else}
-          <p>We’ll get your chat ready, then you can invite your friends.</p>
-          <div class="setup-status" role="status"><LoaderCircle size={18} class="spin" aria-hidden="true" /><span>{startPhase === 'checking' ? 'Getting things ready…' : 'Connecting your sesh…'}</span></div>
-          {#if startPhase === 'checking'}
-            <div class="setup-check">{#key theme.dark}<HumanCheck onToken={checked} onError={(code) => startFailed(toUserError(code, 'J05'))} />{/key}</div>
-          {/if}
-        {/if}
+        <h2 class="retro-heading" data-lettering="Watch together">Watch together</h2>
+        <p>Join a friend with their room code, or open your host controls to invite people to this video.</p>
+        <a class="button setup-action raised tomato" href={new URL('/join', hostOrigin()).href} target="_blank" rel="noreferrer" onclick={() => { startPhase = 'idle'; }}>Join a sesh</a>
+        <button type="button" class="setup-action raised" disabled={startPhase === 'opening'} onclick={hostVideo}>{startPhase === 'opening' ? 'Opening…' : 'Host this video'}</button>
+        {#if startError}<p role="alert">{startError.message} <ErrorCodeTag code={startError.code} /></p>{/if}
       </div>
     </section>
 {/if}
@@ -1568,18 +1550,6 @@
     border-radius: 14px;
     font-weight: 700;
   }
-  .setup-status {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    font-size: 14px;
-    font-weight: 600;
-  }
-  .setup-check {
-    max-width: 100%;
-    overflow-x: auto;
-  }
-
   :global(.spin) {
     animation: spin 0.9s linear infinite;
   }

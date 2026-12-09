@@ -10,7 +10,6 @@ import {
   of,
 } from 'rxjs';
 import {
-  ACCESS_HEADER,
   CALL_HEARTBEAT_MS,
   toUserError,
   userError,
@@ -201,9 +200,8 @@ export class CallSession {
         return;
       }
 
-      let pass: string | null;
       try {
-        pass = await requireServiceAccess();
+        await requireServiceAccess();
       } catch (error) {
         if (!startup.signal.aborted) {
           this.error = toUserError(error, 'C06');
@@ -211,8 +209,6 @@ export class CallSession {
         }
         return;
       }
-      if (pass) this.#headers.set(ACCESS_HEADER, pass);
-      else this.#headers.delete(ACCESS_HEADER);
       if (startup.signal.aborted) return;
 
       try {

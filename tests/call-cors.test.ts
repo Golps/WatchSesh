@@ -26,7 +26,7 @@ test('extension preflight succeeds without authentication for every call method'
       assert.equal(response.headers.get('Access-Control-Allow-Origin'), allowed);
       assert.equal(
         response.headers.get('Access-Control-Allow-Headers'),
-        'Authorization, Content-Type, X-WatchSesh-Access',
+        'Authorization, Content-Type',
       );
       assert.match(response.headers.get('Vary')!, /Origin/);
       assert.match(response.headers.get('Vary')!, /Access-Control-Request-Headers/);

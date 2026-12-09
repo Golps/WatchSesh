@@ -5,11 +5,11 @@
 
 ## Host a group or join a friend
 
-**Hosting?** Deploy the website and room server together in your own Cloudflare account. Save one owner key, open the owner page, and issue an access pass for each friend. The group’s room traffic uses your account. Text chat and synchronized playback work without configuring call providers. [Self-hosting guide](docs/self-hosting.md)
+**Hosting?** Deploy WatchSesh to your Cloudflare account. Open your site’s owner page, unlock it with the owner key you saved during setup, and create a room. Share its invite link with your friends. Playback and text chat use your account’s allowance. Calls are optional. [Self-hosting guide](docs/self-hosting.md)
 
 [![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https%3A%2F%2Fgithub.com%2FGolps%2FWatchSesh)
 
-**Invited?** Open the room link your friend sent and enter your access pass on their site. You can join the lobby and chat in the browser. Install the shared WatchSesh extension for Chrome, Firefox, or Safari to synchronize a supported player. When prompted, connect it to the site in the invite. Guests install the extension once per browser. A friend can approve you from their WatchSesh owner page. Only the host needs a Cloudflare account.
+**Invited?** Open your friend’s link, or enter their room code on their WatchSesh site. Choose a display name and join. If the host set a room password, enter that too. You can chat in the browser or install WatchSesh for Chrome, Firefox, or Safari to sync playback. Only the person running the server needs a Cloudflare account.
 
 ![A film and the WatchSesh sidebar in the interactive demo](docs/screenshots/public-demo.jpg)
 
@@ -70,6 +70,8 @@ pnpm check
 pnpm test
 pnpm build
 ```
+
+Run `pnpm test:integration` for the real Worker playback and reconnect suite. After installing Chromium with `pnpm exec playwright install chromium`, run `pnpm test:community` and `pnpm test:community:browser` for the guest website and installed extension.
 
 The build produces the website and three extension archives in `apps/web/dist/`. Use `pnpm run dev:community` to exercise a local Worker. [Self-hosting and local setup](docs/self-hosting.md) · [Playback and admission test cases](docs/reliability.md) · [Supported services](docs/support-matrix.md) · [Data use](PRIVACY.md)
 

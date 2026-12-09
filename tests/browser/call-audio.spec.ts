@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 import { writeFile } from 'node:fs/promises';
 import type { Frame } from '@playwright/test';
-import { TEST_PASS, saveSettings, withExtension } from './extension';
+import { hostCurrentVideo, saveSettings, withExtension } from './extension';
 import { PLAYERS, servePlayer } from './players';
 
 // A local WebRTC peer speaks the SFU signalling protocol and echoes the fake
@@ -144,11 +144,12 @@ test('Chrome can send and hear a voice inside the watch page, mute, and leave', 
         }
         await route.fulfill({ json: result });
       });
-      await saveSettings(context, id, { 'tester-pass': TEST_PASS, name: 'Voice tester' });
+      await saveSettings(context, id, { name: 'Voice viewer' });
       const page = await context.newPage();
       await page.goto(player.watchUrl);
       await page.locator('video').evaluate((el: HTMLVideoElement) => el.play());
       await page.getByRole('button', { name: 'Watch together', exact: true }).click();
+      await hostCurrentVideo(page, 'Voice viewer');
       const chat = page.frameLocator('iframe[src*="chat.html"]');
       await chat.getByRole('button', { name: 'Join voice', exact: true }).click({ timeout: 40000 });
       const call = chat.frameLocator('iframe[src*="call.html"]');

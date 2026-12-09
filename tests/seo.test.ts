@@ -7,19 +7,19 @@ const html =
 const headers =
   '/*\n  X-Content-Type-Options: nosniff\n/check\n  Content-Type: text/html; charset=utf-8\n  Content-Disposition: inline\n';
 
-test('prelaunch pages expose rich previews while every page remains noindex', () => {
+test('non-indexed pages expose rich previews while every page remains noindex', () => {
   for (const path of ['/', '/install', '/privacy', '/errors'] as const) {
-    const page = renderSeo(html, path, false);
+    const page = renderSeo(html, path, false, 'https://watch.example');
     assert.match(page, /name="robots" content="noindex, nofollow"/);
     assert.match(
       page,
-      /property="og:image" content="https:\/\/watchsesh.com\/images\/watchsesh-social-c28162a945ac.png"/,
+      /property="og:image" content="https:\/\/watch.example\/images\/watchsesh-social-c28162a945ac.png"/,
     );
     assert.match(page, /name="twitter:card" content="summary_large_image"/);
     assert.equal((page.match(/<title>/g) ?? []).length, 1);
-    assert.ok(page.includes(`rel="canonical" href="https://watchsesh.com${path}"`));
+    assert.ok(page.includes(`rel="canonical" href="https://watch.example${path}"`));
   }
-  const result = seoArtifacts(false, headers);
+  const result = seoArtifacts(false, headers, 'https://watch.example');
   assert.match(result.headers, /^\/\*\n  X-Robots-Tag: noindex, nofollow/);
   assert.match(result.headers, /Content-Disposition: inline/);
   assert.match(result.robots, /Allow: \//);
@@ -28,34 +28,45 @@ test('prelaunch pages expose rich previews while every page remains noindex', ()
   assert.doesNotMatch(result.sitemap, /<url>/);
 });
 
-test('launch mode indexes only public pages and preserves private-page restrictions', () => {
-  for (const path of ['/', '/install', '/privacy'] as const)
-    assert.match(renderSeo(html, path, true), /content="index, follow, max-image-preview:large"/);
-  assert.match(renderSeo(html, '/errors', true), /content="noindex, nofollow"/);
-  const install = renderSeo(renderSeo(html, '/', false), '/install', true);
+test('public sites index only public pages and preserve private-page restrictions', () => {
+  for (const path of ['/', '/host', '/install', '/privacy'] as const)
+    assert.match(
+      renderSeo(html, path, true, 'https://watch.example'),
+      /content="index, follow, max-image-preview:large"/,
+    );
+  assert.match(
+    renderSeo(html, '/errors', true, 'https://watch.example'),
+    /content="noindex, nofollow"/,
+  );
+  const install = renderSeo(
+    renderSeo(html, '/', false, 'https://watch.example'),
+    '/install',
+    true,
+    'https://watch.example',
+  );
   assert.match(install, /<section id="home" hidden>/);
   assert.match(install, /<section id="install">/);
   assert.equal((install.match(/name="robots"/g) ?? []).length, 1);
-  const result = seoArtifacts(true, headers);
+  const result = seoArtifacts(true, headers, 'https://watch.example');
   assert.doesNotMatch(result.headers, /^\/\*\n  X-Robots-Tag/);
-  assert.match(result.headers, /\/check\n  X-Robots-Tag: noindex, nofollow/);
-  assert.match(result.robots, /Sitemap: https:\/\/watchsesh.com\/sitemap.xml/);
-  assert.equal((result.sitemap.match(/<url>/g) ?? []).length, 3);
+  assert.match(result.headers, /\/owner\n  X-Robots-Tag: noindex, nofollow/);
+  assert.match(result.robots, /Sitemap: https:\/\/watch.example\/sitemap.xml/);
+  assert.equal((result.sitemap.match(/<url>/g) ?? []).length, 4);
   assert.doesNotMatch(result.sitemap, /errors|check|downloads/);
 });
 
 test('invite links share the invite preview and are never indexed', () => {
   for (const indexable of [false, true]) {
-    const page = renderSeo(html, '/join', indexable);
+    const page = renderSeo(html, '/join', indexable, 'https://watch.example');
     assert.match(page, /name="robots" content="noindex, nofollow"/);
     assert.match(page, /property="og:title" content="You’re invited to a WatchSesh"/);
     assert.match(
       page,
-      /property="og:image" content="https:\/\/watchsesh.com\/images\/watchsesh-invite-737b3cb7470c.png"/,
+      /property="og:image" content="https:\/\/watch.example\/images\/watchsesh-invite-737b3cb7470c.png"/,
     );
     assert.match(
       page,
-      /name="twitter:image" content="https:\/\/watchsesh.com\/images\/watchsesh-invite-737b3cb7470c.png"/,
+      /name="twitter:image" content="https:\/\/watch.example\/images\/watchsesh-invite-737b3cb7470c.png"/,
     );
     assert.match(page, /<body data-view="home">/);
   }

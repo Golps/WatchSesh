@@ -1,12 +1,7 @@
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
-import {
-  ACCESS_HEADER,
-  accessProtocols,
-  newSeshCode,
-  readServerFrame,
-  Requests,
-} from '../packages/shared/src/index';
+import { request as httpRequest, type IncomingMessage } from 'node:http';
+import { newSeshCode, readServerFrame, Requests } from '../packages/shared/src/index';
 
 // Run only on the disposable Worker started by self-host-run. No real owner or member credentials.
 const origin = new URL(process.env.TEST_URL!);
@@ -42,14 +37,20 @@ assert.deepEqual(await anonymous.json(), {
   protocol: 1,
   edition: 'community',
   admission: 'invite-only',
+  guestAccess: 'room-code',
   calls: false,
 });
 assert.deepEqual(await (await api('/api/access')).json(), {
   mode: 'private',
   callsEnabled: false,
-  allowed: false,
+  allowed: true,
 });
-assert.equal((await api('/downloads/watchsesh-chrome.zip')).status, 401);
+for (const browser of ['chrome', 'firefox']) {
+  const download = await api('/downloads/watchsesh-' + browser + '.zip');
+  assert.equal(download.status, 200);
+  const bytes = new Uint8Array(await download.arrayBuffer());
+  assert.deepEqual(bytes.slice(0, 4), Uint8Array.of(0x50, 0x4b, 3, 4));
+}
 assert.equal((await api('/api/admin/access')).status, 401);
 assert.equal((await control(undefined, { Origin: 'https://unrelated.example' })).status, 403);
 assert.equal((await (await control()).json()).callProviderReady, false);
@@ -79,42 +80,52 @@ for (const policy of [
   assert.equal((await control({ do: 'configure', policy })).status, 400);
 }
 
-async function issue(label: string): Promise<{ id: string; pass: string }> {
-  const response = await control({ do: 'issue', label, days: 1 });
-  assert.equal(response.status, 200);
-  return response.json();
-}
-const host = await issue('Owner device');
-const guest = await issue('Guest device');
-assert.ok(host.pass !== guest.pass);
-const otherPass = await fetch(new URL('/api/access', other), {
-  redirect: 'error',
-  headers: { [ACCESS_HEADER]: guest.pass },
+assert.equal((await api('/api/access', { method: 'POST' })).status, 410);
+const staleCookie = await api('/api/access', {
+  headers: { Cookie: 'watchsesh-access=retired-code' },
 });
-assert.equal((await otherPass.json()).allowed, false);
+assert.equal(staleCookie.status, 200);
+assert.match(staleCookie.headers.get('Set-Cookie') ?? '', /watchsesh-access=;.+Max-Age=0/);
+assert.ok(!staleCookie.headers.get('Set-Cookie')?.includes('retired-code'));
+assert.equal((await control({ do: 'issue', days: 1, label: 'Guest' })).status, 400);
+const guestHeaders = {
+  'X-WatchSesh-Access': 'old-test-code',
+  Cookie: '__Host-watchsesh-access=old-test-code',
+};
+assert.equal(
+  (
+    await api('/api/admin/access', {
+      method: 'POST',
+      headers: guestHeaders,
+      body: JSON.stringify({ do: 'createRoom' }),
+    })
+  ).status,
+  401,
+);
+assert.equal(
+  (await control({ do: 'createRoom' }, { Origin: 'https://unrelated.example' })).status,
+  403,
+);
+const minted = await control({ do: 'createRoom' });
+assert.equal(minted.status, 200);
+const { code, proof } = (await minted.json()) as { code: string; proof: string };
+assert.equal(minted.headers.get('Cache-Control'), 'no-store');
+const ownerInfo = await (await control()).text();
+assert.ok(!ownerInfo.includes(code) && !ownerInfo.includes(proof));
 assert.equal(
   (
     await fetch(new URL('/api/admin/access', other), {
-      redirect: 'error',
       headers: { Authorization: 'Bearer ' + owner },
     })
   ).status,
   401,
 );
-const listed = JSON.stringify(await (await control()).json());
-assert.ok(!listed.includes(host.pass) && !listed.includes(guest.pass));
-assert.equal((await control(undefined, { Authorization: 'Bearer ' + guest.pass })).status, 401);
-assert.equal(
-  (await (await api('/api/access', { headers: { [ACCESS_HEADER]: guest.pass } })).json()).allowed,
-  true,
-);
 
 const clients: WebSocket[] = [];
-const code = newSeshCode();
-async function connect(pass: string) {
-  const url = new URL('/parties/rooms/' + code, origin);
+async function connect(room = code, instance = origin) {
+  const url = new URL('/parties/rooms/' + room, instance);
   url.protocol = 'ws:';
-  const ws = new WebSocket(url, accessProtocols(pass));
+  const ws = new WebSocket(url);
   clients.push(ws);
   const requests = new Requests((frame) => ws.send(frame));
   ws.addEventListener('message', ({ data }) => {
@@ -126,7 +137,7 @@ async function connect(pass: string) {
 }
 
 try {
-  const lobby = await connect(host.pass);
+  const lobby = await connect();
   const sesh = {
     name: 'Host',
     service: 'youtube',
@@ -136,22 +147,78 @@ try {
     playing: false,
     control: 'everyone',
   } as const;
-  const refused = await lobby.requests.send('create', { ...sesh, proof: 'unrecognized' });
-  assert.equal(refused.ok ? null : refused.code, 'J18');
-  assert.ok((await lobby.requests.send('create', { ...sesh, proof: 'instance-member' })).ok);
-  const viewer = await connect(guest.pass);
-  assert.ok((await viewer.requests.send('join', { code, name: 'Guest', roundTrip: 1 })).ok);
-  assert.ok((await lobby.requests.send('chat', { text: 'Test message' })).ok);
-  const closed = once(viewer.ws, 'close', { signal: AbortSignal.timeout(8_000) });
-  assert.equal((await control({ do: 'revoke', id: guest.id })).status, 200);
+  const obsolete = await new Promise<IncomingMessage>((resolve, reject) => {
+    const req = httpRequest(
+      new URL('/parties/rooms/' + code, origin),
+      {
+        headers: {
+          Upgrade: 'websocket',
+          Connection: 'Upgrade',
+          'Sec-WebSocket-Protocol': 'watchsesh-access.old-test-code',
+        },
+      },
+      resolve,
+    );
+    req.on('error', reject);
+    req.end();
+  });
+  obsolete.resume();
+  assert.equal(obsolete.statusCode, 400);
+  assert.equal(obsolete.headers['sec-websocket-protocol'], undefined);
+  const legacy = await lobby.requests.send('create', { ...sesh, proof: 'instance-member' });
+  assert.equal(legacy.ok ? null : legacy.code, 'J18');
+  const unknown = newSeshCode();
+  const unused = await connect(unknown);
+  const unusedJoin = await unused.requests.send('join', { code: unknown, name: 'Guest' });
+  assert.equal(unusedJoin.ok ? null : unusedJoin.code, 'J01');
+  const wrongRoom = await unused.requests.send('create', { ...sesh, proof });
+  assert.equal(wrongRoom.ok ? null : wrongRoom.code, 'J18');
+  const foreign = await connect(code, other);
+  const wrongInstance = await foreign.requests.send('create', { ...sesh, proof });
+  assert.equal(wrongInstance.ok ? null : wrongInstance.code, 'J18');
+  const withheld = await foreign.requests.send('join', { code, name: 'Guest' });
+  assert.equal(withheld.ok ? null : withheld.code, 'J01');
+  const room = await lobby.requests.send('create', {
+    ...sesh,
+    proof,
+    password: 'test-room-password',
+  });
+  assert.ok(room.ok);
+  const hostMember = await lobby.requests.send('join', {
+    code,
+    name: 'Host',
+    password: 'test-room-password',
+  });
+  assert.ok(hostMember.ok);
+  const invitee = await connect();
+  const locked = await invitee.requests.send('watch', { code, name: 'Guest' });
+  assert.equal(locked.ok ? null : locked.code, 'J15');
+  const guessed = await invitee.requests.send('join', {
+    code,
+    name: 'Guest',
+    password: 'incorrect',
+  });
+  assert.equal(guessed.ok ? null : guessed.code, 'J15');
+  const viewer = await invitee.requests.send('join', {
+    code,
+    name: 'Guest',
+    password: 'test-room-password',
+  });
+  assert.ok(viewer.ok);
+  assert.ok((await invitee.requests.send('chat', { text: 'Test message' })).ok);
+  const deniedKick = await invitee.requests.send('remove', { memberId: hostMember.value.memberId });
+  assert.equal(deniedKick.ok ? null : deniedKick.code, 'J13');
+  const closed = once(invitee.ws, 'close', { signal: AbortSignal.timeout(8_000) });
+  assert.ok((await lobby.requests.send('remove', { memberId: viewer.value.memberId })).ok);
   await closed;
   assert.equal(
-    (await (await api('/api/access', { headers: { [ACCESS_HEADER]: guest.pass } })).json()).allowed,
-    false,
-  );
-  assert.equal(
-    (await api('/downloads/watchsesh-firefox.zip', { headers: { [ACCESS_HEADER]: guest.pass } }))
-      .status,
+    (
+      await api('/parties/rooms/' + code + '/call/state', {
+        method: 'PUT',
+        headers: { Authorization: 'Bearer ' + viewer.value.token },
+        body: 'null',
+      })
+    ).status,
     401,
   );
   const maintenance = await control({
@@ -159,13 +226,14 @@ try {
     policy: { mode: 'maintenance', callsEnabled: false },
   });
   assert.equal(maintenance.status, 200);
-  assert.equal((await api('/api/access', { headers: { [ACCESS_HEADER]: host.pass } })).status, 503);
+  assert.equal((await api('/api/access')).status, 503);
+  assert.equal((await control({ do: 'createRoom' })).status, 503);
   assert.equal(
     (await control({ do: 'configure', policy: { mode: 'private', callsEnabled: false } })).status,
     200,
   );
   console.log(
-    'Community instances passed owner controls, gated downloads, isolated credentials, member admission, room creation, chat, revocation and maintenance.',
+    'Two independent instances passed guest admission, public downloads, isolated owner grants, chat, moderation, call settings and maintenance.',
   );
 } finally {
   for (const client of clients) if (client.readyState === WebSocket.OPEN) client.close();

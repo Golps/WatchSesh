@@ -6,12 +6,11 @@ import {
   cleanRetiredCalls,
   clearRoomKeepingRetirements,
 } from './call-retirement';
-import { Server, type Connection, type ConnectionContext } from 'partyserver';
+import { Server, type Connection } from 'partyserver';
 import { CallLiveness } from './call-liveness';
 import { ACCESS_CHANGED_PATH, accessControl, type AccessEnv } from './service-access';
 import { PRIVATE_POLICY, type ServicePolicy } from '@watchsesh/shared';
 import { protectSession, matchesPassword, type PasswordVerifier } from './session-password';
-import { passesTurnstile } from './turnstile';
 import {
   CLOSE_OUTDATED,
   FRAME_LIMIT,
@@ -75,16 +74,11 @@ export interface Env extends CallEnv, BudgetEnv, AccessEnv {
   ASSETS: Fetcher;
   CONNECTION_LIMITER: RateLimit;
   CALL_LIMITER: RateLimit;
-  TURNSTILE_SITE_KEY: string;
-  TURNSTILE_SECRET_KEY: string;
-  TURNSTILE_HOSTNAMES?: string;
 }
 
 type Saved = { room: Room; rev: number };
 
 const SAVED_ROOM = 'sesh';
-const ACCESS_MEMBERS = 'access-members';
-type AccessMember = { memberId: string; testerId: string | null };
 // Since when the room's live call has been counting toward the monthly budget.
 const CALL_SINCE = 'call-since';
 // The latest chat lines, handed to everyone who joins or rejoins.
@@ -101,18 +95,10 @@ const BUDGET_SILENCE_ALLOWED = 2 * USAGE_REPORT_EVERY + 60_000;
 const BUDGET_HEARD = 'budget-heard';
 type BudgetHeard = { at: number; allowance: CallAllowance };
 const BUDGET_HEARD_SAVED_EVERY = 60_000;
-// The control plane's last answer about this room's members. The control plane
-// tells rooms when access changes, so a room asks again only this often, as a
-// safety net, and a failed ask is retried sooner.
-const ACCESS_SEEN = 'access-seen';
-type AccessSeen = {
-  policy: ServicePolicy;
-  valid: string[];
-  checked: string[];
-  at: number;
-  /** Which owner-named codes the Worker had; a deploy that changes them voids the answer. */
-  codes: string;
-};
+// An existing room can keep playing during a transient control-plane outage.
+// A new socket still requires a fresh instance policy at the Worker.
+const ACCESS_SEEN = 'instance-policy-seen';
+type AccessSeen = { policy: ServicePolicy; at: number };
 const ACCESS_RECHECK_MS = 10 * 60_000;
 const ACCESS_RETRY_MS = 5_000;
 
@@ -145,18 +131,13 @@ export class SeshRoom extends Server<Env> {
   #budgetHeardAt = 0;
   #budgetSavedAt = 0;
   #queue: Promise<unknown> = Promise.resolve();
-  #memberAccess: Record<string, string | null> = {};
   #policy: ServicePolicy = PRIVATE_POLICY;
-  #validTesters: string[] = [];
   // False until the control plane has answered once since this object woke.
   #policyKnown = false;
   #policyUntil = 0;
-  #policyIds = '';
-  #checkedTesterIds = new Set<string>();
   #accessRefresh: Promise<void> | null = null;
   // Access changed while an older question was still out; ask again when it lands.
   #accessAskAgain = false;
-  #codesMark = '';
   #callLiveness = new CallLiveness();
 
   /** Runs events one at a time, in arrival order, even across awaits. */
@@ -170,8 +151,6 @@ export class SeshRoom extends Server<Env> {
     this.ctx.setWebSocketAutoResponse(
       new WebSocketRequestResponsePair(KEEPALIVE.ping, KEEPALIVE.pong),
     );
-    this.#memberAccess =
-      (await this.ctx.storage.get<Record<string, string | null>>(ACCESS_MEMBERS)) ?? {};
     const saved = await this.ctx.storage.get<Saved>(SAVED_ROOM);
     // Anything not in today's shape (an older deploy's room) is simply gone.
     if (saved && typeof saved.rev === 'number' && saved.room?.timeline) {
@@ -190,12 +169,9 @@ export class SeshRoom extends Server<Env> {
       this.#allowance = heard.allowance;
       this.#budgetHeardAt = this.#budgetSavedAt = heard.at;
     }
-    this.#codesMark = await sha256(this.env.TESTER_CODES ?? '');
     const seen = await this.ctx.storage.get<AccessSeen>(ACCESS_SEEN);
-    if (seen && seen.codes === this.#codesMark) {
+    if (seen) {
       this.#policy = seen.policy;
-      this.#validTesters = seen.valid;
-      this.#checkedTesterIds = new Set(seen.checked);
       this.#policyKnown = true;
       this.#policyUntil = seen.at + ACCESS_RECHECK_MS;
     }
@@ -225,14 +201,8 @@ export class SeshRoom extends Server<Env> {
     await this.#commit(next);
   }
 
-  override async onConnect(
-    connection: Connection<Seat>,
-    context: ConnectionContext,
-  ): Promise<void> {
-    connection.setState({
-      ...newSeat(Date.now()),
-      accessId: context.request.headers.get('X-WatchSesh-Tester'),
-    });
+  override async onConnect(connection: Connection<Seat>): Promise<void> {
+    connection.setState(newSeat(Date.now()));
     const sockets = [...this.getConnections<Seat>()];
     if (sockets.length > SOCKETS_PER_ROOM) {
       // The newest connection may be a member coming back. Make room by dropping
@@ -304,7 +274,11 @@ export class SeshRoom extends Server<Env> {
     // Without a Realtime app nothing is metered, and SFU calls answer C01 below.
     const metered = !!this.env.REALTIME_SFU_APP_ID && !!this.env.REALTIME_SFU_APP_TOKEN;
     const startsMedia = call.kind === 'sfu' ? call.opensMedia : call.call !== null;
-    if (startsMedia && !this.#policy.callsEnabled) return callError(503, 'C12');
+    if (
+      startsMedia &&
+      (!this.#policy.callsEnabled || request.headers.get('X-WatchSesh-Calls') === 'off')
+    )
+      return callError(503, 'C12');
     const allowance = startsMedia && metered ? await this.#allowanceNow() : this.#allowance;
     if (startsMedia && allowance === 'none') return callError(503, 'C02');
 
@@ -511,7 +485,7 @@ export class SeshRoom extends Server<Env> {
         if (hostOf(room) !== id) return refuse('J13');
         const target = request.args.memberId;
         if (target === id || !member(room, target)) return refuse('J09');
-        await this.#removeMember(target, 'J14');
+        await this.#removeMember(target);
         return done();
       }
       case 'leave':
@@ -571,22 +545,11 @@ export class SeshRoom extends Server<Env> {
     if (seat.memberId || seat.lobbyName !== null) return refuse('J03');
     if (this.#room) return refuse('J10');
     if (!SERVICES[args.service].validMedia(args.mediaId)) return refuse('S03');
-    if (this.env.WATCHSESH_EDITION === 'community') {
-      // The public Worker replaces any client-supplied tester header before upgrading.
-      // Recheck the admitted seat before creating a room, including after revocation.
-      if (args.proof !== 'instance-member' || !seat.accessId) return refuse('J18');
-      const access = await accessControl(this.env).inspect([seat.accessId]);
-      if (access.policy.mode === 'maintenance') return refuse('J19');
-      if (access.policy.mode !== 'private' || !access.valid.includes(seat.accessId))
-        return refuse('J18');
-      if (!(await this.env.CONNECTION_LIMITER.limit({ key: 'create:' + seat.accessId })).success)
-        return refuse('N03');
-    } else if (!(await passesTurnstile(args.proof, this.env))) {
-      log('create_refused', { why: 'turnstile' });
-      return refuse('J05');
-    }
+    const denied = await accessControl(this.env).consumeRoomGrant(this.name, args.proof);
+    if (denied) return refuse(denied);
     const room = openRoom(this.name, { ...args, title: args.title ?? '' }, now);
     await this.#store(room, args.password ? await protectSession(args.password) : null);
+    await this.#checkAccess(true);
     connection.setState({ ...seat, lobbyName: cleanName(args.name) });
     return done(this.#view(room, this.#rev, now));
   }
@@ -641,13 +604,7 @@ export class SeshRoom extends Server<Env> {
     }
     // Stored first: a join that can't be saved must leave this connection, and
     // any other the member is still on, as they were.
-    await this.#commit(
-      next,
-      connection,
-      true,
-      {},
-      { memberId: id, testerId: seat.accessId ?? null },
-    );
+    await this.#commit(next, connection);
     connection.setState({
       ...connection.state!,
       memberId: id,
@@ -715,7 +672,6 @@ export class SeshRoom extends Server<Env> {
     }
     this.#room = null;
     this.#password = null;
-    this.#memberAccess = {};
     this.#callSince = null;
     this.#chat = [];
     this.#callLiveness = new CallLiveness();
@@ -751,7 +707,6 @@ export class SeshRoom extends Server<Env> {
     sender?: Connection<Seat>,
     announce = true,
     extra: Record<string, unknown> = {},
-    access?: AccessMember,
   ): Promise<void> {
     const before = this.#room;
     if (next === before) return;
@@ -765,7 +720,7 @@ export class SeshRoom extends Server<Env> {
         ...retiring,
       };
     }
-    await this.#store(next, undefined, retiring, access);
+    await this.#store(next, undefined, retiring);
     if (retiring !== extra) {
       this.#retireAt = await nextRetirement(this.ctx.storage);
       await this.#planAlarm();
@@ -786,7 +741,6 @@ export class SeshRoom extends Server<Env> {
     next: Room,
     password?: PasswordVerifier | null,
     extra: Record<string, unknown> = {},
-    access?: AccessMember,
   ): Promise<void> {
     const now = Date.now();
     const before = this.#room;
@@ -799,23 +753,12 @@ export class SeshRoom extends Server<Env> {
       await this.ctx.storage.put(CALL_SINCE, this.#callSince);
     }
     const rev = this.#rev + 1;
-    const memberAccess = Object.fromEntries(
-      next.members.map((person) => [
-        person.id,
-        person.id === access?.memberId ? access.testerId : (this.#memberAccess[person.id] ?? null),
-      ]),
-    );
-    // Every stored key is a billed write, so who came in on which pass is
-    // stored only when it changed.
-    const accessChanged = JSON.stringify(memberAccess) !== JSON.stringify(this.#memberAccess);
     await this.ctx.storage.put({
       ...extra,
-      ...(accessChanged ? { [ACCESS_MEMBERS]: memberAccess } : {}),
       [SAVED_ROOM]: { room: next, rev } satisfies Saved,
       ...(password !== undefined ? { password } : {}),
     });
     this.#rev = rev;
-    this.#memberAccess = memberAccess;
     this.#room = next;
     if (password !== undefined) this.#password = password;
     await this.#planAlarm();
@@ -883,26 +826,11 @@ export class SeshRoom extends Server<Env> {
     return false;
   }
 
-  /**
-   * Refreshes what the control plane says about this room's members, without
-   * routing playback through it. The control plane tells rooms when access
-   * changes (`force`), so otherwise the room asks only for a pass it hasn't
-   * asked about yet, or when its answer has grown old.
-   */
+  /** Apply instance maintenance and call settings without blocking playback on remote I/O. */
   async #checkAccess(force = false): Promise<ServicePolicy | null> {
-    const ids = [
-      ...new Set(
-        [
-          ...Object.values(this.#memberAccess),
-          ...[...this.getConnections<Seat>()].map((socket) => socket.state?.accessId),
-        ].filter((id): id is string => !!id),
-      ),
-    ].toSorted();
-    const key = ids.join(',');
-    const unasked = key !== this.#policyIds && ids.some((id) => !this.#checkedTesterIds.has(id));
+    if (!this.#room) return this.#policy;
     if (force && this.#accessRefresh) this.#accessAskAgain = true;
-    if (!this.#accessRefresh && (force || Date.now() >= this.#policyUntil || unasked)) {
-      this.#policyIds = key;
+    if (!this.#accessRefresh && (force || Date.now() >= this.#policyUntil)) {
       // The room queue must never wait on another object's network I/O. Keep
       // playing under the last explicit answer while refreshing in parallel.
       let timer: ReturnType<typeof setTimeout>;
@@ -911,20 +839,15 @@ export class SeshRoom extends Server<Env> {
       });
       // Naming itself is how the room gets told when access changes later.
       const control: Pick<ServiceAccess, 'inspect'> = accessControl(this.env);
-      this.#accessRefresh = Promise.race([control.inspect(ids, this.name), deadline])
-        .then((access) =>
+      this.#accessRefresh = Promise.race([control.inspect(this.name), deadline])
+        .then((policy) =>
           this.#inOrder(async () => {
-            this.#policy = access.policy;
-            this.#validTesters = access.valid;
-            this.#checkedTesterIds = new Set(ids);
+            this.#policy = policy;
             this.#policyKnown = true;
             this.#policyUntil = Date.now() + ACCESS_RECHECK_MS;
             await this.ctx.storage.put(ACCESS_SEEN, {
-              policy: access.policy,
-              valid: access.valid,
-              checked: ids,
+              policy,
               at: Date.now(),
-              codes: this.#codesMark,
             } satisfies AccessSeen);
             await this.#enforceAccess();
             await this.#planAlarm();
@@ -955,23 +878,11 @@ export class SeshRoom extends Server<Env> {
       await this.#close();
       return null;
     }
-    if (this.#policy.mode === 'private') {
-      const valid = new Set(this.#validTesters);
-      for (const person of this.#room?.members ?? []) {
-        const tester = this.#memberAccess[person.id];
-        if (!tester || (this.#checkedTesterIds.has(tester) && !valid.has(tester)))
-          await this.#removeMember(person.id, 'J18');
-      }
-      for (const socket of this.getConnections<Seat>()) {
-        const id = socket.state?.accessId;
-        if (!id || (this.#checkedTesterIds.has(id) && !valid.has(id))) socket.close(1008, 'J18');
-      }
-    }
     if (!this.#policy.callsEnabled) await this.#endCalls('service');
     return this.#policy;
   }
 
-  async #removeMember(id: string, reason: 'J14' | 'J18'): Promise<void> {
+  async #removeMember(id: string): Promise<void> {
     const room = this.#room;
     if (!room || !member(room, id)) return;
     // Storing the room without them also closes their call sessions.
@@ -979,8 +890,8 @@ export class SeshRoom extends Server<Env> {
     for (const socket of this.getConnections<Seat>()) {
       if (socket.state?.memberId !== id) continue;
       socket.setState({ ...socket.state, memberId: null, lobbyName: null });
-      if (reason === 'J14') socket.send(JSON.stringify({ ev: 'removed' } satisfies RoomEvent));
-      socket.close(1008, reason);
+      socket.send(JSON.stringify({ ev: 'removed' } satisfies RoomEvent));
+      socket.close(1008, 'J14');
     }
   }
 

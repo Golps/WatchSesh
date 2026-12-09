@@ -23,7 +23,7 @@
     "build:all": "pnpm build",
     "deploy": "node scripts/deploy-community.mjs",
     "test": "tsx --test tests/*.test.ts",
-    "test:integration": "tsx tests/integration.ts",
+    "test:integration": "node tests/self-host-run.mjs --playback",
     "prepare:release": "pnpm build",
     "safari:wrapper": "node scripts/safari-wrapper.mjs",
     "test:server": "pnpm test:community",
@@ -47,7 +47,7 @@
   "cloudflare": {
     "bindings": {
       "SERVICE_ADMIN_KEY": {
-        "description": "Create a unique owner key (32 to 256 characters) in your password manager. Save it to manage invitations on your own site."
+        "description": "Create a unique owner key (32 to 256 characters) in your password manager. Save it to create rooms on your own site. Share only the room invite with guests."
       }
     }
   }

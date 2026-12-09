@@ -1,15 +1,12 @@
-import { ACCESS_HEADER, accessStatusSchema, WatchSeshError } from '@watchsesh/shared';
+import { accessStatusSchema, WatchSeshError } from '@watchsesh/shared';
 import { hostOrigin, loadHost, refreshHostCalls } from '../storage/host';
-import { testerPassItem } from '../storage/settings';
 
-export async function requireServiceAccess(refreshCapabilities = false): Promise<string | null> {
+export async function requireServiceAccess(refreshCapabilities = false): Promise<void> {
   await loadHost();
   const origin = hostOrigin();
-  const pass = await testerPassItem.getValue();
   let response: Response;
   try {
     response = await fetch(`${origin}/api/access`, {
-      headers: pass ? { [ACCESS_HEADER]: pass } : {},
       redirect: 'error',
       credentials: 'omit',
       cache: 'no-store',
@@ -31,5 +28,4 @@ export async function requireServiceAccess(refreshCapabilities = false): Promise
   if (!parsed.data.allowed) throw new WatchSeshError('J18');
   if (refreshCapabilities)
     await refreshHostCalls(origin, parsed.data.callsEnabled).catch(() => undefined);
-  return pass;
 }

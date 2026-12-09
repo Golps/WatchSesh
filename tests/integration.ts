@@ -2,8 +2,6 @@ import assert from 'node:assert/strict';
 import { request as httpRequest } from 'node:http';
 import { setTimeout as delay } from 'node:timers/promises';
 import {
-  ACCESS_HEADER,
-  accessProtocols,
   newSeshCode,
   PLAYER_LIMIT,
   positionAt,
@@ -21,7 +19,6 @@ import {
 
 // Runs against `pnpm dev`: real WebSocket clients talking to workerd.
 const base = process.env['TEST_URL'] ?? 'http://localhost:8787';
-let testerPass = '';
 const adminKey = process.env['TEST_SERVICE_ADMIN_KEY'];
 assert.ok(adminKey, 'Run pnpm test:server for an isolated, locally authenticated test server.');
 assert.ok(
@@ -37,9 +34,14 @@ const admin = async (command?: unknown) => {
   assert.equal(response.status, 200, 'Local service control failed');
   return response.json() as Promise<Record<string, unknown>>;
 };
-const code = newSeshCode();
+async function issueRoom() {
+  const grant = await admin({ do: 'createRoom' });
+  if (typeof grant.code !== 'string' || typeof grant.proof !== 'string')
+    throw new Error('Missing room grant');
+  return { code: grant.code, proof: grant.proof };
+}
+const { code, proof } = await issueRoom();
 const roomUrl = (room: string) => `${base}/parties/rooms/${room}`;
-const proof = 'XXXX.DUMMY.TOKEN.XXXX';
 const sesh = {
   service: 'netflix',
   mediaId: '81234567',
@@ -62,9 +64,9 @@ class Client {
   /** The latest full room view, which `timeline` events update. */
   view: RoomView | null = null;
 
-  constructor(room = code, pass = testerPass) {
+  constructor(room = code) {
     clients.push(this);
-    this.socket = new WebSocket(roomUrl(room).replace(/^http/, 'ws'), accessProtocols(pass));
+    this.socket = new WebSocket(roomUrl(room).replace(/^http/, 'ws'));
     this.requests = new Requests((frame) => this.socket.send(frame));
     this.socket.addEventListener('message', (event) => {
       if (event.data === 'pong') return void (this.pongs += 1);
@@ -99,11 +101,7 @@ class Client {
 
   /** Sends and expects success. */
   async ok<Name extends OpName>(op: Name, args?: ArgsOf<Name>): Promise<ReplyOf<Name>> {
-    let outcome = await this.send(op, args);
-    // Public test-token verification is an external service. Retry its transient
-    // refusal once; protocol timeouts and every other failure still fail the run.
-    if (op === 'create' && !outcome.ok && outcome.code === 'J05')
-      outcome = await this.send(op, args);
+    const outcome = await this.send(op, args);
     assert.ok(outcome.ok, `${op} refused: ${outcome.ok ? '' : outcome.code}`);
     const value = outcome.value as unknown;
     if (value && typeof value === 'object') {
@@ -148,91 +146,12 @@ function upgradeStatus(url: string, origin: string): Promise<number | undefined>
 }
 
 try {
-  // --- private service admission --------------------------------------------
   const initial = await admin();
-  assert.deepEqual(initial.policy, { mode: 'private', callsEnabled: true });
-  const approved = await admin({ do: 'issue', label: 'Integration tester', days: 1 });
-  assert.equal(typeof approved.pass, 'string');
-  testerPass = approved.pass as string;
-  const outsider = await fetch(`${base}/api/access`);
-  assert.equal(((await outsider.json()) as { allowed: boolean }).allowed, false);
-  assert.equal((await fetch(`${base}/downloads/not-prepared.zip`)).status, 401);
-  // A clean checkout has no release metadata; a developer may have prepared
-  // release packages already. Validate either explicit absence or the stamp.
-  const buildResponse = await fetch(`${base}/api/extension/build`);
-  if (buildResponse.status === 200) {
-    const build = (await buildResponse.json()) as { commit: string; time: number };
-    if (build.commit === 'local') assert.equal(build.time, 0);
-    else {
-      assert.match(build.commit, /^[a-f0-9]{7,40}$/);
-      assert.ok(Number.isSafeInteger(build.time) && build.time > 0);
-    }
-  } else assert.equal(buildResponse.status, 404);
-  assert.equal(await upgradeStatus(roomUrl(code), base), 401);
-  const leakedLink = await fetch(`${base}/api/access?pass=${encodeURIComponent(testerPass)}`);
-  assert.equal(
-    ((await leakedLink.json()) as { allowed: boolean }).allowed,
-    false,
-    'URL credentials must not authorize',
-  );
-  const authorized = await fetch(`${base}/api/access`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ pass: testerPass }),
-  });
-  assert.equal(((await authorized.json()) as { allowed: boolean }).allowed, true);
-  assert.match(authorized.headers.get('Set-Cookie') ?? '', /HttpOnly; SameSite=Strict/);
-  const cookie = authorized.headers.get('Set-Cookie')!.split(';')[0]!;
-  const cookieAuth = await fetch(`${base}/api/access`, { headers: { Cookie: cookie } });
-  assert.equal(((await cookieAuth.json()) as { allowed: boolean }).allowed, true);
-  for (const typed of ['Local-Code-1', 'local-code-1', 'LOCAL-CODE-1']) {
-    const named = await fetch(`${base}/api/access`, { headers: { [ACCESS_HEADER]: typed } });
-    assert.equal(((await named.json()) as { allowed: boolean }).allowed, true, typed);
-  }
-  const unlisted = await fetch(`${base}/api/access`, { headers: { [ACCESS_HEADER]: 'Team' } });
-  assert.equal(((await unlisted.json()) as { allowed: boolean }).allowed, false);
-  const approvedDownload = await fetch(`${base}/downloads/not-prepared.zip`, {
-    headers: { [ACCESS_HEADER]: testerPass },
-  });
-  assert.equal(approvedDownload.status, 404);
-  assert.equal(approvedDownload.headers.get('Cache-Control'), 'private, no-store');
-  const listed = await admin();
-  assert.ok(
-    !JSON.stringify(listed).includes(testerPass),
-    'The owner list never returns bearer passes',
-  );
-  const badAdmin = await fetch(`${base}/api/admin/access`, {
-    headers: { Authorization: 'Bearer invalid' },
-  });
-  assert.equal(badAdmin.status, 401);
-  const oversized = await fetch(`${base}/api/access`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ pass: 'x'.repeat(3000) }),
-  });
-  assert.equal(oversized.status, 401);
-  // Approved users may reopen several tabs or reconnect from one household IP.
-  // Their status checks must not spend the failed-pass guessing budget.
-  for (let check = 0; check < 25; check++) {
-    const allowed = await fetch(`${base}/api/access`, { headers: { [ACCESS_HEADER]: testerPass } });
-    assert.equal(allowed.status, 200, 'Approved status checks must not hit the guessing limit');
-    assert.equal(((await allowed.json()) as { allowed: boolean }).allowed, true);
-  }
-  let lastFailed = 0;
-  for (let guess = 0; guess < 21; guess++) {
-    const wrong = await fetch(`${base}/api/access`, {
-      headers: { [ACCESS_HEADER]: 'Wrong-Code-1' },
-    });
-    lastFailed = wrong.status;
-  }
-  assert.equal(lastFailed, 429, 'Invalid passes remain rate limited');
-  const stillAllowed = await fetch(`${base}/api/access`, {
-    headers: { [ACCESS_HEADER]: testerPass },
-  });
-  assert.equal(stillAllowed.status, 200, 'A bad-pass burst must not lock out approved testers');
-  console.log(
-    'PASS: private by default, approved passes, protected downloads, cookies and bounded authentication.',
-  );
+  assert.equal((initial.policy as { mode: string }).mode, 'private');
+  const callsEnabled = (initial.policy as { callsEnabled: boolean }).callsEnabled;
+  const available = await fetch(base + '/api/access');
+  assert.equal(((await available.json()) as { allowed: boolean }).allowed, true);
+  assert.equal((await fetch(base + '/downloads/not-prepared.zip')).status, 404);
 
   // --- routes ---------------------------------------------------------------
   assert.equal((await fetch(base)).status, 200);
@@ -249,7 +168,7 @@ try {
   const corsCallUrl = `${roomUrl(code)}/call/generate-ice-servers`;
   for (const scheme of ['safari-web-extension', 'chrome-extension', 'moz-extension']) {
     const origin = `${scheme}://12345678-abcd`;
-    const headers = { Origin: origin, [ACCESS_HEADER]: testerPass };
+    const headers = { Origin: origin };
     const preflight = await fetch(corsCallUrl, {
       method: 'OPTIONS',
       headers: {
@@ -261,22 +180,18 @@ try {
     assert.equal(preflight.status, 204);
     assert.equal(preflight.headers.get('Access-Control-Allow-Origin'), origin);
     const unauthenticated = await fetch(corsCallUrl, { headers });
-    assert.equal(unauthenticated.status, 401);
+    assert.equal(unauthenticated.status, callsEnabled ? 401 : 503);
     assert.equal(unauthenticated.headers.get('Access-Control-Allow-Origin'), origin);
-    assert.equal(((await unauthenticated.json()) as { errorCode: string }).errorCode, 'C09');
+    assert.equal(
+      ((await unauthenticated.json()) as { errorCode: string }).errorCode,
+      callsEnabled ? 'C09' : 'C12',
+    );
   }
   const refusedCall = await fetch(corsCallUrl, {
     headers: { Origin: 'https://untrusted.example' },
   });
   assert.equal(refusedCall.status, 403);
   assert.equal(refusedCall.headers.get('Access-Control-Allow-Origin'), null);
-
-  const browserCheck = await fetch(`${base}/check`);
-  assert.equal(browserCheck.status, 200);
-  assert.match(browserCheck.headers.get('content-type') ?? '', /text\/html/);
-  const checkPolicy = browserCheck.headers.get('content-security-policy') ?? '';
-  assert.match(checkPolicy, /frame-ancestors .*https:\/\/www.youtube.com/);
-  assert.doesNotMatch(checkPolicy, /frame-ancestors \*/);
 
   // --- create ---------------------------------------------------------------
   const lobby = await new Client().open();
@@ -285,7 +200,7 @@ try {
   assert.equal(created.members.length, 0);
   assert.equal(created.timeline.by, null);
   assert.equal(await anonymous.refused('create', { ...sesh, name: 'Other' }), 'J10');
-  // Creating needs a browser check.
+  // Only a current grant can create the specified room.
   const bot = await new Client(newSeshCode()).open();
   assert.equal(await bot.refused('create', { ...sesh, name: 'Bot', proof: '' }), 'S03');
 
@@ -513,7 +428,7 @@ try {
 
   // --- call signalling: extension only, members only, own sessions only ------
   const callUrl = `${roomUrl(code)}/call`;
-  const extension = { Origin: 'chrome-extension://abcdefghijklmnop', [ACCESS_HEADER]: testerPass };
+  const extension = { Origin: 'chrome-extension://abcdefghijklmnop' };
   const asAlex = { ...extension, Authorization: `Bearer ${resumed.token}` };
   const putState = async (headers: Record<string, string>, body: unknown) => {
     const response = await fetch(`${callUrl}/state`, {
@@ -535,24 +450,26 @@ try {
     video: null,
     muted: false,
   };
-  assert.equal(await putState(asAlex, borrowed), 403);
+  assert.equal(await putState(asAlex, borrowed), callsEnabled ? 403 : 503);
   assert.equal(await putState(asAlex, null), 200);
   const foreign = await fetch(`${callUrl}/sessions/someone-else/tracks/new`, {
     method: 'POST',
     headers: asAlex,
   });
-  assert.equal(foreign.status, 403);
-  // This dev server has no Realtime app configured.
-  const unconfigured = await fetch(`${callUrl}/sessions/new`, { method: 'POST', headers: asAlex });
-  assert.equal(unconfigured.status, 503);
-  assert.equal(((await unconfigured.json()) as { errorCode: string }).errorCode, 'C01');
+  assert.equal(foreign.status, callsEnabled ? 403 : 503);
+  if (!callsEnabled) {
+    const disabled = await fetch(callUrl + '/sessions/new', { method: 'POST', headers: asAlex });
+    assert.equal(disabled.status, 503);
+    assert.equal(((await disabled.json()) as { errorCode: string }).errorCode, 'C12');
+  }
   console.log('PASS: call signalling access rules.');
 
   // --- independent YouTube room: two viewers, seek cue and local ad wait ------
-  const youtubeCode = newSeshCode();
+  const { code: youtubeCode, proof: youtubeProof } = await issueRoom();
   const youtubeLobby = await new Client(youtubeCode).open();
   await youtubeLobby.ok('create', {
     ...sesh,
+    proof: youtubeProof,
     service: 'youtube',
     mediaId: 'aqz-KE-bpKQ',
     name: 'YouTube host',
@@ -596,10 +513,11 @@ try {
   // --- password admission and host moderation against the real Worker ---------
   // Respect the production-shaped connection limiter before the additional clients.
   await delay(60_000);
-  const privateCode = newSeshCode();
+  const { code: privateCode, proof: privateProof } = await issueRoom();
   const privateHost = await new Client(privateCode).open();
   const privateRoom = await privateHost.ok('create', {
     ...sesh,
+    proof: privateProof,
     name: 'Host',
     password: 'movie-night',
   });
@@ -662,7 +580,6 @@ try {
     method: 'PUT',
     headers: {
       Origin: 'chrome-extension://test',
-      [ACCESS_HEADER]: testerPass,
       Authorization: `Bearer ${backInPrivate.token}`,
       'Content-Type': 'application/json',
     },
@@ -731,37 +648,12 @@ try {
   assert.equal(released.members.find((m) => m.id === resumed.memberId)?.wait, null);
   console.log('PASS: the room releases a frozen player by itself.');
 
-  // Revocation applies to already joined members, not just new downloads.
-  await admin({ do: 'revoke', id: approved.id });
-  const revoked = await fetch(`${base}/api/access`, { headers: { [ACCESS_HEADER]: testerPass } });
-  assert.equal(((await revoked.json()) as { allowed: boolean }).allowed, false);
-  // The room is told, so the member is out without sending anything more.
-  for (
-    let elapsed = 0;
-    back.socket.readyState !== WebSocket.CLOSED && elapsed < 3_000;
-    elapsed += 20
-  )
-    await delay(20);
-  assert.equal(
-    back.socket.readyState,
-    WebSocket.CLOSED,
-    'Revoked members must lose active room access',
-  );
   await admin({ do: 'configure', policy: { mode: 'maintenance', callsEnabled: false } });
-  assert.equal((await fetch(`${base}/api/access`)).status, 503);
-  assert.equal(
-    (
-      await fetch(`${base}/downloads/not-prepared.zip`, {
-        headers: { [ACCESS_HEADER]: testerPass },
-      })
-    ).status,
-    503,
-  );
-  assert.equal((await fetch(base)).status, 200, 'Maintenance keeps the public demo available');
-  await admin({ do: 'configure', policy: { mode: 'private', callsEnabled: true } });
-  console.log(
-    'PASS: revocation ejects existing room access and maintenance closes admissions while the demo stays public.',
-  );
+  assert.equal((await fetch(base + '/api/access')).status, 503);
+  assert.equal((await fetch(base + '/downloads/not-prepared.zip')).status, 404);
+  assert.equal((await fetch(base)).status, 200);
+  await admin({ do: 'configure', policy: { mode: 'private', callsEnabled } });
+  console.log('PASS: maintenance stops new admissions and leaves the demo public.');
 } finally {
   for (const client of clients) {
     client.socket.close();

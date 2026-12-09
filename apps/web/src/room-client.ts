@@ -1,6 +1,5 @@
 import { PartySocket } from 'partysocket';
-import { accessProtocols, SOCKET_RETRY } from '@watchsesh/shared';
-import { readTesterPass } from './service-access';
+import { SOCKET_RETRY } from '@watchsesh/shared';
 import {
   isErrorCode,
   readServerFrame,
@@ -42,7 +41,6 @@ export class RoomClient {
   ) {
     this.#socket = new PartySocket({
       host: location.host,
-      protocols: () => accessProtocols(readTesterPass()),
       party: 'rooms',
       room: code,
       maxEnqueuedMessages: 0,

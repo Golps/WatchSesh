@@ -3,7 +3,7 @@ import type { SeshRoom } from '../../apps/server/src/sesh-room';
 import { newSeat, type Seat } from '../../apps/server/src/seat';
 import { loadRuntime } from './runtime';
 
-export type Inspect = () => Promise<{ policy: ServicePolicy; valid: string[] }>;
+export type Inspect = () => Promise<ServicePolicy>;
 
 export class FakeSocket {
   readyState = 1;
@@ -91,9 +91,8 @@ export async function roomWith(
   room = step(room, { kind: 'join', id: 'sam', name: 'Sam', key: 'k' }, now);
   if (!stored.has('sesh')) {
     stored.set('sesh', { room, rev: 1 });
-    stored.set('access-members', { sam: 'tester-1' });
   }
-  const socket = new FakeSocket({ ...newSeat(now), memberId: 'sam', accessId: 'tester-1' });
+  const socket = new FakeSocket({ ...newSeat(now), memberId: 'sam' });
   sockets.push(socket);
   const server = new Room();
   await server.onStart();

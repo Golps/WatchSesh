@@ -46,9 +46,10 @@ try {
     });
     if (code !== 0) throw new Error('Community instance checks failed.');
   }
-  await run(process.execPath, ['--import', 'tsx', 'tests/self-host.integration.ts']);
+  const test = process.argv.includes('--playback') ? 'integration' : 'self-host.integration';
+  await run(process.execPath, ['--import', 'tsx', 'tests/' + test + '.ts']);
   if (process.argv.includes('--browser')) {
-    await run('pnpm', ['exec', 'playwright', 'test', 'community-site.spec.ts']);
+    await run('pnpm', ['exec', 'playwright', 'test', 'community-site.spec.ts', 'showcase.spec.ts']);
   }
 } finally {
   await Promise.all([local.close(), other.close()]);

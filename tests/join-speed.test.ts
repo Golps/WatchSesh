@@ -5,7 +5,6 @@ import { deferred, flush, loadRuntime } from './helpers/runtime';
 import type { RoomLink } from '../apps/extension/src/sesh/room-link';
 import type { Sesh } from '../apps/extension/src/sesh/sesh';
 import type { SeshState } from '../apps/extension/src/sesh/state';
-import type { AccessDecision } from '../apps/server/src/service-access';
 
 function roomLink() {
   const sockets: Socket[] = [];
@@ -32,7 +31,6 @@ function roomLink() {
     {
       partysocket: { PartySocket: Socket },
       '@watchsesh/shared': shared,
-      '../storage/settings': { testerPassItem: { getValue: async () => null } },
     },
   );
   const link = new Link('QA234DEFGH', {
@@ -227,34 +225,4 @@ test('an access refusal still explains a failed join and leaves no socket behind
   await flush();
   assert.equal(h.links[0]!.closed, true);
   assert.equal(h.state().membership, null);
-});
-
-test('an isolate reuses a recent admission but never a refusal', async () => {
-  let asked = 0;
-  let allow = true;
-  const { authorizeService, forgetAdmissions } = loadRuntime<{
-    authorizeService(request: Request, env: unknown): Promise<AccessDecision>;
-    forgetAdmissions(): void;
-  }>(new URL('../apps/server/src/access-http.ts', import.meta.url), {
-    '@watchsesh/shared': shared,
-    './service-access': {
-      testerHash: async (pass: string) => 'hash-' + pass,
-      accessControl: () => ({
-        authorize: async () => {
-          asked++;
-          return { policy: shared.PRIVATE_POLICY, allowed: allow, testerId: allow ? 't' : null };
-        },
-      }),
-    },
-  });
-  const pass = 'wsb_' + 'b'.repeat(43);
-  const request = () =>
-    new Request('https://watchsesh.test/', { headers: { [shared.ACCESS_HEADER]: pass } });
-  await Promise.all([authorizeService(request(), {}), authorizeService(request(), {})]);
-  assert.equal(asked, 1, 'parallel checks from one join share one answer');
-  forgetAdmissions();
-  allow = false;
-  assert.equal((await authorizeService(request(), {})).allowed, false);
-  assert.equal((await authorizeService(request(), {})).allowed, false);
-  assert.equal(asked, 3, 'refusals are asked again every time');
 });

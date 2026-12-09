@@ -24,7 +24,6 @@ function setup() {
     {
       partysocket: { PartySocket: Socket },
       '@watchsesh/shared': shared,
-      '../storage/settings': { testerPassItem: { getValue: async () => null } },
     },
   );
   let refused = '';

@@ -13,9 +13,7 @@ import {
   type ReplyOf,
   type RoomEvent,
 } from '@watchsesh/shared';
-import { accessProtocols } from '@watchsesh/shared';
 import { hostOrigin } from '../storage/host';
-import { testerPassItem } from '../storage/settings';
 import { RoomClock } from './clock';
 
 // Sequential clock samples per connection; the fastest one sets the clock.
@@ -56,8 +54,6 @@ export class RoomLink {
     this.#socket = new PartySocket({
       host: site.host,
       protocol: site.protocol === 'https:' ? 'wss' : 'ws',
-      protocols: async () =>
-        site.origin === hostOrigin() ? accessProtocols(await testerPassItem.getValue()) : [],
       party: 'rooms',
       room: code,
       maxEnqueuedMessages: 0,

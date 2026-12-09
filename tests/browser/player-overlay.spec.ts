@@ -1,7 +1,7 @@
 import { test, expect, type Locator, type Page } from '@playwright/test';
 import sharp from 'sharp';
 import { SERVICES } from '../../packages/shared/src/services/index';
-import { TEST_PASS, saveSettings, withExtension } from './extension';
+import { hostCurrentVideo, saveSettings, withExtension } from './extension';
 import { PLAYERS, servePlayer, type Player } from './players';
 import { CHAT_GLYPH } from '../../apps/extension/src/overlay/player-chat-button';
 
@@ -164,7 +164,6 @@ for (const player of PLAYERS) {
       await withExtension(
         async (context, id) => {
           await saveSettings(context, id, {
-            'tester-pass': TEST_PASS,
             name: 'Fixture viewer',
             theme,
           });
@@ -182,6 +181,7 @@ for (const player of PLAYERS) {
 
           await test.step('starting a sesh docks the chat beside the player', async () => {
             await chatButton(page, player, 'Watch together').click();
+            await hostCurrentVideo(page, 'Fixture viewer');
             const chat = page.frameLocator(CHAT_FRAME);
             await expect(chat.getByRole('button', { name: 'Hide chat' })).toBeVisible({
               timeout: 40_000,

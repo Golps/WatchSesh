@@ -1,6 +1,7 @@
 import { browser } from 'wxt/browser';
 import { defineBackground } from 'wxt/utils/define-background';
 import {
+  SERVICES,
   servicePage,
   siteCommandSchema,
   toUserError,
@@ -10,13 +11,13 @@ import {
   type SiteCommand,
 } from '@watchsesh/shared';
 import { onMessage } from '../messaging';
-import { communityBuild, hostRevision, loadHost } from '../storage/host';
+import { communityBuild, hostRevision, loadHost, removeRetiredPasses } from '../storage/host';
 import { configurePairing } from '../storage/pairing';
 import { appendActivity } from '../sesh/chat-log';
 import { Sesh } from '../sesh/sesh';
 import { readSesh, seshState, updateSesh, withNotice } from '../sesh/state';
 import { chatOpenItem } from '../storage/overlay';
-import { nameOrFriendly, testerPassItem, savedName, saveName } from '../storage/settings';
+import { nameOrFriendly, savedName, saveName } from '../storage/settings';
 
 // Chrome suspends an extension's service worker after about 30 s of quiet; a
 // keep-alive on the room socket this often keeps it, and the sesh, running.
@@ -87,6 +88,7 @@ function reloadTabsOnInstall(): void {
         }
       }
     } else if (reason === 'update') {
+      await removeRetiredPasses();
       const { tabId, membership } = await readSesh();
       if (membership && tabId !== null) {
         await browser.tabs.reload(tabId).catch(() => undefined);
@@ -127,27 +129,22 @@ function listenToWatchPages(sesh: Sesh): void {
 }
 
 function listenToPopupAndChat(sesh: Sesh): void {
-  onMessage('sesh:start', async ({ data, sender }) => {
+  onMessage('sesh:host-video', async ({ data, sender }) => {
     const tabId = data.tabId ?? sender.tab?.id;
     if (tabId === undefined) throw new WatchSeshError('E02');
     if ((await readSesh()).membership) throw new WatchSeshError('J03');
-    if (data.name) await saveName(data.name);
-    else await nameOrFriendly();
-    const player = await requireWatchTab(tabId, sesh);
-    await sesh.start(
-      {
-        service: player.service,
-        mediaId: player.mediaId,
-        ...(player.title ? { title: player.title } : {}),
-        pos: player.pos,
-        playing: player.playing,
-        control: 'everyone',
-        proof: data.proof,
-        ...(data.password ? { password: data.password } : {}),
-      },
-      tabId,
-    );
-    await chatOpenItem.setValue(true);
+    const host = await loadHost();
+    if (!host) throw new WatchSeshError('E01');
+    const revision = hostRevision();
+    const { player, windowId } = await requireWatchTab(tabId, sesh);
+    if (hostRevision() !== revision) throw new WatchSeshError('E01');
+    const owner = new URL('/owner', host.origin);
+    owner.hash = new URLSearchParams({
+      video: SERVICES[player.service].watchUrl(player.mediaId),
+      pos: String(Math.max(0, player.pos)),
+      playing: player.playing ? '1' : '0',
+    }).toString();
+    await browser.tabs.create({ url: owner.href, active: true, windowId, openerTabId: tabId });
   });
   onMessage('popup:join', async ({ data }) => {
     if ((await readSesh()).membership) throw new WatchSeshError('J03');
@@ -216,8 +213,7 @@ function listenToWebsite(sesh: Sesh): void {
         throw new WatchSeshError('E01');
       }
       const command = siteCommandSchema.parse(data);
-      if (command.do === 'access') await testerPassItem.setValue(command.pass);
-      else if (command.do === 'join') await joinFromWebsite(command, sender.tab.id, sesh, guard);
+      if (command.do === 'join') await joinFromWebsite(command, sender.tab.id, sesh, guard);
       else if (command.do === 'leave') await sesh.leave();
       else if (command.do === 'remote') await sesh.remote(command.press);
       const result = await status();
@@ -261,7 +257,26 @@ async function joinFromWebsite(
   // it to the show, so a wrong code leaves the visitor on the site to read why.
   await sesh.join(
     command.code,
-    async () => (command.tab === 'new' ? newTab() : siteTabId),
+    async (service, mediaId) => {
+      if (command.tab === 'here') return siteTabId;
+      // The owner page was opened from this video. Reuse it only if the
+      // original tab still exists and still has the same movie or episode.
+      const ownerTab = await browser.tabs.get(siteTabId).catch(() => null);
+      const openerId = ownerTab?.openerTabId;
+      if (openerId !== undefined) {
+        const opener = await browser.tabs.get(openerId).catch(() => null);
+        const page = servicePage(opener?.url);
+        if (page?.service.id === service && page.mediaId === mediaId) {
+          try {
+            await bringForward(openerId);
+            return openerId;
+          } catch {
+            /* The tab closed while it was being selected. */
+          }
+        }
+      }
+      return newTab();
+    },
     command.password,
   );
   await chatOpenItem.setValue(true);
@@ -287,7 +302,7 @@ async function requireWatchTab(tabId: number, sesh: Sesh) {
   const player = await sesh.tab.read(tabId);
   if (!player || player.service !== page.service.id || player.mediaId !== page.mediaId)
     throw new WatchSeshError('P02');
-  return player;
+  return { player, windowId: tab.windowId };
 }
 
 async function bringForward(tabId: number): Promise<void> {

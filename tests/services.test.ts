@@ -113,16 +113,15 @@ test('lookalike hosts belong to no service', () => {
     assert.equal(servicePage(href), null, href);
 });
 
-test('every service’s watch pages may frame the browser check', async () => {
+test('only the same-origin demo can embed WatchSesh pages', async () => {
   const { readFile } = await import('node:fs/promises');
   const headers = await readFile('apps/web/public/_headers', 'utf8');
-  const check =
-    /^\/check\n(?:[ \t].*\n)*?[ \t]*Content-Security-Policy:.*frame-ancestors ([^\n;]+)/m.exec(
-      headers,
-    );
-  assert.ok(check, 'the /check policy names its frame ancestors');
-  const ancestors = check[1]!.trim().split(/\s+/);
-  for (const page of Object.values(WATCH))
-    for (const href of [page.watch, page.canonical])
-      assert.ok(ancestors.includes(new URL(href).origin), new URL(href).origin);
+  assert.match(
+    headers,
+    /^\/\*\n(?:[ \t].*\n)*?  Content-Security-Policy:.*frame-ancestors 'none'/m,
+  );
+  assert.match(
+    headers,
+    /^\/demo\/\*\n(?:[ \t].*\n)*?  Content-Security-Policy:.*frame-ancestors 'self'/m,
+  );
 });

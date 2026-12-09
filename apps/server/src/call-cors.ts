@@ -3,7 +3,7 @@ export const EXTENSION_ORIGIN =
   /^(chrome-extension|moz-extension|safari-web-extension):\/\/[a-zA-Z0-9-]+$/;
 
 const METHODS = new Set(['GET', 'POST', 'PUT']);
-const HEADERS = new Set(['authorization', 'content-type', 'x-watchsesh-access']);
+const HEADERS = new Set(['authorization', 'content-type']);
 
 /** Preflight carries no bearer token and must not wake or authorize a room. */
 export function callPreflight(request: Request): Response {
@@ -25,7 +25,7 @@ export function callPreflight(request: Request): Response {
       status: 204,
       headers: {
         'Access-Control-Allow-Methods': 'GET, POST, PUT',
-        'Access-Control-Allow-Headers': 'Authorization, Content-Type, X-WatchSesh-Access',
+        'Access-Control-Allow-Headers': 'Authorization, Content-Type',
         'Access-Control-Max-Age': '600',
         Vary: 'Access-Control-Request-Method, Access-Control-Request-Headers',
       },
