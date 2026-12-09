@@ -136,6 +136,50 @@ test('a full invite can only be submitted on the server that issued it', async (
   expect(sockets).toEqual([]);
 });
 
+test('owner sign-in waits for its handler before accepting clicks or Enter', async ({ page }) => {
+  if (!key) throw new Error('Use the local community server.');
+  const ownerModule = /\/assets\/owner-[^/]+\.js$/;
+  let releaseModule!: () => void;
+  const held = new Promise<void>((resolve) => {
+    releaseModule = resolve;
+  });
+  await page.route(ownerModule, async (route) => {
+    await held;
+    await route.continue();
+  });
+  let navigations = 0;
+  let requests = 0;
+  let keyInUrl = false;
+  page.on('request', (request) => {
+    if (request.isNavigationRequest() && request.frame() === page.mainFrame()) navigations++;
+    if (new URL(request.url()).pathname === '/api/admin/access') requests++;
+    if (request.url().includes(key)) keyInUrl = true;
+  });
+  const keyField = page.getByLabel('Owner key');
+  const unlock = page.getByRole('button', { name: 'Unlock' });
+  try {
+    await Promise.all([
+      page.waitForRequest(ownerModule),
+      page.goto('/owner', { waitUntil: 'commit' }),
+    ]);
+    await expect(keyField).toBeDisabled();
+    await expect(unlock).toBeDisabled();
+    await unlock.click({ force: true });
+    expect(navigations).toBe(1);
+    expect(requests).toBe(0);
+  } finally {
+    releaseModule();
+  }
+  await expect(keyField).toBeEnabled();
+  await expect(unlock).toBeEnabled();
+  await keyField.fill(key);
+  await keyField.press('Enter');
+  await expect(page.locator('#owner-tools')).toBeVisible();
+  expect(navigations).toBe(1);
+  expect(requests).toBe(1);
+  expect(keyInUrl).toBe(false);
+});
+
 test('an extension handoff prefills the canonical watch URL only after owner authentication', async ({
   page,
 }) => {

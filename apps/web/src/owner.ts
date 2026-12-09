@@ -148,4 +148,7 @@ export function initOwner(start: (issueRoom: IssueRoom) => void, startOnUnlock: 
     keyInput.focus();
   });
   window.addEventListener('pagehide', lock);
+  // Enable the server-rendered form only after its native submit is intercepted.
+  keyInput.disabled = false;
+  auth.querySelector('button')!.disabled = false;
 }

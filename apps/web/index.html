@@ -749,9 +749,16 @@ pnpm --filter @watchsesh/server exec wrangler secret put SERVICE_ADMIN_KEY --con
         </header>
         <form id="owner-auth" class="card">
           <label for="owner-key">Owner key</label>
-          <input id="owner-key" type="password" class="input" autocomplete="off" required />
+          <input
+            id="owner-key"
+            type="password"
+            class="input"
+            autocomplete="off"
+            disabled
+            required
+          />
           <p class="help">Use the private key you set when deploying this server.</p>
-          <button class="button button-accent" type="submit">Unlock</button>
+          <button class="button button-accent" type="submit" disabled>Unlock</button>
         </form>
         <div id="owner-tools" hidden>
           <section class="card" aria-labelledby="owner-rooms-title">
