@@ -99,9 +99,10 @@ export function runWatchPage(
     {
       intent: (intent) => {
         const state = read();
-        if (state)
+        if (state && state.mediaId === follow?.line.mediaId)
           void sendMessage('player:intent', {
             ...intent,
+            source: follow.source,
             mediaId: state.mediaId,
             title: state.title,
           }).catch(() => undefined);
@@ -143,7 +144,7 @@ export function runWatchPage(
     if (!follow || !state || state.mediaId === follow.line.mediaId || arrivedAt === state.mediaId)
       return;
     arrivedAt = state.mediaId;
-    void sendMessage('player:arrived', state).catch(() => undefined);
+    void sendMessage('player:arrived', { ...state, source: follow.source }).catch(() => undefined);
   }
 
   function onPlayerEvent(event: Event): void {

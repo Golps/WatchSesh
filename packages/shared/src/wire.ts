@@ -147,6 +147,9 @@ const opSchema = z.discriminatedUnion('op', [
   z.object({
     op: z.literal('intent'),
     args: z.object({
+      source: z
+        .object({ code: codeSchema, mediaId: mediaSchema, since: z.number().int().nonnegative() })
+        .optional(),
       mediaId: mediaSchema,
       title: titleSchema.optional(),
       pos: positionSchema,
@@ -217,6 +220,7 @@ export function readRequest(frame: string): ReadRequest {
 
 const timelineSchema = z.object({
   seq: z.number().int(),
+  mediaSince: z.number().int().nonnegative().optional(),
   mediaId: z.string(),
   title: z.string(),
   pos: z.number(),

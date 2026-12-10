@@ -101,7 +101,31 @@ export type Room = {
   readonly cue: Cue | null;
 };
 
+/** The room and visit to a title in which a player observed a gesture or chose a new title. */
+export type PlaybackSource = {
+  readonly code: string;
+  readonly mediaId: string;
+  readonly since: number;
+};
+
+export function playbackSource(room: Pick<Room, 'code' | 'timeline'>): PlaybackSource {
+  return { code: room.code, mediaId: room.timeline.mediaId, since: room.timeline.mediaSince ?? 0 };
+}
+
+export function matchesPlaybackSource(
+  room: Pick<Room, 'code' | 'timeline'>,
+  source: PlaybackSource,
+): boolean {
+  return (
+    room.code === source.code &&
+    room.timeline.mediaId === source.mediaId &&
+    (room.timeline.mediaSince ?? 0) === source.since
+  );
+}
+
 export type Intent = {
+  /** On navigation this identifies the title being left; on a player command it identifies its target. */
+  readonly source?: PlaybackSource | undefined;
   readonly mediaId: string;
   readonly title?: string | undefined;
   readonly pos: number;
@@ -543,13 +567,28 @@ function expireCue(room: Room, now: number): Room {
  */
 function intent(room: Room, id: string, wish: Intent, now: number): Room {
   const observed = Math.abs(wish.at - now) <= CLOCK_TRUST ? wish.at : now;
+  const changedMedia = wish.mediaId !== room.timeline.mediaId;
+  const since = room.timeline.mediaSince ?? 0;
+  if (wish.source) {
+    if (!matchesPlaybackSource(room, wish.source)) return room;
+  } else if (changedMedia && observed < since) {
+    // An older extension sends both controls and navigation without a source. Its
+    // trusted observation time still identifies a command made before the switch.
+    return room;
+  }
   const title =
     wish.title !== undefined
       ? cleanTitle(wish.title)
       : wish.mediaId === room.timeline.mediaId
         ? room.timeline.title
         : '';
-  const base = { mediaId: wish.mediaId, title, by: id };
+  const base = {
+    mediaId: wish.mediaId,
+    // Two selections in the same clock tick still have distinct identities.
+    mediaSince: changedMedia ? Math.max(now, since + 1) : since,
+    title,
+    by: id,
+  };
   // Any change replaces a start still being cued.
   const open = { ...room, cue: null, closesAt: keepOpen(room, OPEN_FOR.idle, now) };
 

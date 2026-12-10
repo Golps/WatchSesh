@@ -33,24 +33,35 @@ export function fixtureOrigin(): string {
 export const roomKey = (): string => 'host:' + encodeURIComponent(fixtureOrigin()) + ':sesh';
 
 export async function openExtension(
-  options: { viewport?: { width: number; height: number }; args?: string[] } = {},
+  options: {
+    viewport?: { width: number; height: number };
+    args?: string[];
+    livePlayer?: boolean;
+  } = {},
 ) {
   const origin = fixtureOrigin();
+  const pin = process.env['TEST_LOCAL_CERT_PIN'];
+  if (options.livePlayer && !pin)
+    throw new Error('Run pnpm test:player:live to start the local Worker.');
   await mkdir(resolve('.private/integration'), { recursive: true });
   const profile = await mkdtemp(resolve('.private/integration/browser-'));
   const executablePath = process.env['TEST_CHROMIUM'];
   const context = await chromium.launchPersistentContext(profile, {
     ...(executablePath ? { executablePath } : { channel: 'chromium' }),
     headless: true,
-    ignoreHTTPSErrors: true,
+    ignoreHTTPSErrors: !options.livePlayer,
     viewport: options.viewport ?? { width: 1280, height: 800 },
     args: [
       `--disable-extensions-except=${extension}`,
       `--load-extension=${extension}`,
-      '--ignore-certificate-errors',
+      options.livePlayer
+        ? '--ignore-certificate-errors-spki-list=' + pin
+        : '--ignore-certificate-errors',
       '--no-proxy-server',
       '--disable-background-networking',
-      '--host-resolver-rules=MAP *.localhost 127.0.0.1, MAP * ~NOTFOUND, EXCLUDE localhost',
+      options.livePlayer
+        ? '--host-resolver-rules=MAP *.localhost 127.0.0.1'
+        : '--host-resolver-rules=MAP *.localhost 127.0.0.1, MAP * ~NOTFOUND, EXCLUDE localhost',
       ...(options.args ?? []),
     ],
   });

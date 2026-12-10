@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes, X509Certificate } from 'node:crypto';
 import { request as forward } from 'node:http';
 import { createRequire } from 'node:module';
 import { tsImport } from 'tsx/esm/api';
@@ -20,6 +20,7 @@ function upstream(req, instance) {
   return forward(target, { headers, method: req.method });
 }
 
+const livePlayer = process.argv[2] === '--live-player';
 const work = await mkdtemp(join(tmpdir(), 'watchsesh-browser-'));
 const archive = resolve('apps/web/dist/downloads/watchsesh-chrome.zip');
 const { createTestHarness } = createRequire(
@@ -394,14 +395,20 @@ try {
       'exec',
       'playwright',
       'test',
-      'installed-extension.spec.ts',
-      'player-overlay.spec.ts',
-      'call-audio.spec.ts',
-      'frame-transparency.spec.ts',
-      'popup-settings.spec.ts',
-      ...process.argv.slice(2),
+      ...(livePlayer
+        ? ['live-player.spec.ts']
+        : [
+            'installed-extension.spec.ts',
+            'player-overlay.spec.ts',
+            'call-audio.spec.ts',
+            'frame-transparency.spec.ts',
+            'popup-settings.spec.ts',
+          ]),
+      ...process.argv.slice(livePlayer ? 3 : 2),
       '--forbid-only',
-      '--output=.private/installed-browser-results',
+      livePlayer
+        ? '--output=.private/live-player-results'
+        : '--output=.private/installed-browser-results',
       '--reporter=list,json',
     ],
     {
@@ -410,6 +417,16 @@ try {
         ...process.env,
         PLAYWRIGHT_JSON_OUTPUT_NAME: join(work, 'results.json'),
         TEST_EXTENSION_PATH: extension,
+        ...(livePlayer && {
+          TEST_LOCAL_CERT_PIN: createHash('sha256')
+            .update(
+              new X509Certificate(await readFile(cert)).publicKey.export({
+                type: 'spki',
+                format: 'der',
+              }),
+            )
+            .digest('base64'),
+        }),
         TEST_URL: origins[1],
         TEST_SERVICE_ADMIN_KEY: instances[1].owner,
       },

@@ -17,6 +17,7 @@ import {
   memberByKey,
   nextDeadline,
   openRoom,
+  playbackSource,
   positionAt,
   startLead,
   step,
@@ -173,6 +174,64 @@ test('a start that needs a seek waits until everyone has seeked', () => {
     0,
   );
   assert.equal(solo.timeline.rate, 1);
+});
+
+test('playback captured before a title change cannot select the old video or a third one', () => {
+  const initial = playingRoom('a', 'b');
+  const firstVisit = playbackSource(initial);
+  const press = intent({ source: firstVisit, pos: 44, playing: false, at: 100 });
+  const select = (room: Room, mediaId: string, now: number) =>
+    step(
+      room,
+      {
+        kind: 'intent',
+        id: 'a',
+        intent: { ...press, source: playbackSource(room), mediaId, at: now },
+      },
+      now,
+    );
+  const second = select(initial, '81234568', 200);
+  assert.equal(second.timeline.mediaId, '81234568');
+  for (const gesture of [press, { ...press, mediaId: '81234569' }]) {
+    assert.equal(step(second, { kind: 'intent', id: 'b', intent: gesture }, 250), second);
+  }
+  // Reopening the same title in the very same clock tick is a distinct visit.
+  const back = select(second, MOVIE, 200);
+  assert.equal(back.timeline.mediaId, MOVIE);
+  assert.ok(playbackSource(back).since > playbackSource(second).since);
+  assert.equal(step(back, { kind: 'intent', id: 'b', intent: press }, 250), back);
+  const current = { ...press, source: playbackSource(back), pos: 52 };
+  const resumed = step(back, { kind: 'intent', id: 'b', intent: current }, 260);
+  assert.equal(resumed.timeline.pos, 52);
+  assert.deepEqual(playbackSource(resumed), current.source);
+  // A queued press for a previous room must also be ignored when the same title is open.
+  assert.equal(
+    step(
+      back,
+      {
+        kind: 'intent',
+        id: 'b',
+        intent: { ...current, source: { ...current.source, code: 'QA234DEFGH' } },
+      },
+      265,
+    ),
+    back,
+  );
+});
+
+test('older clients can navigate while a pause from before the switch is ignored', () => {
+  const initial = playingRoom('a', 'b');
+  const select = intent({ mediaId: '81234568', pos: 18, playing: false, at: 180 });
+  const switched = step(initial, { kind: 'intent', id: 'a', intent: select }, 200);
+  assert.equal(switched.timeline.mediaId, '81234568');
+  const oldPress = intent({ pos: 44, playing: false, at: 170 });
+  assert.equal(step(switched, { kind: 'intent', id: 'b', intent: oldPress }, 250), switched);
+  const returned = step(
+    switched,
+    { kind: 'intent', id: 'b', intent: { ...oldPress, at: 300 } },
+    320,
+  );
+  assert.equal(returned.timeline.mediaId, MOVIE);
 });
 
 test('a media change keeps a title only when it is given', () => {

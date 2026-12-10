@@ -10,7 +10,7 @@ import { resolve } from 'node:path';
  *
  * A fixture page offers `window.fixture.controls(visible)` to show or fade the
  * native controls, `window.fixture.restAfter(ms)` to let them rest by
- * themselves after a still pointer (except while it points at them),
+ * themselves after a still pointer, with optional retention on hover,
  * `window.fixture.rerender()` to replace them, and `window.fixture.keys()` for
  * how many key presses reached the page.
  */
@@ -108,7 +108,7 @@ declare global {
   interface Window {
     fixture: {
       controls(visible: boolean): void;
-      restAfter(ms: number): void;
+      restAfter(ms: number, keepOnHover?: boolean): void;
       rerender(): void;
       keys(): number;
     };
@@ -116,15 +116,30 @@ declare global {
 }
 
 /** Answers a service's pages with its fixture and its video with real footage. */
-export async function servePlayer(context: BrowserContext, player: Player): Promise<void> {
-  const [page, footage] = await Promise.all([
+export async function servePlayer(
+  context: BrowserContext,
+  player: Player,
+  controlStyles = '',
+): Promise<void> {
+  const [page, controlScript, footage] = await Promise.all([
     readFile(resolve(`tests/browser/players/${player.id}.html`), 'utf8'),
+    readFile(resolve('tests/browser/players/controls.js'), 'utf8'),
     readFile(resolve('apps/web/public/media/tears-of-steel-e21563e57d4d.mp4')),
   ]);
   await context.route(player.pages, async (route) => {
     const request = route.request();
-    if (!new URL(request.url()).pathname.endsWith('.mp4')) {
-      await route.fulfill({ contentType: 'text/html', body: page });
+    const path = new URL(request.url()).pathname;
+    if (path.endsWith('/controls.js')) {
+      await route.fulfill({ contentType: 'application/javascript', body: controlScript });
+      return;
+    }
+    if (!path.endsWith('.mp4')) {
+      await route.fulfill({
+        contentType: 'text/html',
+        body: controlStyles
+          ? page.replace('</head>', '<style>' + controlStyles + '</style></head>')
+          : page,
+      });
       return;
     }
     const range = /bytes=(\d+)-(\d*)/.exec(request.headers()['range'] ?? '');

@@ -5,6 +5,7 @@ import {
   newSeshCode,
   PLAYER_LIMIT,
   positionAt,
+  playbackSource,
   readServerFrame,
   Requests,
   WAIT_LIMIT,
@@ -565,15 +566,46 @@ try {
   youtubeB.events = [];
   await youtubeB.ok('wait', { wait: 'ad' });
   const youtubeAdHold = (await youtubeA.next('room')).room;
+  assert.equal((await youtubeB.next('room')).room.timeline.hold, true);
   assert.equal(youtubeAdHold.timeline.hold, true);
   assert.equal(youtubeAdHold.members.find((m) => m.id === youtubeJoined.memberId)?.wait, 'ad');
   await youtubeB.ok('wait', { wait: null });
   const youtubeResumed = (await youtubeA.next('room')).room;
+  assert.equal((await youtubeB.next('room')).room.timeline.seq, youtubeResumed.timeline.seq);
   assert.equal(youtubeResumed.timeline.hold, false);
   assert.equal(youtubeResumed.timeline.rate, 1);
+  // A guest paused the first video before the host picked another one. Delay its
+  // delivery across the switch, and again across a deliberate return to the first title.
+  const original = playbackSource(youtubeResumed);
+  const guestPause = {
+    source: original,
+    mediaId: original.mediaId,
+    pos: 51,
+    playing: false,
+    rolling: false,
+    at: Date.now(),
+  };
+  const switched = await youtubeA.ok('intent', { ...guestPause, mediaId: 'M7lc1UVf-VE', pos: 11 });
+  assert.equal(switched.timeline.mediaId, 'M7lc1UVf-VE');
+  assert.deepEqual((await youtubeB.next('room')).room.timeline, switched.timeline);
+  assert.deepEqual((await youtubeB.ok('intent', guestPause)).timeline, switched.timeline);
+  const returned = await youtubeA.ok('intent', {
+    ...guestPause,
+    source: playbackSource(switched),
+    pos: 17,
+  });
+  assert.equal(returned.timeline.mediaId, original.mediaId);
+  assert.deepEqual((await youtubeB.next('room')).room.timeline, returned.timeline);
+  assert.deepEqual((await youtubeB.ok('intent', guestPause)).timeline, returned.timeline);
+  assert.equal(
+    (await youtubeB.ok('intent', { ...guestPause, source: playbackSource(returned) })).timeline.pos,
+    51,
+  );
   await youtubeA.ok('leave');
   await youtubeB.ok('leave');
-  console.log('PASS: two-viewer YouTube room, seek cue and ad hold/resume.');
+  console.log(
+    'PASS: two-viewer YouTube room, seek cue, ad hold/resume and stale controls across title changes.',
+  );
 
   // --- password admission and host moderation against the real Worker ---------
   // Respect the production-shaped connection limiter before the additional clients.

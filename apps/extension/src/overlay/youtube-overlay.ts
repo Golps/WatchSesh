@@ -2,14 +2,27 @@ import { panelWidth, dockWidthFor, floatingPanel } from './geometry';
 import type { OverlayAdapter } from './player-overlay';
 import { youtubeAd, youtubeSample, youtubeVideo } from '../player/youtube';
 import { createYouTubePageAction, YOUTUBE_REOPEN } from './youtube-page-action';
-import { isChatButton, type PlayerControlSlot } from './player-chat-button';
+import { CHAT_BUTTON_CLASS, isChatButton, type PlayerControlSlot } from './player-chat-button';
 import { FRAME_PADDING } from './frame-messages';
 
 const ATTRIBUTE = 'data-watchsesh-youtube-docked';
 const WIDTH = '--watchsesh-youtube-width';
 const STYLE = 'watchsesh-youtube-layout';
+// YouTube registers tooltips directly on its controls. The current layout keeps
+// the transport visible for a tooltip, but has no public way to register our button.
+function visibleTransport(engagement: 'hover' | 'focus-visible'): string {
+  const player = `#movie_player.ytp-autohide:has(.ytp-right-controls .ytp-settings-button[data-tooltip-target-id]):has(.ytp-right-controls .${CHAT_BUTTON_CLASS}:${engagement})`;
+  return `
+${player} .ytp-chrome-bottom:not([aria-hidden="true"]),
+${player} .ytp-chrome-bottom:not([aria-hidden="true"]) .ytp-autohide-fade-transition { opacity: 1; }
+${player}:not(.ytp-grid-scrolling, .ytp-fullscreen-grid-active) .ytp-gradient-bottom:not([aria-hidden="true"]) { opacity: 1; display: block; }
+`;
+}
+
 // Reserve space throughout the native page instead of covering transport controls.
 export const YOUTUBE_DOCK_CSS = `
+@media (hover: hover) { ${visibleTransport('hover')} }
+${visibleTransport('focus-visible')}
 #${YOUTUBE_REOPEN} { flex: 0 0 auto; align-self: center; display: inline-flex; align-items: center; justify-content: center; gap: 8px; margin: 0 0 0 8px; padding: 0 14px; height: 40px; box-sizing: border-box; border: 2px solid #1c1712; border-radius: 999px; background: #fff4e0; color: #1c1712; box-shadow: 3px 3px 0 #1c1712; font: 700 14px/1 Arial, sans-serif; cursor: pointer; transition: transform 120ms ease, box-shadow 120ms ease; }
 #${YOUTUBE_REOPEN}:hover { transform: translate(1.5px,1.5px); box-shadow: 1.5px 1.5px 0 #1c1712; }
 #${YOUTUBE_REOPEN}:active { transform: translate(3px,3px); box-shadow: 0 0 0 #1c1712; }
@@ -103,7 +116,10 @@ export function youtubeOverlay(): OverlayAdapter {
       'showPopover' in HTMLElement.prototype && !('moveBefore' in Element.prototype)
         ? (root() ?? document.body)
         : document.body,
-    controlSlot: () => youtubeControlSlot(),
+    controlSlot: () => {
+      ensureStyle();
+      return youtubeControlSlot();
+    },
     // YouTube's controls are usable before the video starts.
     controlsReady: available,
     pageAction: (layout, state) => pageAction.render(layout, state),

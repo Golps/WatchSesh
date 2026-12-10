@@ -1,6 +1,7 @@
 <!doctype html>
 <html>
   <head>
+    <script src="./controls.js"></script>
     <title>Player fixture - Netflix</title>
     <!--
       The parts of Netflix's watch page that WatchSesh reads: the player box,
@@ -85,6 +86,27 @@
     </div>
     <script>
       const player = document.querySelector('.watch-video');
+      // The Netflix adapter seeks through its player session, in milliseconds.
+      const movie = player.querySelector('video');
+      const session = {
+        getElement: () => movie,
+        getMovieId: () => location.pathname.split('/').pop(),
+        seek: (ms) => {
+          movie.currentTime = ms / 1000;
+        },
+        play: () => movie.play(),
+        pause: () => movie.pause(),
+        setPlaybackRate: (rate) => {
+          movie.playbackRate = rate;
+        },
+      };
+      const videoPlayer = {
+        getAllPlayerSessionIds: () => ['watch-fixture'],
+        getVideoPlayerBySessionId: () => session,
+      };
+      window.netflix = {
+        appContext: { state: { playerApp: { getAPI: () => ({ videoPlayer }) } } },
+      };
       const bar = () => document.querySelector('.watch-video--bottom-controls-container');
       const glyph =
         '<svg viewBox="0 0 24 24"><path d="M3 3h18v18H3z" fill="currentColor"></path></svg>';
@@ -107,42 +129,11 @@
           '</div>';
       };
       draw();
-      let keys = 0;
-      document.addEventListener('keydown', () => keys++, true);
-      // Like Netflix, the controls rest after a still pointer, except while it
-      // points at the controls themselves.
-      let restAfter = 0;
-      let restTimer;
-      const wake = () => {
-        player.classList.remove('inactive');
-        clearTimeout(restTimer);
-        if (restAfter)
-          restTimer = setTimeout(() => {
-            if (!bar().matches(':hover')) player.classList.add('inactive');
-            else wake();
-          }, restAfter);
-      };
-      player.addEventListener('mousemove', wake);
-      window.fixture = {
-        /** Key presses the page has seen, which a player would read as shortcuts. */
-        keys: () => keys,
-        /** Shows or fades the native controls, as Netflix does when the viewer rests. */
-        controls(visible) {
-          clearTimeout(restTimer);
-          player.classList.toggle('inactive', !visible);
-        },
-        /** Rests the controls after this many still milliseconds; 0 turns resting off. */
-        restAfter(ms) {
-          restAfter = ms;
-          wake();
-        },
-        /** Replaces the control bar, as Netflix's renderer does between states. */
-        rerender() {
-          const next = bar().cloneNode(false);
-          bar().replaceWith(next);
-          draw();
-        },
-      };
+      window.fixture = window.createPlayerFixture(player, bar, 'inactive', () => {
+        const next = bar().cloneNode(false);
+        bar().replaceWith(next);
+        draw();
+      });
     </script>
   </body>
 </html>
