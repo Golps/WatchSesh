@@ -6,8 +6,12 @@ These requirements apply equally to UI cleanups and backend work. Keep the exten
 
 - A seek issued by synchronization belongs to that command. A service landing on a nearby keyframe must not become another room-wide viewer command.
 - After positioning a paused player, allow playback to start even if the decoder lands outside the drift tolerance. Repeated correction must not prevent `play()` from being reached.
+- A slow native seek must finish as the correction that initiated it. A late completion cannot become a fresh room seek. A new user gesture can still take control.
+- Use the actual seekable window when it is known. A moving window can temporarily exclude the room timestamp. Recheck availability as it moves and avoid repeated impossible seeks.
+- A player may decline small playback-rate adjustments. Repeating an unchanged adjustment every tick can itself interrupt playback.
 - Trusted native seek gestures take precedence over automatic correction, including gestures overlapping a correction. Exclude chat inputs and browser shortcuts.
 - Ad and buffering waits must release when ready and have bounded recovery when a player disappears. Test mixed playback states rather than only identical viewers.
+- When a second player joins a solo viewer who is already in an ad or buffering, apply the existing wait immediately. Reevaluate the hold when the waiting viewer recovers or leaves.
 - A newcomer joining must never start playback, whoever the hold is named after. A hold for someone who dropped out ends as a pause when they never return, and a held room never starts playing to nobody.
 - A start somewhere else cues every connected player there, also while the room waits for an ad or buffering.
 - The chat only says "Everyone is ready" when everyone is. When the room stops waiting it says it plays on, and a play pressed into a wait says what the room still waits for.

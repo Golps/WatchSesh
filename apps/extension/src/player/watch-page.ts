@@ -129,7 +129,7 @@ export function runWatchPage(
   /** Notes when the player has really played the room's media: its clock moved between two ticks. */
   function notePlayed(): void {
     const current = follow && pageMedia() === follow.line.mediaId ? ready() : null;
-    if (!follow || !current || current.paused || sync.seeking) {
+    if (!follow || !current || current.paused || current.seeking || sync.seeking) {
       lastClock = null;
       return;
     }

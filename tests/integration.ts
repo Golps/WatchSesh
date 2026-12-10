@@ -25,23 +25,27 @@ assert.ok(
   ['localhost', '127.0.0.1'].includes(new URL(base).hostname),
   'Integration controls only run locally.',
 );
-const admin = async (command?: unknown) => {
-  const response = await fetch(`${base}/api/admin/access`, {
+const admin = async (command?: unknown, instance = base, key = adminKey) => {
+  assert.ok(
+    ['localhost', '127.0.0.1'].includes(new URL(instance).hostname),
+    'Isolated Worker required',
+  );
+  const response = await fetch(`${instance}/api/admin/access`, {
     method: command ? 'POST' : 'GET',
-    headers: { Authorization: `Bearer ${adminKey}`, 'Content-Type': 'application/json' },
+    headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
     ...(command ? { body: JSON.stringify(command) } : {}),
   });
   assert.equal(response.status, 200, 'Local service control failed');
   return response.json() as Promise<Record<string, unknown>>;
 };
-async function issueRoom() {
-  const grant = await admin({ do: 'createRoom' });
+async function issueRoom(instance = base, key = adminKey) {
+  const grant = await admin({ do: 'createRoom' }, instance, key);
   if (typeof grant.code !== 'string' || typeof grant.proof !== 'string')
     throw new Error('Missing room grant');
   return { code: grant.code, proof: grant.proof };
 }
 const { code, proof } = await issueRoom();
-const roomUrl = (room: string) => `${base}/parties/rooms/${room}`;
+const roomUrl = (room: string, instance = base) => `${instance}/parties/rooms/${room}`;
 const sesh = {
   service: 'netflix',
   mediaId: '81234567',
@@ -64,9 +68,9 @@ class Client {
   /** The latest full room view, which `timeline` events update. */
   view: RoomView | null = null;
 
-  constructor(room = code) {
+  constructor(room = code, instance = base) {
     clients.push(this);
-    this.socket = new WebSocket(roomUrl(room).replace(/^http/, 'ws'));
+    this.socket = new WebSocket(roomUrl(room, instance).replace(/^http/, 'ws'));
     this.requests = new Requests((frame) => this.socket.send(frame));
     this.socket.addEventListener('message', (event) => {
       if (event.data === 'pong') return void (this.pongs += 1);
@@ -463,6 +467,67 @@ try {
     assert.equal(((await disabled.json()) as { errorCode: string }).errorCode, 'C12');
   }
   console.log('PASS: call signalling access rules.');
+
+  // A solo wait stays local until another player needs the shared timeline.
+  // Exercise both admission and token reclaim on a real room and sockets.
+  // Give this independent scenario its own admission quota, just as two self-hosts have.
+  const overlapOrigin = process.env['TEST_OTHER_URL'];
+  const overlapKey = process.env['TEST_OTHER_SERVICE_ADMIN_KEY'];
+  assert.ok(overlapOrigin && overlapKey, 'Run with two isolated test Workers');
+  const { code: overlapCode, proof: overlapProof } = await issueRoom(overlapOrigin, overlapKey);
+  const overlapLobby = await new Client(overlapCode, overlapOrigin).open();
+  await overlapLobby.ok('create', {
+    ...sesh,
+    pos: 25,
+    playing: true,
+    name: 'Owner',
+    proof: overlapProof,
+  });
+  const waitingPlayer = await new Client(overlapCode, overlapOrigin).open();
+  const waitingSeat = await waitingPlayer.ok('join', { code: overlapCode, name: 'Viewer A' });
+  await waitingPlayer.ok('wait', { wait: 'ad' });
+  const solo = (await waitingPlayer.next('room')).room;
+  assert.equal(solo.timeline.rate, 1);
+  const overlapGuest = await new Client(overlapCode, overlapOrigin).open();
+  const overlapGuestSeat = await overlapGuest.ok('join', { code: overlapCode, name: 'Viewer B' });
+  assert.equal(overlapGuestSeat.room.timeline.hold, true);
+  assert.equal(overlapGuestSeat.room.timeline.rate, 0);
+  assert.equal(overlapGuestSeat.room.timeline.by, waitingSeat.memberId);
+  assert.deepEqual(
+    (await waitingPlayer.next('room')).room.timeline,
+    overlapGuestSeat.room.timeline,
+  );
+  await overlapGuest.ok('wait', { wait: 'buffering' });
+  await waitingPlayer.next('room');
+  await waitingPlayer.ok('wait', { wait: null });
+  assert.equal((await waitingPlayer.next('room')).room.timeline.hold, true);
+  overlapGuest.socket.close();
+  const withoutGuest = (await waitingPlayer.next('room')).room;
+  assert.equal(withoutGuest.timeline.rate, 1);
+  await waitingPlayer.ok('wait', { wait: 'buffering' });
+  assert.equal((await waitingPlayer.next('room')).room.timeline.hold, false);
+  const overlapReplacement = await new Client(overlapCode, overlapOrigin).open();
+  const reclaimed = await overlapReplacement.ok('join', {
+    code: overlapCode,
+    name: 'Viewer B',
+    token: overlapGuestSeat.token,
+  });
+  assert.equal(reclaimed.memberId, overlapGuestSeat.memberId);
+  assert.equal(reclaimed.room.members.length, 2);
+  assert.equal(reclaimed.room.timeline.hold, true);
+  assert.equal(
+    reclaimed.room.members.find((m) => m.id === waitingSeat.memberId)?.wait,
+    'buffering',
+  );
+  assert.deepEqual((await waitingPlayer.next('room')).room.timeline, reclaimed.room.timeline);
+  await waitingPlayer.ok('leave');
+  const afterDeparture = (await overlapReplacement.next('room')).room;
+  assert.equal(afterDeparture.timeline.hold, false);
+  assert.equal(afterDeparture.timeline.rate, 1);
+  await overlapReplacement.ok('leave');
+  console.log(
+    'PASS: admission during a solo ad, concurrent buffer, reconnect during a solo buffer, and departure.',
+  );
 
   // --- independent YouTube room: two viewers, seek cue and local ad wait ------
   const { code: youtubeCode, proof: youtubeProof } = await issueRoom();

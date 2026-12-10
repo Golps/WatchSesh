@@ -7,6 +7,7 @@ import { createRequire } from 'node:module';
 import { tsImport } from 'tsx/esm/api';
 import { mkdtemp, mkdir, readFile, writeFile, rm } from 'node:fs/promises';
 import { createServer } from 'node:https';
+import { Transform } from 'node:stream';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { chromium, expect } from '@playwright/test';
@@ -32,6 +33,18 @@ const { PLAYERS, servePlayer } = await tsImport(
   '../tests/browser/players/index.ts',
   import.meta.url,
 );
+// Only the marked guest's room socket is delayed. Independent ordered streams
+// model a less responsive connection without throttling its movie or the host.
+const delayedTraffic = { uplink: 0, downlink: 0 };
+function jitter(direction, delays) {
+  let index = 0;
+  return new Transform({
+    transform(chunk, _encoding, done) {
+      delayedTraffic[direction]++;
+      setTimeout(done, delays[index++ % delays.length], null, chunk);
+    },
+  });
+}
 const instances = [];
 const sockets = [];
 let browser;
@@ -152,6 +165,12 @@ try {
       res.writeHead(404).end();
       return;
     }
+    if (req.url === '/__fixture/traffic') {
+      res
+        .writeHead(200, { 'Content-Type': 'application/json' })
+        .end(JSON.stringify(delayedTraffic));
+      return;
+    }
     // The local audio test intercepts these at the browser. Never forward to a provider.
     if (req.url.includes('/call/')) {
       res.writeHead(503).end();
@@ -198,7 +217,12 @@ try {
       socket.on('error', () => client.destroy());
       client.on('close', () => socket.destroy());
       socket.on('close', () => client.destroy());
-      client.pipe(socket).pipe(client);
+      if (req.headers['user-agent'] === 'WatchSesh-Delayed-Viewer') {
+        client.pipe(jitter('uplink', [25, 80, 145])).pipe(socket);
+        socket.pipe(jitter('downlink', [50, 155, 235, 80])).pipe(client);
+      } else {
+        client.pipe(socket).pipe(client);
+      }
     });
     out.end();
   });

@@ -331,6 +331,63 @@ test('the room holds for a buffering player and starts everyone together after',
   assert.equal(step(held, { kind: 'lost', id: 'a' }, 12_000).timeline.rate, 1);
 });
 
+for (const reason of ['ad', 'buffering'] as const) {
+  test(`a new or returning second player holds at the start of the solo viewer's ${reason}`, () => {
+    for (const reclaim of [false, true]) {
+      let room = reclaim ? playingRoom('a', 'b') : playingRoom('a');
+      if (reclaim) room = step(room, { kind: 'lost', id: 'b' }, 500);
+      room = step(room, { kind: 'wait', id: 'a', wait: reason }, 1_000);
+      assert.equal(room.timeline.rate, 1, 'a solo wait never stops its own player');
+      room = step(room, { kind: 'join', id: 'b', name: 'B', key: 'key-b' }, 8_000);
+      assert.equal(room.timeline.hold, true);
+      assert.equal(room.timeline.rate, 0);
+      assert.equal(room.timeline.pos, 41, 'time spent waiting is not watched content');
+      assert.equal(room.timeline.by, 'a');
+      assert.equal(member(room, 'a')?.waitSince, 1_000);
+      assert.equal(room.members.length, 2);
+      const cleared = step(room, { kind: 'wait', id: 'a', wait: null }, 8_200);
+      assert.equal(cleared.timeline.rate, 1);
+      assert.equal(cleared.timeline.pos, 41);
+      assert.equal(cleared.timeline.at, 8_200 + startLead(cleared));
+      const left = step(room, { kind: 'leave', id: 'a' }, 8_200);
+      assert.equal(left.timeline.hold, false);
+      assert.equal(left.timeline.rate, 1);
+    }
+  });
+}
+
+test('a join never activates a timed-out, disconnected or deliberately paused solo wait', () => {
+  const join = { kind: 'join', id: 'b', name: 'B', key: 'key-b' } as const;
+  const waiting = step(playingRoom('a'), { kind: 'wait', id: 'a', wait: 'buffering' }, 1000);
+  const timedOut = step(waiting, join, 1000 + WAIT_LIMIT.buffering);
+  assert.equal(timedOut.timeline.hold, false);
+  assert.equal(member(timedOut, 'a')?.wait, null);
+  assert.equal(member(timedOut, 'a')?.waitSpent, true);
+  const offline = step(step(waiting, { kind: 'lost', id: 'a' }, 2000), join, 3000);
+  assert.equal(offline.timeline.hold, false);
+  const paused = step(
+    waiting,
+    { kind: 'intent', id: 'a', intent: intent({ pos: 75, playing: false, at: 2000 }) },
+    2000,
+  );
+  const joined = step(paused, join, 3000);
+  assert.equal(joined.timeline.hold, false);
+  assert.equal(joined.timeline.pos, 75);
+  assert.equal(step(joined, { kind: 'wait', id: 'a', wait: null }, 4000).timeline.rate, 0);
+});
+
+test('a later explicit seek wins over the old solo wait position when a guest arrives', () => {
+  const waiting = step(playingRoom('a'), { kind: 'wait', id: 'a', wait: 'ad' }, 1000);
+  const sought = step(
+    waiting,
+    { kind: 'intent', id: 'a', intent: intent({ pos: 85, playing: true, at: 3000 }) },
+    3000,
+  );
+  const joined = step(sought, { kind: 'join', id: 'b', name: 'B', key: 'key-b' }, 6000);
+  assert.equal(joined.timeline.hold, true);
+  assert.equal(joined.timeline.pos, 85);
+});
+
 test('a hold that catches a scheduled start keeps its start point', () => {
   let room = playingRoom('a', 'b');
   room = step(

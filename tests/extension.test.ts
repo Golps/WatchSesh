@@ -281,6 +281,150 @@ test('small drift changes speed and goes back to normal speed once closed', (t) 
   assert.deepEqual(player.taken(), [{ kind: 'rate', rate: 1 }]);
 });
 
+test('a service refusing fractional rates gets one request per correction', (t) => {
+  const player = fakePlayer(t, { paused: false, currentTime: 30.6, playbackRate: 1 });
+  player.follow(line({ pos: 30, rate: 1 }));
+  assert.deepEqual(player.taken(), [{ kind: 'rate', rate: 0.9 }]);
+  // The player briefly accepts the speed, then resets it. Both dispatch ratechange.
+  player.video.playbackRate = 0.9;
+  player.sync.rateChanged();
+  player.video.playbackRate = 1;
+  for (let i = 0; i < 24; i++) {
+    player.advance(250);
+    player.sync.rateChanged();
+    player.sync.tick();
+  }
+  assert.deepEqual(player.taken(), []);
+  player.video.currentTime = 36;
+  player.sync.tick();
+  assert.deepEqual(player.taken(), [{ kind: 'rate', rate: 1 }]);
+  player.video.playbackRate = 2;
+  player.sync.rateChanged();
+  assert.deepEqual(player.taken(), [{ kind: 'rate', rate: 1 }]);
+  player.advance(1_000);
+  player.sync.tick();
+  assert.deepEqual(player.taken(), []);
+  player.advance(3_000);
+  player.sync.tick();
+  assert.deepEqual(player.taken(), [{ kind: 'rate', rate: 1 }]);
+});
+
+test('an unreachable room position does not seek repeatedly or prevent local play', (t) => {
+  let earliest = 100;
+  const seekable = { length: 1, start: () => earliest, end: () => earliest + 100 };
+  const player = fakePlayer(t, { currentTime: 100, paused: true, seekable });
+  player.follow(line({ pos: 80, rate: 1 }));
+  assert.deepEqual(player.taken(), [{ kind: 'play' }]);
+  for (let i = 0; i < 240; i++) {
+    earliest += 0.25;
+    player.advance(250);
+    player.sync.tick();
+  }
+  assert.deepEqual(player.taken(), []);
+  // A refreshed playlist now exposes the room position. Seek immediately.
+  earliest = 135;
+  player.sync.tick();
+  assert.deepEqual(player.taken(), [{ kind: 'seek', sec: 140.8 }]);
+});
+
+test('a shifting seekable range releases an active nudge until the target returns', (t) => {
+  let start = 0;
+  const seekable = { length: 1, start: () => start, end: () => 100 };
+  const player = fakePlayer(t, { currentTime: 30.5, paused: false, seekable });
+  player.follow(line({ pos: 30, rate: 1 }));
+  assert.deepEqual(player.taken(), [{ kind: 'rate', rate: 0.9 }]);
+  start = 30.4;
+  player.sync.tick();
+  player.sync.tick();
+  assert.deepEqual(player.taken(), [{ kind: 'rate', rate: 1 }]);
+  start = 0;
+  player.sync.tick();
+  assert.deepEqual(player.taken(), [{ kind: 'rate', rate: 0.9 }]);
+});
+
+test('a paused cue waits for a range gap and a running seek stays on its range', (t) => {
+  let second = 100;
+  const seekable = {
+    length: 2,
+    start: (i: number) => (i ? second : 0),
+    end: (i: number) => (i ? 180 : 20.25),
+  };
+  const paused = fakePlayer(t, { currentTime: 10, seekable });
+  paused.follow(line({ pos: 65, hold: true }));
+  paused.sync.tick();
+  assert.deepEqual(paused.taken(), []);
+  second = 60;
+  paused.sync.tick();
+  assert.deepEqual(paused.taken(), [{ kind: 'seek', sec: 65 }]);
+  paused.sync.noticed('seeked');
+  assert.deepEqual(paused.taken(), [{ kind: 'ready', seq: 1 }]);
+  const running = fakePlayer(t, { currentTime: 10, paused: false, seekable });
+  running.follow(line({ pos: 20, rate: 1 }));
+  assert.deepEqual(running.taken(), [{ kind: 'seek', sec: 20 }]);
+  const service = fakePlayer(t, {
+    currentTime: 10,
+    paused: false,
+    seekable: { ...seekable, length: 0 },
+  });
+  service.follow(line({ pos: 20, rate: 1 }));
+  assert.deepEqual(service.taken(), [{ kind: 'seek', sec: 20.8 }]);
+});
+
+test('a long native seek can report buffering and never issues a shared rewind', (t) => {
+  const player = fakePlayer(t, { currentTime: 20, paused: false, seeking: false });
+  player.follow(line({ pos: 150, rate: 1 }));
+  assert.deepEqual(player.taken(), [{ kind: 'seek', sec: 150.8 }]);
+  player.video.seeking = true;
+  for (let i = 0; i < 48; i++) {
+    t.mock.timers.tick(250);
+    player.sync.tick();
+  }
+  assert.equal(player.sync.seeking, false, 'a long seek no longer masks a stall');
+  assert.deepEqual(player.taken(), [], 'do not restart the pending request');
+  player.video.seeking = false;
+  player.sync.tick(); // A queued seeked event may arrive just after the next tick.
+  player.sync.noticed('seeked');
+  assert.deepEqual(player.taken(), []);
+  player.sync.tick();
+  assert.deepEqual(
+    player.taken().map((c) => c.kind),
+    ['seek'],
+    'still catches up after landing',
+  );
+});
+
+test('a native seek for a paused cue acknowledges readiness only after landing', (t) => {
+  const player = fakePlayer(t, { currentTime: 20, paused: false, seeking: false });
+  player.follow(line({ pos: 60, hold: true }));
+  player.video.seeking = true;
+  assert.deepEqual(player.taken(), [{ kind: 'pause' }, { kind: 'seek', sec: 60 }]);
+  for (let i = 0; i < 48; i++) {
+    t.mock.timers.tick(250);
+    player.sync.tick();
+  }
+  assert.deepEqual(player.taken(), []);
+  player.video.seeking = false;
+  player.sync.noticed('seeked');
+  player.sync.tick();
+  assert.deepEqual(player.taken(), [{ kind: 'ready', seq: 1 }]);
+});
+
+test('a long trusted scrub retains its user intention when its native seek lands', (t) => {
+  const player = fakePlayer(t, { currentTime: 20, paused: false, seeking: false });
+  player.follow(line({ pos: 20, rate: 1 }));
+  player.sync.userSeeking();
+  player.video.paused = true;
+  player.video.seeking = true;
+  for (let i = 0; i < 48; i++) {
+    t.mock.timers.tick(250);
+    player.sync.tick();
+  }
+  player.video.currentTime = 80;
+  player.video.seeking = false;
+  player.sync.noticed('seeked');
+  assert.deepEqual(player.taken(), [{ kind: 'intent', pos: 80, playing: true, rolling: false }]);
+});
+
 test('a paused seek that lands a little off is accepted, not retried', (t) => {
   const player = fakePlayer(t, { currentTime: 10 }, 0.4);
   player.follow(line({ seq: 2, pos: 300, hold: true }));

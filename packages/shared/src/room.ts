@@ -340,6 +340,9 @@ function join(
   avatarColor?: AvatarColor | null,
   usedKey?: string,
 ): Room {
+  // An admission can beat a due alarm to the room. Do not revive a wait
+  // whose time limit has already passed.
+  room = expireWaits(room, now);
   const known = member(room, id);
   const fresh: Member = {
     id,
@@ -367,7 +370,13 @@ function join(
   // release becomes a pause instead.
   if (!known && joined.timeline.hold && !joined.cue && !isHeld(joined))
     joined = changeTimeline(joined, { ...joined.timeline, hold: false, by: null });
-  return resumeIfClear({ ...joined, closesAt: keepOpen(room, OPEN_FOR.idle, now) }, now);
+  joined = { ...joined, closesAt: keepOpen(room, OPEN_FOR.idle, now) };
+  // A solo viewer's ad or buffering now matters to a second player. Anchor
+  // the hold where the wait began so the time spent waiting isn't skipped.
+  const waiting = joined.members.find((each) => each.goneSince === null && each.wait !== null);
+  return waiting
+    ? holdOrResume(room, joined, waiting.id, now, waiting.waitSince ?? now)
+    : resumeIfClear(joined, now);
 }
 
 function profile(
@@ -475,11 +484,11 @@ function isHeld(room: Room): boolean {
 }
 
 /** Pauses a playing room that `next` holds, or resumes one that it releases. */
-function holdOrResume(before: Room, next: Room, by: string, now: number): Room {
+function holdOrResume(before: Room, next: Room, by: string, now: number, since = now): Room {
   const line = before.timeline;
   if (line.rate === 0 || !isHeld(next)) return resumeIfClear(next, now);
   // Hold at the start point of a pending start: some players never got there.
-  const pos = waitsForStart(line, now) ? line.pos : positionAt(line, now);
+  const pos = waitsForStart(line, since) ? line.pos : positionAt(line, since);
   return changeTimeline(next, { ...line, pos, at: now, rate: 0, hold: true, by });
 }
 
