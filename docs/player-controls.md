@@ -2,11 +2,11 @@
 
 Every service shows the same chat button inside its player: a plain outline chat bubble in the player's own control row. Before a sesh it starts one (labelled "Watch together"); in a sesh with the chat hidden it shows the chat again, with the unread count or a waiting call on a small badge. The chat frame itself only ever shows the open panel, toasts, the autoplay hint and the way back to the show.
 
-The button is a real child of the native controls, not something floating over them. That gives three things without any per-service timing code:
+The launcher sits in the native control row and uses a neighboring control as its reference.
 
-- It fades exactly when the player's controls fade, because it is inside the element that fades.
-- Pointing at it is pointing at the player's controls, so the player stays awake while it is hovered, the same as for the player's own buttons.
-- It takes the native button's size, icon size, colour and button classes, so hover, press and focus look like the player's own.
+- When the row fades, the launcher shares that same transition. When a service fades each control separately, WatchSesh follows the neighboring control’s opacity and hit testing.
+- The player determines how long the controls stay visible. Some players keep the row awake under a still pointer. Others fade it. The launcher follows the policy of the native buttons, including YouTube layouts that keep transport controls visible for a tooltip.
+- The launcher uses the native button’s size, icon size, color and styling classes for hover, press and keyboard focus.
 
 The bubble is drawn with no background, border or shadow, so nothing can paint a square behind it.
 
