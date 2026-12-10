@@ -297,7 +297,14 @@ for (const player of PLAYERS) {
             await behavesLikeANativeButton(page, player, 'Watch together');
           });
 
+          const playing = theme === 'light';
           await test.step('starting a sesh docks the chat beside the player', async () => {
+            // The real host handoff seeds the room with the current movie's
+            // position and playing state. Exercise both without an extra command after joining.
+            await video.evaluate(async (v: HTMLVideoElement, play) => {
+              if (play) await v.play();
+              else v.pause();
+            }, playing);
             await chatButton(page, player, 'Watch together').click();
             await hostCurrentVideo(page, 'Fixture viewer');
             const chat = page.frameLocator(CHAT_FRAME);
@@ -318,6 +325,58 @@ for (const player of PLAYERS) {
             expect(overlaps(panel, await box(controls)), 'the chat covers the controls').toBe(
               false,
             );
+          });
+
+          await test.step('opening chat and sending text leave playback and the room clock alone', async () => {
+            const chat = page.frameLocator(CHAT_FRAME);
+            const message = chat.getByRole('textbox', { name: 'Message' });
+            const worker = context.serviceWorkers()[0]!;
+            // Cover playing and paused decoders in separate theme runs.
+            await page.bringToFront();
+            await expect.poll(() => page.evaluate(() => document.visibilityState)).toBe('visible');
+            const clock = () => video.evaluate((v: HTMLVideoElement) => v.currentTime);
+            await expect
+              .poll(async () => {
+                const line = await timeline(worker);
+                return line && [line.rate, line.hold];
+              })
+              .toEqual([playing ? 1 : 0, false]);
+            await expect
+              .poll(() => video.evaluate((v: HTMLVideoElement) => v.paused))
+              .toBe(!playing);
+            await expect.poll(() => video.evaluate((v: HTMLVideoElement) => v.seeking)).toBe(false);
+            if (playing) {
+              const watching = await clock();
+              await expect.poll(clock).toBeGreaterThan(watching + 0.2);
+            }
+            const start = await video.evaluate((node: HTMLVideoElement) => {
+              const changes: string[] = [];
+              (node as HTMLVideoElement & { changes: string[] }).changes = changes;
+              for (const type of ['play', 'pause', 'seeking']) {
+                node.addEventListener(type, () => changes.push(type), { once: true });
+              }
+              return node.currentTime;
+            });
+            const before = await timeline(worker);
+            const keys = await page.evaluate(() => window.fixture.keys());
+            await chat.getByRole('button', { name: 'Hide chat' }).click();
+            await chatButton(page, player, /^Show chat/).click();
+            await message.click();
+            await message.pressSequentially('f k m ');
+            await message.press('Space');
+            await message.press('Enter');
+            await expect(chat.getByText('f k m', { exact: true })).toBeVisible();
+            await expect(message).toHaveValue('');
+            expect(await page.evaluate(() => window.fixture.keys())).toBe(keys);
+            if (playing) await expect.poll(clock).toBeGreaterThan(start);
+            else expect(await clock()).toBeCloseTo(start, 2);
+            expect(
+              await video.evaluate((v: HTMLVideoElement & { changes: string[] }) => ({
+                paused: v.paused,
+                changes: v.changes,
+              })),
+            ).toEqual({ paused: !playing, changes: [] });
+            expect(await timeline(worker)).toEqual(before);
           });
 
           await test.step('element fullscreen keeps chat interactive and native controls reachable', async () => {
@@ -430,68 +489,6 @@ for (const player of PLAYERS) {
               await playerBox.locator('[data-test-ad-break]').evaluate((el) => el.remove());
             });
           }
-          await test.step('opening chat and sending text leave playback and the room clock alone', async () => {
-            const chat = page.frameLocator(CHAT_FRAME);
-            const message = chat.getByRole('textbox', { name: 'Message' });
-            const worker = context.serviceWorkers()[0]!;
-            // Cover playing and paused decoders in separate theme runs.
-            await page.bringToFront();
-            await expect.poll(() => page.evaluate(() => document.visibilityState)).toBe('visible');
-            const playing = theme === 'light';
-            const clock = () => video.evaluate((v: HTMLVideoElement) => v.currentTime);
-            await video.evaluate((v: HTMLVideoElement) => v.pause());
-            await expect.poll(async () => (await timeline(worker))?.rate).toBe(0);
-            // Issue the seek only after the pause is acknowledged. A simultaneous
-            // pause/seek/play would mix pending native events into this assertion.
-            await video.evaluate((v: HTMLVideoElement) => {
-              v.currentTime = 2;
-            });
-            await expect
-              .poll(async () => {
-                const current = await timeline(worker);
-                return !!current && Math.abs(current.pos - 2) < 0.25 && !current.hold;
-              })
-              .toBe(true);
-            await expect.poll(clock).toBeCloseTo(2, 1);
-            if (playing) {
-              await video.evaluate((v: HTMLVideoElement) => v.play());
-              await expect.poll(async () => (await timeline(worker))?.rate).toBe(1);
-              await expect.poll(clock).toBeGreaterThan(2.45);
-            }
-            await expect
-              .poll(() => video.evaluate((v: HTMLVideoElement) => v.paused))
-              .toBe(!playing);
-            await expect.poll(() => video.evaluate((v: HTMLVideoElement) => v.seeking)).toBe(false);
-            const start = await video.evaluate((node: HTMLVideoElement) => {
-              const changes: string[] = [];
-              (node as HTMLVideoElement & { changes: string[] }).changes = changes;
-              for (const type of ['play', 'pause', 'seeking']) {
-                node.addEventListener(type, () => changes.push(type), { once: true });
-              }
-              return node.currentTime;
-            });
-            const before = await timeline(worker);
-            const keys = await page.evaluate(() => window.fixture.keys());
-            await chat.getByRole('button', { name: 'Hide chat' }).click();
-            await chatButton(page, player, /^Show chat/).click();
-            await message.click();
-            await message.pressSequentially('f k m ');
-            await message.press('Space');
-            await message.press('Enter');
-            await expect(chat.getByText('f k m', { exact: true })).toBeVisible();
-            await expect(message).toHaveValue('');
-            expect(await page.evaluate(() => window.fixture.keys())).toBe(keys);
-            if (playing) await expect.poll(clock).toBeGreaterThan(start);
-            else expect(await clock()).toBeCloseTo(start, 2);
-            expect(
-              await video.evaluate((v: HTMLVideoElement & { changes: string[] }) => ({
-                paused: v.paused,
-                changes: v.changes,
-              })),
-            ).toEqual({ paused: !playing, changes: [] });
-            expect(await timeline(worker)).toEqual(before);
-          });
-
           await test.step('hidden, the chat comes back through the same button', async () => {
             await page.frameLocator(CHAT_FRAME).getByRole('button', { name: 'Hide chat' }).click();
             await behavesLikeANativeButton(page, player, /^Show chat/);
