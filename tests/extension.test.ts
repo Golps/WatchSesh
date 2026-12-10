@@ -64,6 +64,7 @@ function fakePlayer(t: TestContext, start: Partial<VideoState> = {}, landsOff = 
     ...start,
   };
   const calls: Call[] = [];
+  const intents: Parameters<SyncHooks['intent']>[0][] = [];
   let hidden = false;
   let gesture = true;
   const controls: PlayerControls = {
@@ -83,7 +84,11 @@ function fakePlayer(t: TestContext, start: Partial<VideoState> = {}, landsOff = 
     setRate: (rate) => calls.push({ kind: 'rate', rate }),
   };
   const hooks: SyncHooks = {
-    intent: ({ pos, playing, rolling }) => calls.push({ kind: 'intent', pos, playing, rolling }),
+    intent: (wish) => {
+      intents.push(wish);
+      const { pos, playing, rolling } = wish;
+      calls.push({ kind: 'intent', pos, playing, rolling });
+    },
     ready: (seq) => calls.push({ kind: 'ready', seq }),
   };
   const sync = new PlayerSync(
@@ -97,6 +102,7 @@ function fakePlayer(t: TestContext, start: Partial<VideoState> = {}, landsOff = 
     video,
     sync,
     calls,
+    intents,
     hide: () => (hidden = true),
     gesture: (active: boolean) => (gesture = active),
     follow: (next: Timeline, extra: { mayControl?: boolean; alone?: boolean } = {}) =>
@@ -254,6 +260,69 @@ test('a delayed native play command cannot restart a room that has since been he
   player.sync.tick();
   assert.deepEqual(player.taken(), [{ kind: 'pause' }]);
   player.sync.stop();
+});
+
+test('rapid play and pause keep the latest press across delayed room acknowledgements', (t) => {
+  for (const opening of [true, false]) {
+    const player = fakePlayer(t, { currentTime: 10, paused: !opening });
+    const initial = line({ pos: 10, rate: opening ? 1 : 0 });
+    player.follow(initial);
+    const press = (playing: boolean) => {
+      player.video.paused = !playing;
+      player.sync.noticed(playing ? 'play' : 'pause');
+    };
+    press(!opening);
+    press(opening);
+    assert.equal(player.intents.length, 1, 'only the first command is on the wire');
+    const acknowledgement = line({
+      ...initial,
+      seq: 2,
+      rate: opening ? 0 : 1,
+      pressId: player.intents[0]?.pressId,
+    });
+    player.follow(acknowledgement);
+    assert.deepEqual(
+      player.intents.map(({ playing }) => playing),
+      [!opening, opening],
+    );
+    assert.equal(player.intents[1]?.afterSeq, 2);
+    player.follow(acknowledgement); // A repeat cannot send the second press twice.
+    player.follow(line({ ...initial, seq: 3, pressId: player.intents[1]?.pressId }));
+    player.follow(acknowledgement); // Nor can its late delivery reverse the newer result.
+    assert.equal(player.intents.length, 2);
+    assert.equal(player.video.paused, !opening);
+    player.sync.stop();
+  }
+});
+
+test('a superseded press is discarded if control, title, hold or acknowledgement changes', (t) => {
+  for (const interruption of ['authority', 'title', 'hold', 'peer', 'legacy', 'third press']) {
+    const player = fakePlayer(t, { currentTime: 10, paused: false });
+    const initial = line({ pos: 10, rate: 1 });
+    player.follow(initial);
+    player.video.paused = true;
+    player.sync.noticed('pause');
+    player.video.paused = false;
+    player.sync.noticed('play');
+    const accepted = line({ ...initial, seq: 2, rate: 0, pressId: player.intents[0]?.pressId });
+    if (interruption === 'authority') {
+      player.follow(initial, { mayControl: false });
+    } else if (interruption === 'title') {
+      player.follow(line({ ...accepted, mediaId: '81234568', mediaSince: 1 }));
+    } else if (interruption === 'hold') {
+      player.follow(line({ ...accepted, hold: true }));
+    } else if (interruption === 'peer' || interruption === 'legacy') {
+      player.follow(
+        line({ ...accepted, pressId: interruption === 'peer' ? crypto.randomUUID() : undefined }),
+      );
+    } else {
+      player.video.paused = true;
+      player.sync.noticed('pause'); // The third press supersedes the queued play.
+    }
+    player.follow(accepted);
+    assert.equal(player.intents.length, 1, interruption);
+    player.sync.stop();
+  }
 });
 
 test("the viewer's pause becomes an intent; in a host-only sesh it snaps back", (t) => {

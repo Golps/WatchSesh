@@ -124,6 +124,9 @@ export function matchesPlaybackSource(
 }
 
 export type Intent = {
+  readonly pressId?: string | undefined;
+  /** A queued follow-up applies only to this member's exact previous revision. */
+  readonly afterSeq?: number | undefined;
   /** On navigation this identifies the title being left; on a player command it identifies its target. */
   readonly source?: PlaybackSource | undefined;
   readonly mediaId: string;
@@ -228,8 +231,12 @@ export function step(room: Room, input: RoomInput, now: number): Room {
       return measure(room, input.id, input.roundTrip);
     case 'ready':
       return cueReady(room, input.id, input.seq, now);
-    case 'control':
-      return room.control === input.control ? room : { ...room, control: input.control };
+    case 'control': {
+      if (room.control === input.control) return room;
+      const timeline = { ...room.timeline };
+      delete timeline.pressId; // A queued press cannot survive losing and regaining permission.
+      return { ...room, control: input.control, timeline };
+    }
     case 'call':
       return sameCall(member(room, input.id)?.call ?? null, input.call)
         ? room
@@ -343,7 +350,10 @@ function keepOpen(room: Room, ttl: number, now: number): number {
 }
 
 function changeTimeline(room: Room, change: Omit<Timeline, 'seq'>): Room {
-  return { ...room, timeline: { ...change, seq: room.timeline.seq + 1 } };
+  const timeline = { ...change, seq: room.timeline.seq + 1 };
+  // Internal holds, resumes and departures inherit a clock, never its acknowledgement.
+  if (timeline.pressId === room.timeline.pressId) delete timeline.pressId;
+  return { ...room, timeline };
 }
 
 function updateMember(room: Room, id: string, change: (member: Member) => Member): Room {
@@ -569,6 +579,16 @@ function intent(room: Room, id: string, wish: Intent, now: number): Room {
   const observed = Math.abs(wish.at - now) <= CLOCK_TRUST ? wish.at : now;
   const changedMedia = wish.mediaId !== room.timeline.mediaId;
   const since = room.timeline.mediaSince ?? 0;
+  if (
+    wish.afterSeq !== undefined &&
+    (!room.timeline.pressId ||
+      !mayControl(room, id) ||
+      changedMedia ||
+      room.timeline.hold ||
+      room.timeline.seq !== wish.afterSeq ||
+      room.timeline.by !== id)
+  )
+    return room;
   if (wish.source) {
     if (!matchesPlaybackSource(room, wish.source)) return room;
   } else if (changedMedia && observed < since) {
@@ -584,6 +604,7 @@ function intent(room: Room, id: string, wish: Intent, now: number): Room {
         : '';
   const base = {
     mediaId: wish.mediaId,
+    ...(wish.pressId && { pressId: wish.pressId }),
     // Two selections in the same clock tick still have distinct identities.
     mediaSince: changedMedia ? Math.max(now, since + 1) : since,
     title,

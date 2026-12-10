@@ -597,14 +597,33 @@ try {
   assert.equal(returned.timeline.mediaId, original.mediaId);
   assert.deepEqual((await youtubeB.next('room')).room.timeline, returned.timeline);
   assert.deepEqual((await youtubeB.ok('intent', guestPause)).timeline, returned.timeline);
-  assert.equal(
-    (await youtubeB.ok('intent', { ...guestPause, source: playbackSource(returned) })).timeline.pos,
-    51,
-  );
+  const press = { ...guestPause, source: playbackSource(returned), pressId: crypto.randomUUID() };
+  const paused = await youtubeB.ok('intent', press);
+  assert.equal(paused.timeline.pos, 51);
+  assert.equal(paused.timeline.pressId, press.pressId);
+  const queuedPlay = {
+    ...press,
+    afterSeq: paused.timeline.seq,
+    pressId: crypto.randomUUID(),
+    playing: true,
+  };
+  const playing = await youtubeB.ok('intent', queuedPlay);
+  assert.equal(playing.timeline.rate, 1);
+  assert.equal(playing.timeline.pressId, queuedPlay.pressId);
+  const duplicate = await youtubeB.ok('intent', queuedPlay);
+  assert.equal(duplicate.timeline.seq, playing.timeline.seq);
+  assert.equal(duplicate.timeline.pressId, queuedPlay.pressId);
+  youtubeB.events = [];
+  await youtubeA.ok('wait', { wait: 'ad' });
+  const ad = (await youtubeB.next('room')).room;
+  assert.equal(ad.timeline.hold, true);
+  assert.equal(ad.timeline.pressId, undefined);
+  const stalePause = { ...press, afterSeq: playing.timeline.seq, pressId: crypto.randomUUID() };
+  assert.deepEqual((await youtubeB.ok('intent', stalePause)).timeline, ad.timeline);
   await youtubeA.ok('leave');
   await youtubeB.ok('leave');
   console.log(
-    'PASS: two-viewer YouTube room, seek cue, ad hold/resume and stale controls across title changes.',
+    'PASS: two-viewer YouTube room, seek cue, ad hold/resume, rapid toggles and stale controls across title changes.',
   );
 
   // --- password admission and host moderation against the real Worker ---------

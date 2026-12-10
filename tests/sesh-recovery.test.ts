@@ -212,8 +212,9 @@ test('the extension distinguishes choosing a different title from an old watch-t
   assert.deepEqual(sent[0]!.source, source);
 });
 
-test('an offline play can resume its own title visit but cannot replay after navigating away and back', async () => {
-  for (const sameVisit of [true, false]) {
+test('offline playback replays only unguarded presses for the same title visit', async () => {
+  for (const scenario of ['same visit', 'later visit', 'guarded follow-up']) {
+    const sameVisit = scenario !== 'later visit';
     const h = joiningSession();
     await h.session.join('QA234DEFGH', async () => 7);
     const original = h.state.room!;
@@ -228,7 +229,13 @@ test('an offline play can resume its own title visit but cannot replay after nav
     };
     h.io.read = async () => player;
     h.io.send = (op) => (op === 'intent' ? Promise.resolve({ ok: false, code: 'N04' }) : null);
-    await h.session.intent({ ...player, source, rolling: true, at: Date.now() });
+    await h.session.intent({
+      ...player,
+      source,
+      rolling: true,
+      at: Date.now(),
+      ...(scenario === 'guarded follow-up' && { afterSeq: original.timeline.seq }),
+    });
     const returned = {
       ...original,
       rev: original.rev + 2,
@@ -246,7 +253,10 @@ test('an offline play can resume its own title visit but cannot replay after nav
     link.events.opened();
     await flush();
     assert.equal(h.state.room?.rev, returned.rev);
-    assert.equal(link.sent.filter((m) => m.op === 'intent').length, sameVisit ? 2 : 1);
+    assert.equal(
+      link.sent.filter((m) => m.op === 'intent').length,
+      scenario === 'same visit' ? 2 : 1,
+    );
   }
 });
 
