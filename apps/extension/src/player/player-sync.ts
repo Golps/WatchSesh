@@ -119,8 +119,8 @@ export class PlayerSync {
   #needsGroupAlignment = true;
   #viewerSeekUntil = 0;
   #viewerSeekPlaying: boolean | null = null;
-  /** The play state sync last asked for. */
-  #asked: boolean | null = null;
+  /** Playback command still awaiting its matching native event. */
+  #asked: { playing: boolean; staleEvent: boolean } | null = null;
   #seekingSince: number | null = null;
   #lastNativeSeekAt = -Infinity;
   /** How long this player's seeks take, learned as they happen. */
@@ -141,7 +141,7 @@ export class PlayerSync {
   #startTimer: ReturnType<typeof setTimeout> | null = null;
   #startFor = -1;
   /** An intent is on its way; the room's answer replaces the line. */
-  #awaiting: { seq: number; since: number } | null = null;
+  #awaiting: { seq: number; since: number; playing?: boolean } | null = null;
   /** Catch-up seeks made while playing since the player was last in sync. */
   #catchUps: { count: number; last: number } = { count: 0, last: -Infinity };
   /** Until when a play without the viewer's own gesture belongs to the service. */
@@ -237,6 +237,26 @@ export class PlayerSync {
       this.#unavailable = true;
       return;
     }
+    const playing = !video.paused;
+    if (event !== 'seeked') {
+      const eventPlaying = event === 'play';
+      const asked = this.#asked;
+      if (eventPlaying !== playing) {
+        // The decoder moved on before this event was delivered. Its current
+        // state cannot be attributed to this old event.
+        if (asked?.playing === eventPlaying) asked.staleEvent = true;
+        return;
+      }
+      if (asked?.playing === playing) {
+        // Consume our command acknowledgement even during a positioning seek.
+        this.#asked = null;
+        if (!this.#unavailable) return;
+      } else if (asked?.staleEvent) {
+        // Our queued event was followed by a confirmed opposite transition.
+        // A later return to the requested state belongs to a new action.
+        this.#asked = null;
+      }
+    }
     if (this.#unavailable) {
       // The first event after an ad/loading interval belongs to the service,
       // not a viewer changing the shared timeline. Reconcile once first.
@@ -255,13 +275,13 @@ export class PlayerSync {
         this.tick();
         return;
       }
-      const playing = this.#viewerSeekPlaying ?? (!video.paused || follow.line.hold);
+      const seekPlaying = this.#viewerSeekPlaying ?? (playing || follow.line.hold);
       this.#viewerSeekPlaying = null;
       this.#awaiting = { seq: follow.line.seq, since: Date.now() };
       this.hooks.intent({
         pos: video.currentTime,
-        playing,
-        rolling: !video.paused,
+        playing: seekPlaying,
+        rolling: playing,
         at: Date.now() + follow.offset,
       });
       return;
@@ -281,10 +301,9 @@ export class PlayerSync {
 
     const now = Date.now() + follow.offset;
     const want = targetAt(follow.line, now);
-    const playing = !video.paused;
     let changed: boolean;
     if (event === 'seeked') changed = Math.abs(video.currentTime - want.pos) > SEEK_SEC;
-    else if (playing === this.#asked || playing === want.playing) changed = false;
+    else if (playing === this.#awaiting?.playing || playing === want.playing) changed = false;
     // A player waiting for a scheduled start that plays early is only early.
     else changed = !(playing && follow.line.rate === 1);
     // Browsers pause silent media in a hidden tab on their own; switching away
@@ -303,8 +322,7 @@ export class PlayerSync {
       this.tick();
       return;
     }
-    this.#asked = playing;
-    this.#awaiting = { seq: follow.line.seq, since: Date.now() };
+    this.#awaiting = { seq: follow.line.seq, since: Date.now(), playing };
     this.hooks.intent({ pos: video.currentTime, playing, rolling: playing, at: now });
   }
 
@@ -431,7 +449,7 @@ export class PlayerSync {
   }
 
   #command(playing: boolean): void {
-    this.#asked = playing;
+    this.#asked = { playing, staleEvent: false };
     if (playing) {
       this.#lastPlayTry = Date.now();
       this.controls.play();
