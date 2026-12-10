@@ -141,7 +141,11 @@ export class PlayerSync {
   #startTimer: ReturnType<typeof setTimeout> | null = null;
   #startFor = -1;
   /** An intent is on its way; the room's answer replaces the line. */
-  #awaiting: { seq: number; since: number; playing?: boolean } | null = null;
+  #awaiting: {
+    seq: number;
+    since: number;
+    press?: { id: string; playing: boolean; latest: boolean };
+  } | null = null;
   /** Catch-up seeks made while playing since the player was last in sync. */
   #catchUps: { count: number; last: number } = { count: 0, last: -Infinity };
   /** Until when a play without the viewer's own gesture belongs to the service. */
@@ -171,11 +175,36 @@ export class PlayerSync {
   }
 
   follow(next: Follow): void {
-    const changed = next.line.seq !== this.#follow?.line.seq;
-    const firstPeer = this.#follow?.alone && !next.alone;
-    if (!this.#follow) this.#settleUntil = Date.now() + SETTLE_MS;
+    const previous = this.#follow;
+    const sameRoom = previous?.source?.code === next.source?.code;
+    if (previous && sameRoom && next.line.seq < previous.line.seq) return;
+    const changed = next.line.seq !== previous?.line.seq;
+    const firstPeer = previous?.alone && !next.alone;
+    if (!previous) this.#settleUntil = Date.now() + SETTLE_MS;
     this.#follow = next;
-    if (this.#awaiting && next.line.seq !== this.#awaiting.seq) this.#awaiting = null;
+    const pending = this.#awaiting;
+    if (
+      !sameRoom ||
+      !next.mayControl ||
+      next.line.hold ||
+      previous?.line.mediaId !== next.line.mediaId ||
+      (previous?.line.mediaSince ?? 0) !== (next.line.mediaSince ?? 0)
+    ) {
+      this.#awaiting = null;
+    } else if (pending && changed) {
+      this.#awaiting = null;
+      const press = pending.press;
+      if (
+        press &&
+        press.latest !== press.playing &&
+        next.line.pressId === press.id &&
+        next.line.seq === pending.seq + 1 &&
+        Date.now() - pending.since < INTENT_GIVE_UP_MS
+      ) {
+        const video = this.video();
+        if (video && !video.paused === press.latest) this.#sendPress(next, video, next.line.seq);
+      }
+    }
     if (changed || firstPeer) this.tick();
   }
 
@@ -303,7 +332,8 @@ export class PlayerSync {
     const want = targetAt(follow.line, now);
     let changed: boolean;
     if (event === 'seeked') changed = Math.abs(video.currentTime - want.pos) > SEEK_SEC;
-    else if (playing === this.#awaiting?.playing || playing === want.playing) changed = false;
+    else if (this.#awaiting?.press) changed = playing !== this.#awaiting.press.latest;
+    else if (playing === want.playing) changed = false;
     // A player waiting for a scheduled start that plays early is only early.
     else changed = !(playing && follow.line.rate === 1);
     // Browsers pause silent media in a hidden tab on their own; switching away
@@ -322,8 +352,28 @@ export class PlayerSync {
       this.tick();
       return;
     }
-    this.#awaiting = { seq: follow.line.seq, since: Date.now(), playing };
+    if (event !== 'seeked') {
+      if (this.#awaiting?.press) this.#awaiting.press.latest = playing;
+      else this.#sendPress(follow, video);
+      return;
+    }
+    this.#awaiting = { seq: follow.line.seq, since: Date.now() };
     this.hooks.intent({ pos: video.currentTime, playing, rolling: playing, at: now });
+  }
+
+  #sendPress(follow: Follow, video: VideoState, afterSeq?: number): void {
+    const playing = !video.paused;
+    const now = Date.now();
+    const id = crypto.randomUUID();
+    this.#awaiting = { seq: follow.line.seq, since: now, press: { id, playing, latest: playing } };
+    this.hooks.intent({
+      pos: video.currentTime,
+      playing,
+      rolling: playing,
+      at: now + follow.offset,
+      pressId: id,
+      ...(afterSeq !== undefined && { afterSeq }),
+    });
   }
 
   /** Called a few times a second, and whenever the line changes. */

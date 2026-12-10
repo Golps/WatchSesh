@@ -225,7 +225,11 @@ export class Sesh {
     else if (reply.code === 'J12') await this.#steer();
     // The link is down. The press still counts once it is back, or the room
     // would undo it when this player is put back on the room's playback.
-    else if ((reply.code === 'N04' || reply.code === 'N02') && source.mediaId === args.mediaId)
+    else if (
+      args.afterSeq === undefined &&
+      (reply.code === 'N04' || reply.code === 'N02') &&
+      source.mediaId === args.mediaId
+    )
       this.#unsent = { playing: args.playing, at: Date.now(), source };
   }
 

@@ -10,6 +10,8 @@
 export type Timeline = {
   /** Bumped on every change, so players can tell a new instruction from a repeat. */
   readonly seq: number;
+  /** Identifies the viewer press accepted at this revision, when the sender requested a receipt. */
+  readonly pressId?: string | undefined;
   readonly mediaId: string;
   /** Room-clock time when this visit to the title began. Older timelines omit it. */
   readonly mediaSince?: number | undefined;

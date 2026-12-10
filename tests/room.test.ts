@@ -176,6 +176,39 @@ test('a start that needs a seek waits until everyone has seeked', () => {
   assert.equal(solo.timeline.rate, 1);
 });
 
+test('a queued transport change applies once and only to the original acknowledged timeline', () => {
+  const initial = playingRoom('a', 'b');
+  const pause = intent({
+    source: playbackSource(initial),
+    pressId: crypto.randomUUID(),
+    playing: false,
+    pos: 10,
+  });
+  const paused = step(initial, { kind: 'intent', id: 'b', intent: pause }, 100);
+  assert.equal(paused.timeline.pressId, pause.pressId);
+  const play = {
+    ...pause,
+    playing: true,
+    pressId: crypto.randomUUID(),
+    afterSeq: paused.timeline.seq,
+  };
+  const deliver = (room: Room) => step(room, { kind: 'intent', id: 'b', intent: play }, 120);
+  const started = deliver(paused);
+  assert.equal(started.timeline.pressId, play.pressId);
+  assert.equal(started.timeline.rate, 1);
+  assert.equal(deliver(started), started);
+  const restricted = step(paused, { kind: 'control', control: 'host' }, 110);
+  const reopened = step(restricted, { kind: 'control', control: 'everyone' }, 115);
+  assert.equal(deliver(restricted), restricted);
+  assert.equal(deliver(reopened), reopened);
+  const another = step(paused, { kind: 'intent', id: 'a', intent: { ...pause, pos: 12 } }, 115);
+  assert.equal(deliver(another), another);
+  const held = step(started, { kind: 'wait', id: 'a', wait: 'ad' }, 125);
+  assert.equal(held.timeline.hold, true);
+  assert.equal(held.timeline.pressId, undefined);
+  assert.equal(deliver(held), held);
+});
+
 test('playback captured before a title change cannot select the old video or a third one', () => {
   const initial = playingRoom('a', 'b');
   const firstVisit = playbackSource(initial);
