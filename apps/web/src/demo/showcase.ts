@@ -61,8 +61,13 @@ export async function startShowcase(stage: HTMLElement): Promise<void> {
 
   // The browser wants a tap before it starts a video (iOS in Low Power Mode).
   const tap = stage.querySelector<HTMLButtonElement>('.demo-tap')!;
+  const motion = stage.querySelector<HTMLButtonElement>('.demo-motion')!;
+  let userPaused = false;
   const needsTap = () => {
-    if (!stage.classList.contains('is-static')) tap.hidden = false;
+    if (!userPaused && !stage.classList.contains('is-static')) {
+      tap.hidden = false;
+      motion.hidden = true;
+    }
   };
   let made: Awaited<ReturnType<typeof createCams>> | null = null;
   try {
@@ -86,6 +91,9 @@ export async function startShowcase(stage: HTMLElement): Promise<void> {
   const stopped = new AbortController();
   function staticPreview(message: string): void {
     stopped.abort();
+    made?.setActive(false);
+    motion.hidden = true;
+    tap.hidden = true;
     video.pause();
     stage.classList.add('is-static');
     status.textContent = message;
@@ -104,6 +112,8 @@ export async function startShowcase(stage: HTMLElement): Promise<void> {
   );
   tap.addEventListener('click', () => {
     tap.hidden = true;
+    motion.hidden = false;
+    motion.focus({ preventScroll: true });
     // Both start inside the tap, which is what lets the browser play them.
     playback.tapToPlay();
     made?.tapToPlay();
@@ -432,6 +442,7 @@ export async function startShowcase(stage: HTMLElement): Promise<void> {
   let running = false;
   let onScreen = false;
   let last = 0;
+  let animationFrame = 0;
   function tick(): void {
     if (!running) return;
     const now = performance.now();
@@ -446,17 +457,20 @@ export async function startShowcase(stage: HTMLElement): Promise<void> {
     while (timers.length && timers[0]!.at <= time) timers.shift()!.fn();
     paintCams(dt);
     paintClock();
-    requestAnimationFrame(tick);
+    animationFrame = requestAnimationFrame(tick);
   }
   function sync(): void {
-    const want = !stopped.signal.aborted && !calm.matches && !document.hidden && onScreen;
+    const want =
+      !userPaused && !stopped.signal.aborted && !calm.matches && !document.hidden && onScreen;
+    made?.setActive(want);
     if (want && !running) {
       running = true;
       last = performance.now();
-      requestAnimationFrame(tick);
+      animationFrame = requestAnimationFrame(tick);
       playback.setActive(true);
     } else if (!want) {
       running = false;
+      cancelAnimationFrame(animationFrame);
       playback.setActive(false);
     }
   }
@@ -518,7 +532,17 @@ export async function startShowcase(stage: HTMLElement): Promise<void> {
     sync();
   }).observe(stage);
   document.addEventListener('visibilitychange', sync);
-  calm.addEventListener('change', sync);
+  const updateMotion = (): void => {
+    motion.hidden = calm.matches || !tap.hidden || stopped.signal.aborted;
+    sync();
+  };
+  updateMotion();
+  calm.addEventListener('change', updateMotion);
+  motion.addEventListener('click', () => {
+    userPaused = !userPaused;
+    motion.textContent = userPaused ? 'Resume demo' : 'Pause demo';
+    sync();
+  });
   stage.classList.add('is-live');
 
   try {

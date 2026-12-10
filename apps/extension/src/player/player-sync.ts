@@ -236,6 +236,7 @@ export class PlayerSync {
     if (event === 'seeked' && this.#viewerSeekUntil > 0 && this.#viewerSeekUntil >= Date.now()) {
       this.#viewerSeekUntil = 0;
       if (!follow.mayControl) {
+        this.#seekedFor = -1;
         this.tick();
         return;
       }
@@ -283,6 +284,7 @@ export class PlayerSync {
     }
 
     if (!follow.mayControl) {
+      if (event === 'seeked') this.#seekedFor = -1;
       this.tick();
       return;
     }

@@ -1,7 +1,7 @@
 import { test, expect, type Locator, type Page } from '@playwright/test';
 import sharp from 'sharp';
 import { SERVICES } from '../../packages/shared/src/services/index';
-import { hostCurrentVideo, saveSettings, withExtension } from './extension';
+import { hostCurrentVideo, roomKey, saveSettings, withExtension } from './extension';
 import { PLAYERS, servePlayer, type Player } from './players';
 import { CHAT_GLYPH } from '../../apps/extension/src/overlay/player-chat-button';
 
@@ -159,7 +159,6 @@ test('each supported streaming service has an installed-player fixture', () => {
 for (const player of PLAYERS) {
   for (const theme of ['light', 'dark'] as const) {
     test(`${player.id}: the chat button sits, fades and opens like the player's own (${theme} theme)`, async () => {
-      test.skip(!process.env['TEST_EXTENSION'], 'Requires the local-origin extension build');
       test.setTimeout(150_000);
       await withExtension(
         async (context, id) => {
@@ -240,26 +239,29 @@ for (const player of PLAYERS) {
             await test.step('an ad holds the room until the visible countdown disappears', async () => {
               const worker = context.serviceWorkers()[0]!;
               const waitReason = () =>
-                worker.evaluate(async () => {
+                worker.evaluate(async (key) => {
                   const api = (
                     globalThis as unknown as {
                       chrome: {
                         storage: {
                           local: {
-                            get(key: string): Promise<{
-                              sesh?: {
-                                membership?: { memberId: string };
-                                room?: { members: { id: string; wait: string | null }[] };
-                              };
-                            }>;
+                            get(key: string): Promise<
+                              Record<
+                                string,
+                                {
+                                  membership?: { memberId: string };
+                                  room?: { members: { id: string; wait: string | null }[] };
+                                }
+                              >
+                            >;
                           };
                         };
                       };
                     }
                   ).chrome;
-                  const { sesh } = await api.storage.local.get('sesh');
+                  const sesh = (await api.storage.local.get(key))[key];
                   return sesh?.room?.members.find((m) => m.id === sesh.membership?.memberId)?.wait;
-                });
+                }, roomKey());
               await playerBox.evaluate((el, markup) => {
                 const wrap = document.createElement('div');
                 wrap.dataset.testAdBreak = '';
@@ -269,12 +271,12 @@ for (const player of PLAYERS) {
               }, player.adMarker!);
               await expect.poll(waitReason).toBe('ad');
               const readPlayer = () =>
-                worker.evaluate(async () => {
+                worker.evaluate(async (key) => {
                   const api = (
                     globalThis as unknown as {
                       chrome: {
                         storage: {
-                          local: { get(key: string): Promise<{ sesh: { tabId: number } }> };
+                          local: { get(key: string): Promise<Record<string, { tabId: number }>> };
                         };
                         tabs: {
                           sendMessage(
@@ -285,15 +287,15 @@ for (const player of PLAYERS) {
                       };
                     }
                   ).chrome;
-                  const { sesh } = await api.storage.local.get('sesh');
-                  const reply = await api.tabs.sendMessage(sesh.tabId, {
+                  const sesh = (await api.storage.local.get(key))[key];
+                  const reply = await api.tabs.sendMessage(sesh!.tabId, {
                     id: Date.now(),
                     timestamp: Date.now(),
                     type: 'sync:read',
                     data: undefined,
                   });
                   return reply.res;
-                });
+                }, roomKey());
               expect(await readPlayer(), 'the ad clock must never be a room position').toBe(null);
               await playerBox
                 .locator('[data-test-ad-break] > :last-child')
@@ -308,6 +310,8 @@ for (const player of PLAYERS) {
             const message = page.frameLocator(CHAT_FRAME).getByRole('textbox', { name: 'Message' });
             await message.click();
             await message.pressSequentially('f k m ');
+            await message.press('Enter');
+            await expect(message).toHaveValue('');
             expect(await page.evaluate(() => window.fixture.keys())).toBe(before);
           });
 

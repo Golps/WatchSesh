@@ -249,6 +249,7 @@ test('a reused ad MediaSource requires matching decoded and native content durat
   const gate = new YouTubeContentGate();
   gate.ready(sample);
   assert.equal(gate.ready({ ...sample, ad: true, duration: 30, contentDuration: 634 }), false);
+  assert.equal(gate.ready({ ...sample, ad: true, duration: 0 }), false);
   assert.equal(gate.ready({ ...sample, duration: 30, contentDuration: 634 }, true), false);
   assert.equal(
     gate.ready({ ...sample, duration: 30, contentDuration: 30 }, true),
@@ -315,4 +316,77 @@ test('native content durations parse ordinary and hour-long clocks, excluding li
   assert.equal(youtubeClockDuration('1:02:03'), 3723);
   for (const value of ['LIVE', '', '0:00', null, undefined, '10:ab'])
     assert.equal(youtubeClockDuration(value), null);
+});
+
+test('a reused YouTube resource can confirm consecutive videos with similar lengths', (t) => {
+  t.mock.timers.enable({ apis: ['Date'] });
+  for (const duration of [60, 60.25]) {
+    const gate = new YouTubeContentGate();
+    assert.equal(gate.ready({ ...sample, duration: 60, position: 28 }), true);
+    const next = {
+      ...sample,
+      media: 'dQw4w9WgXcQ',
+      displayedMedia: 'dQw4w9WgXcQ',
+      duration,
+      contentDuration: 60,
+      position: 0,
+    };
+    assert.equal(
+      gate.ready({ ...next, position: 28, duration: 60 }, true),
+      false,
+      'late event for previous title',
+    );
+    assert.equal(gate.ready(next), false);
+    t.mock.timers.tick(1_500);
+    assert.equal(gate.ready(next), true);
+    assert.equal(gate.needsReload, false);
+  }
+});
+
+test('clearing a marker on the original movie restores its clock without adopting a lingering ad', (t) => {
+  t.mock.timers.enable({ apis: ['Date'] });
+  const gate = new YouTubeContentGate();
+  const movie = { ...sample, position: 45, contentDuration: sample.duration };
+  assert.equal(gate.ready(movie), true);
+  assert.equal(gate.ready({ ...movie, position: 0, ad: true }), false);
+  assert.equal(gate.ready({ ...movie, position: 0 }, true), false);
+  t.mock.timers.tick(7_000);
+  assert.equal(
+    gate.ready({ ...movie, position: 7 }),
+    false,
+    'elapsed time never authorizes an ad clock',
+  );
+  assert.equal(gate.needsReload, true);
+  assert.equal(gate.ready(movie), false);
+  t.mock.timers.tick(1_500);
+  assert.equal(gate.ready(movie), true, 'a paused original movie can recover in place');
+  assert.equal(gate.needsReload, false);
+});
+
+test('a continuous ad-free interval is required to restore a marker-only movie', (t) => {
+  t.mock.timers.enable({ apis: ['Date'] });
+  const gate = new YouTubeContentGate();
+  const movie = { ...sample, position: 30 };
+  gate.ready(movie);
+  gate.ready({ ...movie, ad: true });
+  t.mock.timers.tick(10_000);
+  assert.equal(gate.ready({ ...movie, position: 40 }), false);
+  t.mock.timers.tick(1_000);
+  assert.equal(gate.ready({ ...movie, position: 41, ad: true }), false);
+  assert.equal(gate.ready({ ...movie, position: 41 }), false);
+  t.mock.timers.tick(1_500);
+  assert.equal(gate.ready({ ...movie, position: 42.5 }), true);
+});
+
+test('a same-source preroll cannot stand in for content that has never been confirmed', (t) => {
+  t.mock.timers.enable({ apis: ['Date'] });
+  const gate = new YouTubeContentGate();
+  const ad = { ...sample, position: 0, duration: 30, contentDuration: 30 };
+  gate.ready({ ...ad, ad: true });
+  assert.equal(gate.ready(ad), false);
+  t.mock.timers.tick(10_000);
+  assert.equal(gate.ready({ ...ad, position: 10 }, true), false);
+  assert.equal(gate.needsReload, true);
+  assert.equal(gate.ready({ ...sample, contentDuration: sample.duration }), true);
+  assert.equal(gate.needsReload, false);
 });

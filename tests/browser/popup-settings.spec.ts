@@ -51,7 +51,6 @@ async function openPopup(page: Page, id: string): Promise<void> {
 }
 
 test('the popup opens with nothing lit and keeps host settings in one dialog', async () => {
-  test.skip(!process.env['TEST_EXTENSION'], 'Requires the local-origin extension build');
   await withExtension(async (context, id) => {
     await saveSettings(context, id, { sesh: sesh('m1') });
     const page = await context.newPage();
@@ -94,7 +93,6 @@ test('the popup opens with nothing lit and keeps host settings in one dialog', a
 });
 
 test('only the host sees sesh settings in the popup', async () => {
-  test.skip(!process.env['TEST_EXTENSION'], 'Requires the local-origin extension build');
   await withExtension(async (context, id) => {
     await saveSettings(context, id, { sesh: sesh('m2') });
     const page = await context.newPage();

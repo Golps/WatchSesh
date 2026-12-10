@@ -111,3 +111,36 @@ test('fresh room reports enforce the budget immediately, even during a refresh',
   pending.resolve(Response.json({ errors: ['offline'] }, { status: 503 }));
   await Promise.all(background);
 });
+
+test('partial bandwidth data preserves the last reading and its expiry', async (t) => {
+  let account: unknown;
+  t.mock.method(globalThis, 'fetch', async () =>
+    Response.json({ data: { viewer: { accounts: [account] } } }),
+  );
+  for (account of [
+    { sfu: [] },
+    { turn: [] },
+    { sfu: null, turn: [] },
+    ...[
+      {},
+      { sum: {} },
+      ...[null, '0', -1, 1.5].map((egressBytes) => ({ sum: { egressBytes } })),
+    ].map((badGroup) => ({ sfu: [{ sum: { egressBytes: 0 } }], turn: [badGroup] })),
+  ]) {
+    const measured = {
+      at: Date.now() - usage.MEASURE_EVERY - 1,
+      bytes: usage.REALTIME_BUDGET_BYTES,
+    };
+    const { instance, data } = budget(measured);
+    assert.equal(await instance.allows(), 'none');
+    assert.deepEqual(data.get('measured'), measured);
+  }
+  account = { sfu: [], turn: [] };
+  const { instance, data } = budget(null);
+  assert.equal(
+    await instance.allows(),
+    'video',
+    'both complete datasets can legitimately be empty',
+  );
+  assert.equal((data.get('measured') as usage.Usage).bytes, 0);
+});

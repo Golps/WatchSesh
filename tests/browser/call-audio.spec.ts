@@ -1,13 +1,12 @@
 import { expect, test } from '@playwright/test';
 import { writeFile } from 'node:fs/promises';
 import type { Frame } from '@playwright/test';
-import { hostCurrentVideo, saveSettings, withExtension } from './extension';
+import { fixtureOrigin, hostCurrentVideo, roomKey, saveSettings, withExtension } from './extension';
 import { PLAYERS, servePlayer } from './players';
 
 // A local WebRTC peer speaks the SFU signalling protocol and echoes the fake
 // microphone. The extension captures, publishes, receives and plays real Opus.
 test('Chrome can send and hear a voice inside the watch page, mute, and leave', async () => {
-  test.skip(!process.env['TEST_EXTENSION'], 'Requires the local-origin extension build');
   test.setTimeout(65000);
   // Headless Chromium's default microphone can be silent. Feed a repeating
   // synthetic voiced sound so inbound energy proves delivery beyond RTP headers.
@@ -50,7 +49,7 @@ test('Chrome can send and hear a voice inside the watch page, mute, and leave', 
         };
         return pc;
       });
-      const base = process.env['TEST_URL'] ?? 'http://127.0.0.1:8788';
+      const base = fixtureOrigin();
       let callDocument: Frame | null = null;
       // Cloudflare is ICE-lite. This stand-in is a full browser peer, so give
       // it the local candidates that a second browser needs for loopback ICE.
@@ -157,7 +156,7 @@ test('Chrome can send and hear a voice inside the watch page, mute, and leave', 
       await expect(mute).toBeVisible();
       await expect.poll(() => published, { timeout: 15000 }).toBe(true);
       // Advertise the echo peer just as a second member's call update would.
-      await helper.evaluate(async () => {
+      await helper.evaluate(async (key) => {
         const storage = (
           globalThis as unknown as {
             chrome: {
@@ -165,14 +164,14 @@ test('Chrome can send and hear a voice inside the watch page, mute, and leave', 
                 local: {
                   get(
                     key: string,
-                  ): Promise<{ sesh: { room: { members: Array<Record<string, unknown>> } } }>;
+                  ): Promise<Record<string, { room: { members: Array<Record<string, unknown>> } }>>;
                   set(data: unknown): Promise<void>;
                 };
               };
             };
           }
         ).chrome.storage.local;
-        const { sesh } = await storage.get('sesh');
+        const sesh = (await storage.get(key))[key]!;
         const guest = {
           ...sesh.room.members[0],
           id: 'guest',
@@ -185,9 +184,9 @@ test('Chrome can send and hear a voice inside the watch page, mute, and leave', 
           },
         };
         await storage.set({
-          sesh: { ...sesh, room: { ...sesh.room, members: [...sesh.room.members, guest] } },
+          [key]: { ...sesh, room: { ...sesh.room, members: [...sesh.room.members, guest] } },
         });
-      });
+      }, roomKey());
       const energy = () =>
         relay.evaluate(async (pc) => {
           const stats = await pc.getStats();

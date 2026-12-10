@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { randomBytes } from 'node:crypto';
 import { request as forward } from 'node:http';
@@ -36,6 +36,7 @@ const instances = [];
 const sockets = [];
 let browser;
 let server;
+let testingBridge = true;
 try {
   const extension = join(work, 'extension');
   await mkdir(extension);
@@ -73,8 +74,22 @@ try {
   const roomPassword = 'room fixture password';
   for (const [index, hostname] of names.entries()) {
     const owner = randomBytes(32).toString('base64url');
+    const secrets = { SERVICE_ADMIN_KEY: owner };
+    if (index === 1) {
+      // Advertise calling on the second test host. The media test answers every
+      // SFU/TURN request with a browser peer; no provider credentials are used.
+      for (const suffix of [
+        'ACCOUNT_ID',
+        'ANALYTICS_TOKEN',
+        'SFU_APP_ID',
+        'SFU_APP_TOKEN',
+        'TURN_KEY_ID',
+        'TURN_KEY_TOKEN',
+      ])
+        secrets['REALTIME_' + suffix] = 'test-only';
+    }
     const harness = createTestHarness({
-      workers: [{ configPath: 'wrangler.jsonc', secrets: { SERVICE_ADMIN_KEY: owner } }],
+      workers: [{ configPath: 'wrangler.jsonc', secrets }],
     });
     const instance = {
       harness,
@@ -88,6 +103,14 @@ try {
     instances.push(instance);
     const { url } = await harness.listen();
     instance.target = url;
+    if (index === 1) {
+      const enabled = await fetch(new URL('/api/admin/access', url), {
+        method: 'POST',
+        headers: { Authorization: 'Bearer ' + owner, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ do: 'setCalls', enabled: true }),
+      });
+      assert.equal(enabled.status, 200);
+    }
     const grant = await fetch(new URL('/api/admin/access', url), {
       method: 'POST',
       headers: { Authorization: 'Bearer ' + owner, 'Content-Type': 'application/json' },
@@ -129,7 +152,12 @@ try {
       res.writeHead(404).end();
       return;
     }
-    if (req.url.startsWith('/join')) {
+    // The local audio test intercepts these at the browser. Never forward to a provider.
+    if (req.url.includes('/call/')) {
+      res.writeHead(503).end();
+      return;
+    }
+    if (testingBridge && req.url.startsWith('/join')) {
       // A quiet page for explicit website-bridge commands. The real website
       // auto-joins and is separately exercised by the community-site tests.
       res
@@ -333,6 +361,42 @@ try {
         ' from the installed popup and verified the exact invite and bridge.',
     );
   }
+  await browser.close();
+  browser = undefined;
+  testingBridge = false;
+  const child = spawn(
+    'pnpm',
+    [
+      'exec',
+      'playwright',
+      'test',
+      'installed-extension.spec.ts',
+      'player-overlay.spec.ts',
+      'call-audio.spec.ts',
+      'frame-transparency.spec.ts',
+      'popup-settings.spec.ts',
+      ...process.argv.slice(2),
+      '--forbid-only',
+      '--output=.private/installed-browser-results',
+      '--reporter=list,json',
+    ],
+    {
+      stdio: 'inherit',
+      env: {
+        ...process.env,
+        PLAYWRIGHT_JSON_OUTPUT_NAME: join(work, 'results.json'),
+        TEST_EXTENSION_PATH: extension,
+        TEST_URL: origins[1],
+        TEST_SERVICE_ADMIN_KEY: instances[1].owner,
+      },
+    },
+  );
+  const [code] = await once(child, 'exit');
+  assert.equal(code, 0, 'Installed browser regressions must pass.');
+  const { stats } = JSON.parse(await readFile(join(work, 'results.json'), 'utf8'));
+  assert.ok(stats.expected > 0, 'The installed-browser suites must execute.');
+  assert.equal(stats.skipped, 0, 'Every selected regression must run.');
+  assert.equal(stats.flaky, 0, 'A retry cannot qualify a regression for release.');
 } finally {
   await browser?.close();
   if (server) await new Promise((done) => server.close(done));

@@ -25,6 +25,13 @@ import { initThemeToggle } from './theme';
 import { initFaq } from './faq';
 
 initFaq(document.getElementById('faq'));
+document.querySelector('.skip-link')?.addEventListener('click', (event) => {
+  const main = document.getElementById('main');
+  if (!main) return;
+  event.preventDefault();
+  main.focus({ preventScroll: true });
+  main.scrollIntoView({ block: 'start' });
+});
 // The hero bots start downloading as soon as this script runs, in parallel with the rest
 // of the page; their still poster shows until the scene is ready to take over.
 // Visitors who prefer reduced motion keep the poster.

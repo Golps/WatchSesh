@@ -9,6 +9,6 @@ export default defineContentScript({
   matches: [...SERVICES.youtube.pages],
   main(ctx) {
     const overlay = mountChatOverlay(ctx, youtubeOverlay());
-    runWatchPage(ctx, youtubeService(), overlay.playRefused);
+    runWatchPage(ctx, youtubeService(overlay.reloadHint), overlay.playRefused);
   },
 });

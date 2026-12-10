@@ -33,6 +33,7 @@ export function youtubeSample(video: HTMLVideoElement): YouTubeSample {
     displayedMedia: document.querySelector('ytd-watch-flexy')?.getAttribute('video-id') ?? null,
     source: video.currentSrc,
     duration: video.duration,
+    position: video.currentTime,
     readyState: video.readyState,
     contentDuration: youtubeClockDuration(player?.querySelector('.ytp-time-duration')?.textContent),
     ad: youtubeAd(),
@@ -48,7 +49,7 @@ export function youtubeSample(video: HTMLVideoElement): YouTubeSample {
 const UP_NEXT_CANCEL = '.ytp-autonav-endscreen-upnext-cancel-button';
 const UP_NEXT_CHECK_EVERY = 500;
 
-export function youtubeService(): PlayerService {
+export function youtubeService(reloadHint?: (visible: boolean) => void): PlayerService {
   const gate = new YouTubeContentGate();
   const ready = (video: HTMLVideoElement) => gate.ready(youtubeSample(video));
   return {
@@ -84,7 +85,9 @@ export function youtubeService(): PlayerService {
     ad: youtubeAd,
     install(ctx, following) {
       ctx.setInterval(() => {
-        if (!following()) return;
+        const active = following();
+        reloadHint?.(active && gate.needsReload);
+        if (!active) return;
         const cancel = document.querySelector<HTMLElement>(UP_NEXT_CANCEL);
         if (cancel?.getClientRects().length) cancel.click();
       }, UP_NEXT_CHECK_EVERY);

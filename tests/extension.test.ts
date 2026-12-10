@@ -768,17 +768,24 @@ test('a deliberate seek during an ad hold retains the intended resume', (t) => {
   assert.deepEqual(player.taken(), [{ kind: 'intent', pos: 100, playing: true, rolling: false }]);
 });
 
-test('explicit scrubbing still respects host-only playback', (t) => {
-  const player = fakePlayer(t);
-  player.follow(line({ pos: 50 }), { mayControl: false });
-  player.taken();
-  player.sync.userSeeking();
-  player.video.currentTime = 100;
-  player.sync.noticed('seeked');
-  assert.equal(
-    player.taken().some((call) => call.kind === 'intent'),
-    false,
-  );
+test('a guest scrub returns to the paused host position, including after initial alignment', (t) => {
+  for (const explicit of [true, false]) {
+    const player = fakePlayer(t);
+    player.follow(line({ pos: 60 }), { mayControl: false });
+    player.sync.noticed('seeked');
+    assert.deepEqual(player.taken(), [{ kind: 'seek', sec: 60 }]);
+    if (explicit) player.sync.userSeeking();
+    player.video.currentTime = 110;
+    player.sync.noticed('seeked');
+    player.sync.noticed('seeked');
+    player.sync.tick();
+    assert.equal(player.video.currentTime, 60);
+    assert.deepEqual(
+      player.taken(),
+      [{ kind: 'seek', sec: 60 }],
+      'one correction and no room intent',
+    );
+  }
 });
 
 test('the first autoplay event after an ad reconciles without overwriting the room', (t) => {
