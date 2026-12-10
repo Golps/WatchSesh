@@ -1,11 +1,11 @@
 # Playback, calls and chat verification
 
-The current changes build on main through PR #76. They do not change the room protocol or production Cloudflare settings.
+Each participant plays a separate copy of the stream. The room coordinates the shared timestamp, while the extension measures and corrects the position of each participant’s player.
 
 ## Behavior
 
 - A YouTube ad holds the shared content timeline. Chat identifies whose ad is running. The ad viewer's own service controls the ad; WatchSesh never seeks or pauses the ad resource. Playback resumes through the room's existing readiness coordination.
-- Reused media URLs need matching native/decoded content duration before an ad clock is released. SPA navigation additionally needs a changed duration. Ambiguous same-resource, same-duration navigation remains untrusted rather than publishing the preceding video's clock.
+- When YouTube reuses a media URL, the extension checks the decoded player against the service’s content identity and timing. A stable, nearly equal-duration title or the resumption of a previously trusted movie can recover. When the evidence remains ambiguous, the viewer gets a refresh hint and their player withholds the uncertain timestamp from the room.
 - A paused Safari player with real buffered content can clear a buffering hold even when it reports readyState 2. The first post-ad autoplay event reconciles with the room instead of replacing it.
 - A trusted gesture on YouTube's native seek controls takes priority over a pending correction. Host-only playback still applies. Seek activity includes direction and destination, including jumps that also pause or cue playback. Subsecond adjustments are not described as skips.
 - Following another YouTube video tries native routing and confirms URL adoption before normal navigation. Native routing preserves the call document. A full document navigation can briefly interrupt media; the same member's explicitly joined call is restored afterward. Explicit leave suppresses restoration.

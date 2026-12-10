@@ -18,7 +18,7 @@ export type PlayerControls = {
  * while Netflix plays fine, so the video's clock is watched instead.
  */
 export type VideoState = Pick<HTMLVideoElement, 'currentTime' | 'paused' | 'muted' | 'volume'> &
-  Partial<Pick<HTMLVideoElement, 'playbackRate' | 'buffered'>>;
+  Partial<Pick<HTMLVideoElement, 'playbackRate' | 'buffered' | 'seekable' | 'seeking'>>;
 
 export type SyncHooks = {
   intent(intent: Omit<ArgsOf<'intent'>, 'mediaId' | 'title'>): void;
@@ -42,6 +42,8 @@ const MAX_AIM_MS = 1_000;
 // Browsers keep the pitch at these rates.
 const NUDGE = { start: 0.08, stop: 0.02, windowSec: 2, maxChange: 0.1 } as const;
 const RATE_STEP = 0.025;
+// A provider may refuse fractional rates or apply speed changes asynchronously.
+const RESTORE_RATE_RETRY_MS = 4_000;
 // How long to wait before asking a player that ignored `play` again (autoplay rules).
 const PLAY_RETRY_MS = 1_000;
 // A player still paused this long after the room started is refused, which is
@@ -61,10 +63,11 @@ export const SETTLE_MS = 8_000;
 // one starts the count over.
 const RESEEK_BACKOFF = { firstMs: 4_000, maxMs: 30_000, forgetMs: 60_000 } as const;
 
-function bufferedAt(ranges: TimeRanges | undefined, pos: number): boolean {
+function containsTime(ranges: TimeRanges | undefined, pos: number, includeEnd = false): boolean {
   if (!ranges) return false;
   for (let i = 0; i < ranges.length; i++) {
-    if (ranges.start(i) <= pos && pos < ranges.end(i)) return true;
+    const end = ranges.end(i);
+    if (ranges.start(i) <= pos && (includeEnd ? pos <= end : pos < end)) return true;
   }
   return false;
 }
@@ -86,6 +89,11 @@ function viewerGesture(): boolean {
     globalThis.navigator as { userActivation?: { isActive: boolean } } | undefined
   )?.userActivation;
   return activation ? activation.isActive : true;
+}
+
+/** With no reported window, let the service driver use its normal seeking API. */
+function seekableAt(ranges: TimeRanges | undefined, pos: number): boolean {
+  return !ranges?.length || containsTime(ranges, pos, true);
 }
 
 type Target = { readonly playing: boolean; readonly pos: number };
@@ -114,6 +122,7 @@ export class PlayerSync {
   /** The play state sync last asked for. */
   #asked: boolean | null = null;
   #seekingSince: number | null = null;
+  #lastNativeSeekAt = -Infinity;
   /** How long this player's seeks take, learned as they happen. */
   #seekMs = 800;
   #lastPlayTry = -Infinity;
@@ -122,6 +131,8 @@ export class PlayerSync {
   #nudging = false;
   /** The speed last given to the player. */
   #rate = 1;
+  #lastObservedRate: number | undefined;
+  #lastRateTry = -Infinity;
   #readySent = -1;
   /** The line this player last made a positioning seek for. */
   #seekedFor = -1;
@@ -149,9 +160,9 @@ export class PlayerSync {
     return this.#follow !== null;
   }
 
-  /** A seek sync asked for is still landing. */
+  /** Brief automatic seeks are expected; a long one must still be reportable as buffering. */
   get seeking(): boolean {
-    return this.#seekingSince !== null;
+    return this.#seekingSince !== null && Date.now() - this.#seekingSince < SEEK_GIVE_UP_MS;
   }
 
   /** The room plays but this player won't start; only the viewer's own click can start it. */
@@ -179,6 +190,8 @@ export class PlayerSync {
     this.#cancelStart();
     this.#release();
     this.controls.cancel?.();
+    this.#lastObservedRate = undefined;
+    this.#lastRateTry = -Infinity;
     this.#seekingSince = null;
     this.#readySent = -1;
     this.#seekedFor = -1;
@@ -193,7 +206,9 @@ export class PlayerSync {
   rateChanged(): void {
     const video = this.video();
     if (!this.#follow || !video || video.playbackRate === undefined) return;
-    if (Math.abs(video.playbackRate - this.#rate) > 0.001) this.controls.setRate(this.#rate);
+    if (Math.abs(video.playbackRate - this.#rate) <= 0.001) return;
+    const retryNormal = this.#rate === 1 && Date.now() - this.#lastRateTry >= RESTORE_RATE_RETRY_MS;
+    if (video.playbackRate !== this.#lastObservedRate || retryNormal) this.#writeRate(video);
   }
 
   /** A trusted gesture on the service's seek controls, before its seeked event. */
@@ -303,21 +318,30 @@ export class PlayerSync {
       return;
     }
     if (this.#unavailable) this.#recover();
-    if (this.#viewerSeekUntil > Date.now()) return;
+    const clock = Date.now();
+    if (video.seeking && this.#viewerSeekUntil > 0) this.#viewerSeekUntil = clock + SEEK_GIVE_UP_MS;
+    if (this.#viewerSeekUntil > clock) return;
     this.#viewerSeekUntil = 0;
     this.#viewerSeekPlaying = null;
     this.rateChanged();
-    const clock = Date.now();
     if (!video.paused || !targetAt(follow.line, clock + follow.offset).playing)
       this.#refusedSince = null;
     if (this.#awaiting && clock - this.#awaiting.since < INTENT_GIVE_UP_MS) return;
     this.#awaiting = null;
-    if (this.#seekingSince !== null && clock - this.#seekingSince < SEEK_GIVE_UP_MS) return;
-    this.#seekingSince = null;
+    if (this.#seekingSince !== null) {
+      // A slow native seek still belongs to this client. Do not restart its network
+      // request or turn its late completion into a seek for the entire room.
+      if (video.seeking) this.#lastNativeSeekAt = clock;
+      if (clock - this.#seekingSince < SEEK_GIVE_UP_MS || clock - this.#lastNativeSeekAt < 500)
+        return;
+      this.#seekingSince = null;
+    }
 
     const line = follow.line;
     const now = clock + follow.offset;
     const want = targetAt(line, now);
+    const ranges = video.seekable;
+    const reachable = seekableAt(ranges, want.pos);
 
     if (!want.playing) {
       if (!follow.alone) this.#needsGroupAlignment = false;
@@ -325,7 +349,7 @@ export class PlayerSync {
       this.#moved = null;
       if (!video.paused) this.#command(false);
       const off = Math.abs(video.currentTime - want.pos);
-      if (off > PAUSED_SEC && this.#seekedFor !== line.seq) {
+      if (off > PAUSED_SEC && this.#seekedFor !== line.seq && reachable) {
         this.#seekedFor = line.seq;
         this.#seek(want.pos);
         return;
@@ -339,6 +363,7 @@ export class PlayerSync {
     }
 
     // Playing. A stalled player is the room's to wait for, not ours to push.
+    if (!reachable) this.#release();
     if (this.#stalled(video, clock)) return;
     const drift = video.currentTime - want.pos;
     const firstGroupTick = this.#needsGroupAlignment && !follow.alone && !this.hidden();
@@ -346,7 +371,7 @@ export class PlayerSync {
     const alignOnJoin =
       firstGroupTick &&
       Math.abs(drift) > JOIN_ALIGNMENT_SEC &&
-      bufferedAt(video.buffered, want.pos);
+      containsTime(video.buffered, want.pos);
     // A paused decoder may land on a keyframe outside the tolerance. Once
     // positioned for this line, let it play before attempting more correction;
     // otherwise every tick returns here and it can remain paused forever.
@@ -361,18 +386,18 @@ export class PlayerSync {
         this.hooks.intent({ pos: video.currentTime, playing: true, rolling: true, at: now });
         return;
       }
-      // A hidden tab catches up once the viewer is back: browsers throttle
-      // hidden players, so a seek there would only rebuffer.
-      if (this.hidden() || !this.#mayCatchUp(clock)) return;
-      // Aim where the line will be once the seek has landed.
-      this.#seekedFor = line.seq;
-      // A seek into decoded/buffered media lands quickly. An 800 ms network
-      // allowance here otherwise leaves the new viewer ahead for several seconds.
-      const lead = bufferedAt(video.buffered, want.pos)
-        ? 0
-        : Math.min(this.#seekMs, MAX_AIM_MS) / 1000;
-      this.#seek(want.pos + lead);
-      return;
+      if (reachable) {
+        // Hidden players catch up when visible. If the room position is outside a
+        // moving window, keep playing locally and recheck the window next tick.
+        if (this.hidden() || !this.#mayCatchUp(clock)) return;
+        this.#seekedFor = line.seq;
+        const lead = containsTime(video.buffered, want.pos)
+          ? 0
+          : Math.min(this.#seekMs, MAX_AIM_MS) / 1000;
+        const aim = want.pos + lead;
+        this.#seek(seekableAt(ranges, aim) ? aim : want.pos);
+        return;
+      }
     }
     if (video.paused) {
       if (this.hidden() && (video.muted || video.volume === 0)) return;
@@ -383,7 +408,8 @@ export class PlayerSync {
       return;
     }
     // Alone, the room follows this player, so there is nothing to catch up to.
-    const rate = follow.alone && follow.mayControl ? 1 : nudgeRate(drift, this.#nudging);
+    const rate =
+      !reachable || (follow.alone && follow.mayControl) ? 1 : nudgeRate(drift, this.#nudging);
     if (rate === 1) this.#release();
     else {
       this.#nudging = true;
@@ -394,6 +420,7 @@ export class PlayerSync {
   #recover(): void {
     this.#unavailable = false;
     this.#settleUntil = Date.now() + SETTLE_MS;
+    this.#lastObservedRate = undefined;
     this.#asked = null;
     this.#awaiting = null;
     this.#seekingSince = null;
@@ -433,6 +460,7 @@ export class PlayerSync {
   #seek(pos: number): void {
     this.#moved = null;
     this.#seekingSince = Date.now();
+    this.#lastNativeSeekAt = -Infinity;
     this.controls.seek(pos);
   }
 
@@ -469,6 +497,12 @@ export class PlayerSync {
     const step = Math.round(rate / RATE_STEP) / (1 / RATE_STEP);
     if (Math.abs(step - this.#rate) < RATE_STEP / 2) return;
     this.#rate = step;
-    this.controls.setRate(step);
+    this.#writeRate(this.video());
+  }
+
+  #writeRate(video: VideoState | null): void {
+    this.#lastObservedRate = video?.playbackRate;
+    this.#lastRateTry = Date.now();
+    this.controls.setRate(this.#rate);
   }
 }

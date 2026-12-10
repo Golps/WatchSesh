@@ -56,7 +56,7 @@ test('three installed viewers create, join, seek and recover from an ad', async 
             {
               room?: {
                 code: string;
-                members: unknown[];
+                members: Array<{ wait: string | null }>;
                 control: 'host' | 'everyone';
                 timeline: { hold: boolean; pos: number; seq: number; rate: number };
               };
@@ -79,7 +79,10 @@ test('three installed viewers create, join, seek and recover from an ad', async 
     );
     for (let i = 0; i < 3; i++) {
       const { profile, context, id } = await openExtension({
-        args: ['--autoplay-policy=no-user-gesture-required'],
+        args: [
+          '--autoplay-policy=no-user-gesture-required',
+          ...(i === 2 ? ['--user-agent=WatchSesh-Delayed-Viewer'] : []),
+        ],
       });
       profiles.push(profile);
       contexts.push(context);
@@ -183,7 +186,18 @@ test('three installed viewers create, join, seek and recover from an ad', async 
     await hostCurrentVideo(viewers[0]!.video, 'Viewer 1');
     await expect.poll(async () => (await room(0))?.code, { timeout: 40_000 }).toBeTruthy();
     const code = (await room(0))!.code;
+    // A solo host can play through their own ad. The second viewer must wait
+    // rather than starting the show while the host still sees the ad.
+    const hostAd = viewers[0]!.video.locator('#movie_player');
+    await hostAd.evaluate((el) => el.classList.add('ad-showing'));
+    await expect.poll(async () => (await room(0))?.members[0]?.wait).toBe('ad');
     await send(1, 'popup:join', { code, name: 'Viewer 2' });
+    await expect.poll(async () => (await room(1))?.timeline.hold).toBe(true);
+    await expect
+      .poll(() => viewers[1]!.video.locator('video').evaluate((v: HTMLVideoElement) => v.paused))
+      .toBe(true);
+    await hostAd.evaluate((el) => el.classList.remove('ad-showing'));
+    await expect.poll(async () => (await room(1))?.timeline.hold, { timeout: 15000 }).toBe(false);
     // The third person follows the real website invite, through its content-script
     // bridge and back into the same tab's player. Popup-only tests miss this path.
     const base = fixtureOrigin();
@@ -225,6 +239,49 @@ test('three installed viewers create, join, seek and recover from an ad', async 
         { timeout: 5000, message: 'Three decoded players converge after admission' },
       )
       .toBeLessThan(0.5);
+    // Watch two seconds of actual media advancement after convergence. Count
+    // native player interventions, independent of frame rate or CPU speed.
+    const interventions = await Promise.all(
+      viewers.map(({ video }) =>
+        video.locator('video').evaluate(
+          (el: HTMLVideoElement) =>
+            new Promise<{
+              pauses: number;
+              seeks: number;
+              rateChanges: number;
+            }>((done, reject) => {
+              const start = el.currentTime;
+              const counts = { pauses: 0, seeks: 0, rateChanges: 0 };
+              const events = new AbortController();
+              const listen = { signal: events.signal };
+              const timeout = setTimeout(() => {
+                events.abort();
+                reject(new Error('Steady playback did not advance on the decoder.'));
+              }, 20000);
+              el.addEventListener('pause', () => counts.pauses++, listen);
+              el.addEventListener('seeking', () => counts.seeks++, listen);
+              el.addEventListener('ratechange', () => counts.rateChanges++, listen);
+              el.addEventListener(
+                'timeupdate',
+                () => {
+                  if (el.currentTime - start < 2) return;
+                  clearTimeout(timeout);
+                  events.abort();
+                  done(counts);
+                },
+                listen,
+              );
+            }),
+        ),
+      ),
+    );
+    for (const counts of interventions) {
+      expect(counts.pauses, 'a settled viewer must not pause the room').toBe(0);
+      expect(counts.seeks, 'a settled viewer must not repeatedly reposition').toBeLessThan(2);
+      expect(counts.rateChanges, 'drift corrections must not churn the playback rate').toBeLessThan(
+        5,
+      );
+    }
     const beforeChat = (await room(0))!.timeline.seq;
     const typingChat = viewers[0]!.video.frameLocator('iframe[src*="chat.html"]');
     const composer = typingChat.getByRole('textbox', { name: 'Message', exact: true });
@@ -308,10 +365,24 @@ test('three installed viewers create, join, seek and recover from an ad', async 
         { timeout: 12000 },
       )
       .toBe(true);
+    // A clean departure during playback must not hold the remaining viewers.
+    await send(2, 'sesh:leave', {});
+    await expect.poll(async () => (await room(0))?.members.length).toBe(2);
+    expect((await room(0))?.timeline.hold).toBe(false);
+    expect((await room(0))?.timeline.rate).toBe(1);
     await viewers[1]!.video.locator('video').evaluate((v) => {
       (v as HTMLVideoElement).src = '/buffer.mp4';
     });
     await expect.poll(async () => (await room(0))?.timeline.hold, { timeout: 15000 }).toBe(true);
+    // A guest rejoining over the delayed connection must inherit this hold.
+    // Their arrival cannot release the other viewer's outstanding media request.
+    await send(2, 'popup:join', { code, name: 'Viewer 3' });
+    await expect.poll(async () => (await room(0))?.members.length).toBe(3);
+    await expect.poll(async () => (await room(2))?.timeline.hold).toBe(true);
+    await expect
+      .poll(() => viewers[2]!.video.locator('video').evaluate((v: HTMLVideoElement) => v.paused))
+      .toBe(true);
+    expect((await room(0))!.members.some((m) => m.wait === 'buffering')).toBe(true);
     viewers[1]!.releaseMedia();
     await expect.poll(async () => (await room(0))?.timeline.hold, { timeout: 15_000 }).toBe(false);
     await expect
@@ -382,6 +453,13 @@ test('three installed viewers create, join, seek and recover from an ad', async 
       await expect.poll(async () => (await room(0))?.members.length).toBe(index);
     }
     await send(0, 'sesh:leave', {});
+    const traffic = await viewers[2]!.popup.request.get(fixtureOrigin() + '/__fixture/traffic');
+    expect(traffic.ok()).toBe(true);
+    const { uplink, downlink } = await traffic.json();
+    expect(
+      Math.min(uplink, downlink),
+      'the delayed guest used the shaped room connection',
+    ).toBeGreaterThan(0);
   } finally {
     for (const context of contexts) await context.close();
     for (const profile of profiles) await rm(profile, { recursive: true, force: true });
