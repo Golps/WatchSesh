@@ -30,6 +30,7 @@
     "test:browser": "pnpm test:community",
     "build:chrome": "pnpm --filter @watchsesh/extension build",
     "dev:community": "pnpm --filter @watchsesh/server exec wrangler dev --config ../../wrangler.jsonc --local",
+    "test:player:live": "node scripts/test-community-browser.mjs --live-player",
     "test:community:browser": "node scripts/test-community-browser.mjs",
     "test:community": "node tests/self-host-run.mjs --browser"
   },

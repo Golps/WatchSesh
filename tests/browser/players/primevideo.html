@@ -1,6 +1,7 @@
 <!doctype html>
 <html>
   <head>
+    <script src="./controls.js"></script>
     <title>Player fixture - Prime Video</title>
     <!--
       Prime Video opens its player (#dv-web-player) over the title page. The video is in .rendererContainer, and subtitles, fullscreen and close sit top right in the hideable top buttons.
@@ -95,37 +96,11 @@
           '</div>';
       };
       draw();
-      let keys = 0;
-      document.addEventListener('keydown', () => keys++, true);
-      // The controls rest after a still pointer, except while it points at them.
-      let restAfter = 0;
-      let restTimer;
-      const wake = () => {
-        player.classList.remove('hide-controls');
-        clearTimeout(restTimer);
-        if (restAfter)
-          restTimer = setTimeout(() => {
-            if (!bar().matches(':hover')) player.classList.add('hide-controls');
-            else wake();
-          }, restAfter);
-      };
-      player.addEventListener('mousemove', wake);
-      window.fixture = {
-        keys: () => keys,
-        controls(visible) {
-          clearTimeout(restTimer);
-          player.classList.toggle('hide-controls', !visible);
-        },
-        restAfter(ms) {
-          restAfter = ms;
-          wake();
-        },
-        rerender() {
-          const next = bar().cloneNode(false);
-          bar().replaceWith(next);
-          draw();
-        },
-      };
+      window.fixture = window.createPlayerFixture(player, bar, 'hide-controls', () => {
+        const next = bar().cloneNode(false);
+        bar().replaceWith(next);
+        draw();
+      });
     </script>
   </body>
 </html>

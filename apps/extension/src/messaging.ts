@@ -2,6 +2,7 @@ import { defineExtensionMessaging } from '@webext-core/messaging';
 import type {
   ArgsOf,
   Control,
+  PlaybackSource,
   ServiceId,
   SiteAnswer,
   SiteCommand,
@@ -22,6 +23,7 @@ export type PlayerState = {
 /** What the sesh's tab should play, and how it may respond to its viewer. */
 export type Follow = {
   readonly line: Timeline;
+  readonly source?: PlaybackSource | undefined;
   /** Add to `Date.now()` for room time. */
   readonly offset: number;
   /** False in a host-only sesh for everyone but the host. */
@@ -42,7 +44,7 @@ interface Messages {
   'page:alive'(): void;
   'player:intent'(intent: ArgsOf<'intent'>): void;
   /** The player is ready on media the room isn't playing. */
-  'player:arrived'(state: PlayerState): void;
+  'player:arrived'(state: PlayerState & Pick<ArgsOf<'intent'>, 'source'>): void;
   'player:wait'(wait: Wait | null): void;
   /** Paused at the start point of the cued change `seq`, ready to play. */
   'player:ready'(seq: number): void;

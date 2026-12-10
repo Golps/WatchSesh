@@ -1,6 +1,7 @@
 <!doctype html>
 <html>
   <head>
+    <script src="./controls.js"></script>
     <title>Player fixture - HBO Max</title>
     <!--
       HBO Max names its player container and every control with data-testid attributes; the track selector and fullscreen buttons sit at the right of the bottom bar.
@@ -82,37 +83,11 @@
           '</div>';
       };
       draw();
-      let keys = 0;
-      document.addEventListener('keydown', () => keys++, true);
-      // The controls rest after a still pointer, except while it points at them.
-      let restAfter = 0;
-      let restTimer;
-      const wake = () => {
-        player.classList.remove('is-idle');
-        clearTimeout(restTimer);
-        if (restAfter)
-          restTimer = setTimeout(() => {
-            if (!bar().matches(':hover')) player.classList.add('is-idle');
-            else wake();
-          }, restAfter);
-      };
-      player.addEventListener('mousemove', wake);
-      window.fixture = {
-        keys: () => keys,
-        controls(visible) {
-          clearTimeout(restTimer);
-          player.classList.toggle('is-idle', !visible);
-        },
-        restAfter(ms) {
-          restAfter = ms;
-          wake();
-        },
-        rerender() {
-          const next = bar().cloneNode(false);
-          bar().replaceWith(next);
-          draw();
-        },
-      };
+      window.fixture = window.createPlayerFixture(player, bar, 'is-idle', () => {
+        const next = bar().cloneNode(false);
+        bar().replaceWith(next);
+        draw();
+      });
     </script>
   </body>
 </html>

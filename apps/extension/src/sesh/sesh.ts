@@ -1,6 +1,9 @@
 import {
   RECONNECT_GRACE,
   photoIn,
+  playbackSource,
+  matchesPlaybackSource,
+  type PlaybackSource,
   positionAt,
   setPhotos,
   WatchSeshError,
@@ -89,7 +92,7 @@ export class Sesh {
   #queue: Promise<unknown> = Promise.resolve();
   #wait: Wait | null = null;
   #lastSample = 0;
-  #unsent: { playing: boolean; at: number } | null = null;
+  #unsent: { playing: boolean; at: number; source: PlaybackSource } | null = null;
   #rejoinFailures = 0;
 
   /** Pair only between sessions, including after any pending admission has finished. */
@@ -204,15 +207,26 @@ export class Sesh {
 
   async intent(args: ArgsOf<'intent'>): Promise<void> {
     const link = this.#link;
-    const reply = await link?.send('intent', args);
-    if (!reply) return;
-    if (reply.ok) await this.#show(reply.value);
+    if (!link) return;
+    let source = args.source;
+    if (!source) {
+      // A watch tab left open during an extension update may still send old-format player events.
+      const { room } = await readSesh();
+      if (!room || args.mediaId !== room.timeline.mediaId || link !== this.#link) return;
+      source = playbackSource(room);
+    }
+    const reply = await link.send('intent', { ...args, source });
+    if (link !== this.#link) return;
+    if (reply.ok) {
+      await this.#show(reply.value);
+      if (args.mediaId !== reply.value.timeline.mediaId) await this.#steer(true);
+    }
     // Not theirs to change: the player goes back to the room's playback.
     else if (reply.code === 'J12') await this.#steer();
     // The link is down. The press still counts once it is back, or the room
     // would undo it when this player is put back on the room's playback.
-    else if (reply.code === 'N04' || reply.code === 'N02')
-      this.#unsent = { playing: args.playing, at: Date.now() };
+    else if ((reply.code === 'N04' || reply.code === 'N02') && source.mediaId === args.mediaId)
+      this.#unsent = { playing: args.playing, at: Date.now(), source };
   }
 
   /** Passes on a play or pause pressed while the link was down, from where the player is now. */
@@ -221,25 +235,42 @@ export class Sesh {
     this.#unsent = null;
     if (!unsent || Date.now() - unsent.at > PRESS_KEPT_FOR || !link.open) return;
     const { room, membership, tabId } = await readSesh();
-    if (!room || !membership || tabId === null) return;
+    if (!room || !membership || tabId === null || !matchesPlaybackSource(room, unsent.source))
+      return;
     if (!this.#followFor(room, membership.memberId).mayControl) return;
     const state = await this.tab.read(tabId);
     // Changed since (or off the show): what the player does now speaks for itself.
     if (!state || state.mediaId !== room.timeline.mediaId || state.playing !== unsent.playing)
       return;
     if (state.playing === (room.timeline.rate === 1)) return;
-    await this.intent({ ...state, rolling: state.playing, at: link.clock.now() });
+    await this.intent({
+      ...state,
+      source: unsent.source,
+      rolling: state.playing,
+      at: link.clock.now(),
+    });
   }
 
   /** The tab's player is ready on media the room isn't playing. */
-  async arrived(state: PlayerState): Promise<void> {
+  async arrived(state: PlayerState & Pick<ArgsOf<'intent'>, 'source'>): Promise<void> {
     const { room, membership } = await readSesh();
-    if (!room || !membership || state.mediaId === room.timeline.mediaId || !this.tab.chose(state)) {
+    if (
+      !room ||
+      !membership ||
+      state.mediaId === room.timeline.mediaId ||
+      (state.source && !matchesPlaybackSource(room, state.source)) ||
+      !this.tab.chose(state)
+    ) {
       return;
     }
     const follow = this.#followFor(room, membership.memberId);
     if (!follow.mayControl) return this.#steer(true);
-    await this.intent({ ...state, rolling: state.playing, at: Date.now() + follow.offset });
+    await this.intent({
+      ...state,
+      source: state.source ?? playbackSource(room),
+      rolling: state.playing,
+      at: Date.now() + follow.offset,
+    });
   }
 
   async wait(wait: Wait | null): Promise<void> {
@@ -299,6 +330,7 @@ export class Sesh {
     const step = press === 'back' ? -SKIP_SEC : press === 'forward' ? SKIP_SEC : 0;
     await this.intent({
       mediaId: line.mediaId,
+      source: playbackSource(room),
       pos: Math.max(0, positionAt(line, at) + step),
       playing: press === 'play' || (press !== 'pause' && line.rate === 1),
       rolling: false,
@@ -506,6 +538,7 @@ export class Sesh {
   #followFor(room: RoomView, me: string): Follow {
     return {
       line: room.timeline,
+      source: playbackSource(room),
       offset: this.#link?.clock.offset ?? 0,
       mayControl: room.control === 'everyone' || room.hostId === me,
       alone: room.members.filter((each) => !each.dropped).length <= 1,

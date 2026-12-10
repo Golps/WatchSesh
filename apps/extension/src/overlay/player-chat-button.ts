@@ -85,6 +85,107 @@ function isSpacer(element: Element | null): element is Element {
   );
 }
 
+/** A provider can fade each button separately, even while its row stays interactive. */
+function followVisibility(reference: HTMLElement, row: Element, button: HTMLButtonElement) {
+  // Match each button and wrapper separately. Their common row already fades both controls.
+  const layers: {
+    native: Element;
+    copy: HTMLElement;
+    opacity: Animation | null;
+    restingAlpha?: number;
+  }[] = [];
+  let nativeNode: Element | null = reference;
+  let copy: HTMLElement | null = button;
+  while (nativeNode && nativeNode !== row && copy) {
+    layers.push({ native: nativeNode, copy, opacity: null });
+    nativeNode = nativeNode.parentElement;
+    copy = copy.parentElement;
+  }
+  let frame: number | null = null;
+  const running = new Set<Animation>();
+  const refresh = () => {
+    const readings = layers.map((layer) => {
+      const style = getComputedStyle(layer.native);
+      const alpha = Number(style.opacity);
+      const copyAlpha = Number(getComputedStyle(layer.copy).opacity);
+      const interacting = layer.copy.matches(':hover, :focus-within');
+      if (!layer.opacity && !interacting && !running.size && alpha === copyAlpha && alpha > 0)
+        layer.restingAlpha = alpha;
+      return {
+        alpha,
+        concealed: style.visibility !== 'visible' || style.display === 'none',
+        pointerEvents: style.pointerEvents,
+        // Ordinary provider CSS already handles most controls, including their hover feedback.
+        matches:
+          alpha === 1 ||
+          (!layer.opacity && copyAlpha === alpha) ||
+          (interacting && !running.size && alpha === layer.restingAlpha),
+      };
+    });
+    for (const [index, layer] of layers.entries()) {
+      const { alpha, matches } = readings[index]!;
+      if (matches) {
+        layer.opacity?.cancel();
+        layer.opacity = null;
+      } else {
+        // Setting CSS opacity every frame restarts any transition copied from the native button.
+        // A stationary effect gives the copy the native frame directly, preserving other transitions.
+        layer.opacity ??= new Animation(
+          new KeyframeEffect(layer.copy, [{ opacity: 0 }, { opacity: 1 }], {
+            duration: 1000,
+            fill: 'both',
+          }),
+          document.timeline,
+        );
+        const position = alpha * 1000;
+        if (layer.opacity.currentTime !== position) layer.opacity.currentTime = position;
+      }
+    }
+    const concealed = readings.some((reading) => reading.concealed);
+    if (concealed) button.style.setProperty('visibility', 'hidden', 'important');
+    else button.style.removeProperty('visibility');
+    if (
+      concealed ||
+      readings.some(({ alpha }) => alpha === 0) ||
+      readings[0]?.pointerEvents === 'none'
+    )
+      button.style.setProperty('pointer-events', 'none', 'important');
+    else button.style.removeProperty('pointer-events');
+  };
+  const sample = () => {
+    frame = null;
+    for (const animation of running)
+      if (!animation.pending && animation.playState !== 'running') running.delete(animation);
+    refresh();
+    if (running.size) frame = requestAnimationFrame(sample);
+  };
+  const onAnimation = (event: Event) => {
+    const native = event.target;
+    if (!(native instanceof Element) || !layers.some((layer) => layer.native === native)) return;
+    for (const animation of native.getAnimations()) {
+      if (running.has(animation) || !(animation.effect instanceof KeyframeEffect)) continue;
+      if (animation.effect.getKeyframes().some((key) => 'opacity' in key || 'visibility' in key))
+        running.add(animation);
+    }
+    if (running.size && frame === null) frame = requestAnimationFrame(sample);
+  };
+  row.addEventListener('transitionrun', onAnimation, true);
+  row.addEventListener('animationstart', onAnimation, true);
+  const observer = new MutationObserver(refresh);
+  for (const { native } of layers)
+    observer.observe(native, { attributes: true, attributeFilter: ['class', 'style', 'hidden'] });
+  return {
+    refresh,
+    dispose() {
+      observer.disconnect();
+      for (const layer of layers) layer.opacity?.cancel();
+      if (frame !== null) cancelAnimationFrame(frame);
+      row.removeEventListener('transitionrun', onAnimation, true);
+      row.removeEventListener('animationstart', onAnimation, true);
+    },
+  };
+}
+
 export function createPlayerChatButton(slot: () => PlayerControlSlot | null) {
   let item: HTMLElement | null = null;
   let button: HTMLButtonElement | null = null;
@@ -92,11 +193,16 @@ export function createPlayerChatButton(slot: () => PlayerControlSlot | null) {
   let badge: HTMLSpanElement | null = null;
   let spacer: HTMLElement | null = null;
   let builtFor: Element | null = null;
+  let builtRow: Element | null = null;
+  let visibility: ReturnType<typeof followVisibility> | null = null;
   let open: (() => void) | null = null;
   const references = new WeakMap<Element, number>();
   let sequence = 0;
 
   const remove = (): void => {
+    visibility?.dispose();
+    visibility = null;
+    builtRow = null;
     item?.remove();
     spacer?.remove();
     item = null;
@@ -111,6 +217,7 @@ export function createPlayerChatButton(slot: () => PlayerControlSlot | null) {
   const build = (reference: HTMLElement, row: Element, classes: string): void => {
     remove();
     builtFor = reference;
+    builtRow = row;
     button = document.createElement('button');
     button.type = 'button';
     button.className = `${classes} ${CHAT_BUTTON_CLASS}`.trim();
@@ -156,11 +263,14 @@ export function createPlayerChatButton(slot: () => PlayerControlSlot | null) {
       const wrapper = shell(nativeItem);
       wrapper.classList.add(ITEM_CLASS);
       let inner: HTMLElement = wrapper;
+      const ancestors: Element[] = [];
       for (
         let node = reference.parentElement;
         node && node !== nativeItem;
         node = node.parentElement
-      ) {
+      )
+        ancestors.unshift(node);
+      for (const node of ancestors) {
         const copy = shell(node);
         inner.append(copy);
         inner = copy;
@@ -168,6 +278,7 @@ export function createPlayerChatButton(slot: () => PlayerControlSlot | null) {
       inner.append(button);
       item = wrapper;
     }
+    visibility = followVisibility(reference, row, button);
     // Rows that space controls with empty elements get one between ours and theirs.
     const gap = [nativeItem.nextElementSibling, nativeItem.previousElementSibling].find(isSpacer);
     if (gap) {
@@ -190,7 +301,7 @@ export function createPlayerChatButton(slot: () => PlayerControlSlot | null) {
         return false;
       }
       const { reference, before } = found;
-      if (builtFor !== reference || !button || !icon || !badge || !item)
+      if (builtFor !== reference || builtRow !== row || !button || !icon || !badge || !item)
         build(reference, row, found.classes ?? reference.className);
       const next = spacer ?? before;
       if (spacer && (spacer.parentElement !== row || spacer.nextElementSibling !== before))
@@ -240,10 +351,12 @@ export function createPlayerChatButton(slot: () => PlayerControlSlot | null) {
       const text = call ? '' : count > 9 ? '9+' : count ? String(count) : '';
       if (badge!.textContent !== text) badge!.textContent = text;
       badge!.style.cssText = `display: ${call || count ? 'grid' : 'none'} !important; place-items: center; position: absolute; right: 12%; top: 12%; box-sizing: border-box; height: 14px; min-width: 14px; padding: 0 3px; border-radius: 99px; background: ${call ? '#2bd97c' : '#ff5a3c'}; color: #fff; font: 700 10px/1 system-ui, sans-serif; pointer-events: none;`;
+      visibility?.refresh();
       return true;
     },
     /** Changes whenever the button would need placing again. */
     layoutKey(): string {
+      visibility?.refresh();
       const found = slot();
       if (found && !references.has(found.reference)) references.set(found.reference, ++sequence);
       return `${found ? references.get(found.reference) : 0}:${item?.isConnected && (!spacer || spacer.isConnected) ? 'attached' : 'missing'}`;

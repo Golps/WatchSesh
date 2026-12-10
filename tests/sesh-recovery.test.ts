@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import * as shared from '../packages/shared/src/index';
 import { deferred, flush, loadRuntime } from './helpers/runtime';
+import type { PlayerState } from '../apps/extension/src/messaging';
 import type { SeshState } from '../apps/extension/src/sesh/state';
 import type { Sesh } from '../apps/extension/src/sesh/sesh';
 
@@ -90,6 +91,7 @@ function joiningSession() {
   );
   const io = {
     follow: async () => {},
+    read: async (): Promise<PlayerState | null> => null,
     leave: async (): Promise<unknown> => ({ ok: true, value: null }),
     opened: async (): Promise<shared.Outcome<null>> => ({ ok: true, value: null }),
     /** Answers a request instead of the stand-in room, when set. */
@@ -100,7 +102,7 @@ function joiningSession() {
     open = true;
     closed = false;
     code = room.code;
-    clock = { roundTrip: 1, offset: 0 };
+    clock = { roundTrip: 1, offset: 0, now: Date.now };
     restarts = 0;
     readonly sent: Array<{ op: string; args: unknown }> = [];
     constructor(
@@ -160,6 +162,12 @@ function joiningSession() {
       './room-link': { RoomLink: Link },
       './watch-tab': {
         WatchTab: class {
+          chose() {
+            return true;
+          }
+          read() {
+            return io.read();
+          }
           reset() {}
           async stop() {}
           follow() {
@@ -179,6 +187,68 @@ function joiningSession() {
     },
   };
 }
+
+test('the extension distinguishes choosing a different title from an old watch-tab playback event', async () => {
+  const h = joiningSession();
+  await h.session.join('QA234DEFGH', async () => 7);
+  const room = h.state.room!;
+  const link = h.links[0]!;
+  const source = shared.playbackSource(room);
+  const state = {
+    service: 'youtube' as const,
+    mediaId: 'M7lc1UVf-VE',
+    title: 'Next',
+    pos: 12,
+    playing: false,
+  };
+  h.io.send = (op) => (op === 'intent' ? Promise.resolve({ ok: false, code: 'N04' }) : null);
+  await h.session.intent({ ...state, rolling: false, at: Date.now() });
+  await h.session.arrived({ ...state, source: { ...source, since: source.since + 1 } });
+  assert.equal(link.sent.filter((m) => m.op === 'intent').length, 0);
+  await h.session.arrived({ ...state, source });
+  const sent = link.sent.filter((m) => m.op === 'intent').map((m) => m.args as shared.Intent);
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0]!.mediaId, state.mediaId);
+  assert.deepEqual(sent[0]!.source, source);
+});
+
+test('an offline play can resume its own title visit but cannot replay after navigating away and back', async () => {
+  for (const sameVisit of [true, false]) {
+    const h = joiningSession();
+    await h.session.join('QA234DEFGH', async () => 7);
+    const original = h.state.room!;
+    const source = shared.playbackSource(original);
+    const link = h.links[0]!;
+    const player = {
+      service: original.service,
+      mediaId: source.mediaId,
+      pos: 42,
+      title: '',
+      playing: true,
+    };
+    h.io.read = async () => player;
+    h.io.send = (op) => (op === 'intent' ? Promise.resolve({ ok: false, code: 'N04' }) : null);
+    await h.session.intent({ ...player, source, rolling: true, at: Date.now() });
+    const returned = {
+      ...original,
+      rev: original.rev + 2,
+      timeline: { ...original.timeline, mediaSince: sameVisit ? source.since : source.since + 1 },
+    };
+    h.io.send = (op) => {
+      if (op === 'join')
+        return Promise.resolve({
+          ok: true,
+          value: { memberId: 'viewer', token: 'synthetic', room: returned, photos: {}, chat: [] },
+        });
+      if (op === 'intent') return Promise.resolve({ ok: true, value: returned });
+      return null;
+    };
+    link.events.opened();
+    await flush();
+    assert.equal(h.state.room?.rev, returned.rev);
+    assert.equal(link.sent.filter((m) => m.op === 'intent').length, sameVisit ? 2 : 1);
+  }
+});
 
 test('failed navigation rolls back an admitted join so the next attempt is not already joined', async () => {
   const h = joiningSession();

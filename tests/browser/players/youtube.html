@@ -1,6 +1,7 @@
 <!doctype html>
 <html>
   <head>
+    <script src="./controls.js"></script>
     <title>Player fixture - YouTube</title>
     <!--
       The parts of YouTube's watch page that WatchSesh reads: the app shell, the
@@ -42,6 +43,10 @@
       }
       #movie_player.ytp-autohide .ytp-chrome-bottom {
         opacity: 0;
+      }
+      #movie_player.ytp-autohide:has([data-tooltip-target-id]:is(:hover, :focus-visible))
+        .ytp-chrome-bottom {
+        opacity: 1;
       }
       .ytp-right-controls {
         position: absolute;
@@ -99,50 +104,22 @@
       const player = document.querySelector('#movie_player');
       const glyph =
         '<svg viewBox="0 0 36 36"><path d="M10 10h16v16h-16z" fill="currentColor"></path></svg>';
+      const tooltip = new URLSearchParams(location.search).has('tooltips')
+        ? 'data-tooltip-target-id="ytp-settings-button"'
+        : '';
       const draw = () => {
         document.querySelector('.ytp-right-controls').innerHTML =
-          '<button class="ytp-button ytp-settings-button" aria-label="Settings">' +
+          '<button class="ytp-button ytp-settings-button" aria-label="Settings" ' +
+          tooltip +
+          '>' +
           glyph +
           '</button><button class="ytp-button ytp-fullscreen-button" aria-label="Full screen">' +
           glyph +
           '</button>';
       };
       draw();
-      let keys = 0;
-      document.addEventListener('keydown', () => keys++, true);
-      // Like YouTube, the controls rest after a still pointer, except while it
-      // points at the controls themselves.
-      let restAfter = 0;
-      let restTimer;
       const chrome = () => document.querySelector('.ytp-chrome-bottom');
-      const wake = () => {
-        player.classList.remove('ytp-autohide');
-        clearTimeout(restTimer);
-        if (restAfter)
-          restTimer = setTimeout(() => {
-            if (!chrome().matches(':hover')) player.classList.add('ytp-autohide');
-            else wake();
-          }, restAfter);
-      };
-      player.addEventListener('mousemove', wake);
-      window.fixture = {
-        /** Key presses the page has seen, which a player would read as shortcuts. */
-        keys: () => keys,
-        /** Shows or fades the native controls, as YouTube does when the viewer rests. */
-        controls(visible) {
-          clearTimeout(restTimer);
-          player.classList.toggle('ytp-autohide', !visible);
-        },
-        /** Rests the controls after this many still milliseconds; 0 turns resting off. */
-        restAfter(ms) {
-          restAfter = ms;
-          wake();
-        },
-        /** Replaces the right-hand controls, as YouTube does when the player reloads them. */
-        rerender() {
-          draw();
-        },
-      };
+      window.fixture = window.createPlayerFixture(player, chrome, 'ytp-autohide', draw);
     </script>
   </body>
 </html>

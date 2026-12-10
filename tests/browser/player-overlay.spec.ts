@@ -1,16 +1,16 @@
-import { test, expect, type Locator, type Page } from '@playwright/test';
+import { test, expect, type Locator, type Page, type Worker } from '@playwright/test';
 import sharp from 'sharp';
 import { SERVICES } from '../../packages/shared/src/services/index';
 import { hostCurrentVideo, roomKey, saveSettings, withExtension } from './extension';
 import { PLAYERS, servePlayer, type Player } from './players';
+import { compareFadeCurves } from './players/fade-curves';
 import { CHAT_GLYPH } from '../../apps/extension/src/overlay/player-chat-button';
 
 // One set of checks for WatchSesh's chat button on a watch page, run against a
 // stand-in for every supported service. They check what a viewer would see:
 // the same plain chat bubble in the player's own control row, the size and
 // colour of the buttons beside it, nothing painted behind it, fading exactly
-// with the player's controls, and keeping the player awake while pointed at,
-// like the player's own buttons. Adding a service means adding its fixture
+// with the player's controls, and following the native idle policy. Adding a service means adding its fixture
 // and its entry in players/index.ts; these checks then apply to it unchanged.
 
 type Box = { x: number; y: number; width: number; height: number };
@@ -19,7 +19,8 @@ const CHAT_FRAME = 'iframe[src*="chat.html"]';
 
 /** How visible an element really is: its own opacity times every ancestor's. */
 const visibility = (target: Locator): Promise<number> =>
-  target.evaluate((element) => {
+  target.evaluateAll(([element]) => {
+    if (!element) return 0;
     let opacity = 1;
     for (let node: Element | null = element; node; node = node.parentElement) {
       const style = getComputedStyle(node);
@@ -27,6 +28,13 @@ const visibility = (target: Locator): Promise<number> =>
       opacity *= Number.parseFloat(style.opacity);
     }
     return Math.round(opacity * 100) / 100;
+  });
+
+const hit = (target: Locator) =>
+  target.evaluateAll(([el]) => {
+    if (!el) return false;
+    const { x, y, width, height } = el.getBoundingClientRect();
+    return el.contains(document.elementFromPoint(x + width / 2, y + height / 2));
   });
 
 const box = async (target: Locator): Promise<Box> => {
@@ -52,6 +60,42 @@ const hoverMotion = async (page: Page, button: Locator): Promise<string> => {
   await page.waitForTimeout(400);
   return button.locator('svg').evaluate((svg) => getComputedStyle(svg.parentElement!).transform);
 };
+
+/** The latest timeline received over this fixture room's real Worker connection. */
+async function timeline(worker: Worker) {
+  return worker.evaluate(async (key) => {
+    type Sesh = { room?: { timeline: { seq: number; rate: number; hold: boolean; pos: number } } };
+    const api = (
+      globalThis as unknown as {
+        chrome: { storage: { local: { get(key: string): Promise<Record<string, Sesh>> } } };
+      }
+    ).chrome;
+    return (await api.storage.local.get(key))[key]?.room?.timeline;
+  }, roomKey());
+}
+
+/** The host may fade its row even while the pointer rests on a button. */
+async function followsIdlePolicy(page: Page, player: Player, button: Locator) {
+  const native = page.locator(player.neighbour);
+  const pair = () => Promise.all([visibility(button), visibility(native)]);
+  await page.evaluate(() => {
+    (document.activeElement as HTMLElement | null)?.blur();
+    window.fixture.restAfter(350);
+  });
+  try {
+    for (const target of [native, button]) {
+      const area = await box(target);
+      await page.mouse.move(area.x + area.width / 2, area.y + area.height / 2);
+      await expect.poll(pair, { intervals: [25, 50] }).toEqual([1, 1]);
+      await expect.poll(pair).toEqual([0, 0]);
+    }
+    const area = await box(native);
+    await page.mouse.move(area.x + area.width / 2, area.y + area.height / 2);
+    await expect.poll(pair, { intervals: [25, 50] }).toEqual([1, 1]);
+  } finally {
+    await page.evaluate(() => window.fixture.restAfter(0));
+  }
+}
 
 /** Everything a viewer sees of the chat button, checked against the player's own buttons. */
 async function behavesLikeANativeButton(page: Page, player: Player, name: string | RegExp) {
@@ -131,12 +175,43 @@ async function behavesLikeANativeButton(page: Page, player: Player, name: string
     await expect.poll(() => visibility(button)).toBe(1);
   });
 
+  await test.step('provider-owned controls fade without leaving a clickable chat button', async () => {
+    const owner = page.locator(player.player);
+    const row = page.locator(player.controls);
+    const mounted = row.locator('.watchsesh-player-chat');
+    // Some players put idle styles on their own controls with a stable row around them.
+    await row.evaluate((el) => {
+      el.querySelectorAll('button, audio-subtitles-button, toggle-fullscreen-button').forEach(
+        (control) => {
+          if (!control.classList.contains('watchsesh-player-chat'))
+            control.setAttribute('data-fixture-native', '');
+        },
+      );
+    });
+    const style = await page.addStyleTag({
+      content: '.fixture-items-idle [data-fixture-native] { opacity: 0; pointer-events: none; }',
+    });
+    try {
+      await owner.evaluate((el) => el.classList.add('fixture-items-idle'));
+      expect(await visibility(row)).toBe(1);
+      await expect.poll(() => visibility(neighbour)).toBe(0);
+      await expect.poll(() => visibility(mounted)).toBe(0);
+      expect(await hit(neighbour)).toBe(false);
+      expect(await hit(mounted)).toBe(false);
+    } finally {
+      await owner.evaluate((el) => el.classList.remove('fixture-items-idle'));
+      await style.evaluate((el) => el.remove());
+    }
+    await expect.poll(() => visibility(mounted)).toBe(1);
+    expect(await hit(mounted)).toBe(true);
+  });
+
   await test.step('pointing at it keeps the player awake, as its own buttons do', async () => {
     const controls = page.locator(player.controls);
-    await page.evaluate(() => window.fixture.restAfter(600));
+    await page.evaluate(() => window.fixture.restAfter(400, true));
     try {
       await button.hover();
-      await page.waitForTimeout(1_500);
+      await page.waitForTimeout(700);
       expect(await visibility(controls), 'the player rested under the chat button').toBe(1);
       expect(await visibility(button)).toBe(1);
       // The same player does rest once the pointer is still over the video.
@@ -156,7 +231,51 @@ test('each supported streaming service has an installed-player fixture', () => {
   expect(PLAYERS.map((player) => player.id).toSorted()).toEqual(Object.keys(SERVICES).toSorted());
 });
 
+test('YouTube registered tooltips keep chat and native controls awake equally', async () => {
+  const player = PLAYERS.find((entry) => entry.id === 'youtube')!;
+  await withExtension(async (context) => {
+    await servePlayer(context, player);
+    const page = await context.newPage();
+    await page.goto(player.watchUrl + '&tooltips=1');
+    await page.locator('video').evaluate((v: HTMLVideoElement) => v.play());
+    const chat = chatButton(page, player, 'Watch together');
+    const native = page.locator(player.neighbour);
+    const row = page.locator(player.controls);
+    await expect(native).toHaveAttribute('data-tooltip-target-id', 'ytp-settings-button');
+    await expect(chat).toBeVisible({ timeout: 15000 });
+    const rest = async () => {
+      await page.evaluate(() => window.fixture.controls(false));
+      // Wait for this native transition's completion instead of assuming its duration.
+      await row.evaluate(async (el) => {
+        await Promise.allSettled(el.getAnimations().map((animation) => animation.finished));
+      });
+    };
+    for (const target of [native, chat]) {
+      await target.hover();
+      await rest();
+      expect(await visibility(row)).toBe(1);
+      await page.mouse.move(0, 0);
+      await rest();
+      expect(await visibility(row)).toBe(0);
+      await page.keyboard.press('Tab');
+      await target.focus();
+      await expect(target).toBeFocused();
+      await rest();
+      expect(await visibility(row)).toBe(1);
+      await target.evaluate((el: HTMLElement) => el.blur());
+      await rest();
+      expect(await visibility(row)).toBe(0);
+    }
+  });
+});
+
 for (const player of PLAYERS) {
+  test(`${player.id}: the chat and native controls follow the same fade curve`, async () => {
+    await withExtension((context) => compareFadeCurves(context, player), {
+      args: ['--autoplay-policy=no-user-gesture-required'],
+    });
+  });
+
   for (const theme of ['light', 'dark'] as const) {
     test(`${player.id}: the chat button sits, fades and opens like the player's own (${theme} theme)`, async () => {
       test.setTimeout(150_000);
@@ -219,7 +338,13 @@ for (const player of PLAYERS) {
             await expect(message).toHaveValue('draft before fullscreen still here');
             await chat.getByRole('button', { name: 'Hide chat' }).click();
             const launcher = chatButton(page, player, /^Show chat/);
+            await followsIdlePolicy(page, player, launcher);
+            await page.evaluate(() => window.fixture.restAfter(250));
             await launcher.focus();
+            await expect(launcher).toBeFocused();
+            await page.waitForTimeout(400);
+            expect(await visibility(launcher)).toBe(1);
+            await page.evaluate(() => window.fixture.restAfter(0));
             const keys = await page.evaluate(() => window.fixture.keys());
             await launcher.press('Space');
             await expect(message).toBeFocused();
@@ -305,14 +430,66 @@ for (const player of PLAYERS) {
               await playerBox.locator('[data-test-ad-break]').evaluate((el) => el.remove());
             });
           }
-          await test.step('typing in chat never reaches the player', async () => {
-            const before = await page.evaluate(() => window.fixture.keys());
-            const message = page.frameLocator(CHAT_FRAME).getByRole('textbox', { name: 'Message' });
+          await test.step('opening chat and sending text leave playback and the room clock alone', async () => {
+            const chat = page.frameLocator(CHAT_FRAME);
+            const message = chat.getByRole('textbox', { name: 'Message' });
+            const worker = context.serviceWorkers()[0]!;
+            // Cover playing and paused decoders in separate theme runs.
+            await page.bringToFront();
+            await expect.poll(() => page.evaluate(() => document.visibilityState)).toBe('visible');
+            const playing = theme === 'light';
+            const clock = () => video.evaluate((v: HTMLVideoElement) => v.currentTime);
+            await video.evaluate((v: HTMLVideoElement) => v.pause());
+            await expect.poll(async () => (await timeline(worker))?.rate).toBe(0);
+            // Issue the seek only after the pause is acknowledged. A simultaneous
+            // pause/seek/play would mix pending native events into this assertion.
+            await video.evaluate((v: HTMLVideoElement) => {
+              v.currentTime = 2;
+            });
+            await expect
+              .poll(async () => {
+                const current = await timeline(worker);
+                return !!current && Math.abs(current.pos - 2) < 0.25 && !current.hold;
+              })
+              .toBe(true);
+            await expect.poll(clock).toBeCloseTo(2, 1);
+            if (playing) {
+              await video.evaluate((v: HTMLVideoElement) => v.play());
+              await expect.poll(async () => (await timeline(worker))?.rate).toBe(1);
+              await expect.poll(clock).toBeGreaterThan(2.45);
+            }
+            await expect
+              .poll(() => video.evaluate((v: HTMLVideoElement) => v.paused))
+              .toBe(!playing);
+            await expect.poll(() => video.evaluate((v: HTMLVideoElement) => v.seeking)).toBe(false);
+            const start = await video.evaluate((node: HTMLVideoElement) => {
+              const changes: string[] = [];
+              (node as HTMLVideoElement & { changes: string[] }).changes = changes;
+              for (const type of ['play', 'pause', 'seeking']) {
+                node.addEventListener(type, () => changes.push(type), { once: true });
+              }
+              return node.currentTime;
+            });
+            const before = await timeline(worker);
+            const keys = await page.evaluate(() => window.fixture.keys());
+            await chat.getByRole('button', { name: 'Hide chat' }).click();
+            await chatButton(page, player, /^Show chat/).click();
             await message.click();
             await message.pressSequentially('f k m ');
+            await message.press('Space');
             await message.press('Enter');
+            await expect(chat.getByText('f k m', { exact: true })).toBeVisible();
             await expect(message).toHaveValue('');
-            expect(await page.evaluate(() => window.fixture.keys())).toBe(before);
+            expect(await page.evaluate(() => window.fixture.keys())).toBe(keys);
+            if (playing) await expect.poll(clock).toBeGreaterThan(start);
+            else expect(await clock()).toBeCloseTo(start, 2);
+            expect(
+              await video.evaluate((v: HTMLVideoElement & { changes: string[] }) => ({
+                paused: v.paused,
+                changes: v.changes,
+              })),
+            ).toEqual({ paused: !playing, changes: [] });
+            expect(await timeline(worker)).toEqual(before);
           });
 
           await test.step('hidden, the chat comes back through the same button', async () => {
@@ -332,6 +509,30 @@ for (const player of PLAYERS) {
             ).toBeVisible({ timeout: 10_000 });
             expect(await page.evaluate(() => window.fixture.keys())).toBe(before);
           });
+          if (theme === 'light') {
+            await test.step('the toolbar reopens chat when the provider has no usable control row', async () => {
+              const hideChat = page
+                .frameLocator(CHAT_FRAME)
+                .getByRole('button', { name: 'Hide chat' });
+              await hideChat.click();
+              const savedRow = await controls.evaluateHandle((el) => {
+                const slot = document.createComment('unmounted player controls');
+                el.replaceWith(slot);
+                return { el, slot };
+              });
+              try {
+                await expect(playerBox.locator('.watchsesh-player-chat')).toHaveCount(0);
+                await expect(page.locator(CHAT_FRAME)).toHaveCSS('pointer-events', 'none');
+                const popup = await context.newPage();
+                await popup.goto(`chrome-extension://${id}/popup.html`);
+                await popup.getByRole('button', { name: /Open chat/ }).click();
+                await expect(hideChat).toBeVisible();
+              } finally {
+                await savedRow.evaluate(({ el, slot }) => slot.replaceWith(el));
+                await savedRow.dispose();
+              }
+            });
+          }
         },
         { args: ['--autoplay-policy=no-user-gesture-required'] },
       );

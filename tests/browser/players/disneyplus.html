@@ -1,6 +1,7 @@
 <!doctype html>
 <html>
   <head>
+    <script src="./controls.js"></script>
     <title>Player fixture - Disney+</title>
     <!--
       Disney+ plays in a disney-web-player element. Its right-hand controls are custom elements (audio-subtitles-button, toggle-fullscreen-button) that draw their buttons in shadow roots.
@@ -95,37 +96,11 @@
           '</div>';
       };
       draw();
-      let keys = 0;
-      document.addEventListener('keydown', () => keys++, true);
-      // The controls rest after a still pointer, except while it points at them.
-      let restAfter = 0;
-      let restTimer;
-      const wake = () => {
-        player.classList.remove('idle');
-        clearTimeout(restTimer);
-        if (restAfter)
-          restTimer = setTimeout(() => {
-            if (!bar().matches(':hover')) player.classList.add('idle');
-            else wake();
-          }, restAfter);
-      };
-      player.addEventListener('mousemove', wake);
-      window.fixture = {
-        keys: () => keys,
-        controls(visible) {
-          clearTimeout(restTimer);
-          player.classList.toggle('idle', !visible);
-        },
-        restAfter(ms) {
-          restAfter = ms;
-          wake();
-        },
-        rerender() {
-          const next = bar().cloneNode(false);
-          bar().replaceWith(next);
-          draw();
-        },
-      };
+      window.fixture = window.createPlayerFixture(player, bar, 'idle', () => {
+        const next = bar().cloneNode(false);
+        bar().replaceWith(next);
+        draw();
+      });
     </script>
   </body>
 </html>

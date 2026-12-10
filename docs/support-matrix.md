@@ -20,6 +20,12 @@ Three installed viewers also join a running YouTube fixture, compare their decod
 
 Two clean, signed-out Chromium profiles also played a public YouTube video in one local WatchSesh room. Their measured clocks converged within half a second. A guest’s native forward seek and the host’s rewind reached both players. The real fullscreen toolbar stayed clear of the panel, typing preserved the draft and sending a message left the playback sequence unchanged. This check exercised the public player with a local backend; subscription playback and mixed ad tiers require separate acceptance.
 
+## Checking a live player
+
+After `pnpm build`, run `pnpm test:player:live` to open two fresh Chromium profiles on a public YouTube video. The installed extension connects both viewers to a disposable local room. The check compares the launcher with a native control during the player’s own idle timer, confirms the two videos are playing within 0.6 seconds of one another, and verifies that clicking in chat and sending a message leaves the room timeline unchanged. It needs an internet connection and playable media.
+
+An HTTPS watch URL for another supported service can be supplied in `WATCHSESH_TEST_WATCH_URL` if that title plays in a fresh signed-out browser. A sign-in wall, unavailable title or DRM requirement prevents a live result. The required merge checks use isolated player fixtures for all eight services so they run without streaming accounts.
+
 ## Service acceptance
 
 | Service     | What to check with two signed-in viewers                                                                                                                                                                                                              |
