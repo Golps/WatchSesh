@@ -26,6 +26,8 @@ After `pnpm build`, run `pnpm test:player:live` to open two fresh Chromium profi
 
 An HTTPS watch URL for another supported service can be supplied in `WATCHSESH_TEST_WATCH_URL` if that title plays in a fresh signed-out browser. A sign-in wall, unavailable title or DRM requirement prevents a live result. The required merge checks use isolated player fixtures for all eight services so they run without streaming accounts.
 
+On a signed-out public Paramount+ episode page, Playwright WebKit played the opening on a 55:36 timeline. The production WatchSesh launcher ran directly in the page and was compared with Paramount’s fullscreen button frame by frame. Both stayed visible on hover and faded on idle, with a maximum opacity difference of 0.003. This check covered the launcher only. A seek past 15:00 timed out, so the footage in the opening could include a stitched ad. Installed Safari and two-viewer Paramount+ playback still need verification.
+
 ## Service acceptance
 
 | Service     | What to check with two signed-in viewers                                                                                                                                                                                                              |

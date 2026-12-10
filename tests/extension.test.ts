@@ -206,6 +206,56 @@ test('a service starting its own player after a join never starts the room', (t)
   assert.deepEqual(after.taken(), [{ kind: 'intent', pos: 30, playing: true, rolling: true }]);
 });
 
+test('a viewer can pause after starting slightly before the shared start', (t) => {
+  for (const queuedPause of [false, true]) {
+    const player = fakePlayer(t, { currentTime: 8, paused: false });
+    const start = Date.now() + 250;
+    player.follow(line({ pos: 10, at: start, rate: 1 }), { alone: true });
+    assert.deepEqual(player.taken(), [{ kind: 'pause' }, { kind: 'seek', sec: 10 }]);
+    if (!queuedPause) player.sync.noticed('pause');
+    player.sync.noticed('seeked');
+    t.mock.timers.tick(200);
+    player.video.paused = false;
+    if (queuedPause) player.sync.noticed('pause'); // The decoder has already resumed.
+    player.sync.noticed('play');
+    player.advance(400);
+    assert.deepEqual(player.taken(), [], 'the decoder was already playing at the shared start');
+    player.video.paused = true;
+    player.sync.noticed('pause');
+    assert.deepEqual(player.taken(), [
+      { kind: 'intent', pos: player.video.currentTime, playing: false, rolling: false },
+    ]);
+    player.sync.stop();
+  }
+});
+
+test('a queued native event cannot publish the opposite state after control changes', (t) => {
+  const player = fakePlayer(t, { paused: false });
+  const held = line({ hold: true });
+  player.follow(held, { mayControl: false });
+  assert.equal(player.taken()[0]?.kind, 'pause');
+  player.follow(held, { mayControl: true });
+  player.video.paused = false;
+  player.sync.noticed('pause');
+  assert.deepEqual(player.taken(), []);
+  player.sync.stop();
+});
+
+test('a delayed native play command cannot restart a room that has since been held', (t) => {
+  const player = fakePlayer(t);
+  player.follow(line({ rate: 1 }), { mayControl: false });
+  assert.deepEqual(player.taken(), [{ kind: 'play' }]);
+  player.video.paused = true; // The asynchronous service has not acted on play yet.
+  player.follow(line({ seq: 2, hold: true }), { mayControl: true });
+  player.taken();
+  player.sync.noticed('play'); // An obsolete callback while the decoder is still paused.
+  player.video.paused = false;
+  player.sync.noticed('play'); // The original command finally took effect.
+  player.sync.tick();
+  assert.deepEqual(player.taken(), [{ kind: 'pause' }]);
+  player.sync.stop();
+});
+
 test("the viewer's pause becomes an intent; in a host-only sesh it snaps back", (t) => {
   const player = fakePlayer(t, { currentTime: 10, paused: false });
   player.follow(line({ pos: 10, rate: 1 }));
