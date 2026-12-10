@@ -116,23 +116,48 @@ test('live player follows its controls and chat keeps two viewers playing', asyn
         video,
         'This account-free run needs a playable title on the actual service.',
       ).toBeVisible({ timeout: 20_000 });
-      await video.evaluate(async (v: HTMLVideoElement) => {
+      expect(servicePage(page.url())).toMatchObject({
+        service: { id: serviceId },
+        mediaId: target.mediaId,
+      });
+      // play() can remain pending indefinitely on a provider's sign-in screen.
+      await video.evaluate((v: HTMLVideoElement) => {
         v.muted = true;
-        await v.play();
+        void v.play().catch(() => undefined);
       });
       await expect
-        .poll(() => video.evaluate((v: HTMLVideoElement) => v.currentTime), { timeout: 15_000 })
-        .toBeGreaterThan(0.3);
-      const tabId = await popup.evaluate(async (watch) => {
+        .poll(
+          async () => {
+            if (
+              serviceId === 'youtube' &&
+              (await page
+                .getByText(/sign in to confirm you.re not a bot/i)
+                .first()
+                .isVisible())
+            ) {
+              throw new Error(
+                'YouTube requires sign-in for this public video. Live playback could not be verified.',
+              );
+            }
+            return video.evaluate((v: HTMLVideoElement) => !v.paused && v.currentTime > 0.3);
+          },
+          {
+            timeout: 15_000,
+            message: 'The provider must play this title in a signed-out browser.',
+          },
+        )
+        .toBe(true);
+      const matchingTabs = await popup.evaluate(async (watch) => {
         const api = (
           globalThis as unknown as {
             chrome: { tabs: { query(filter: unknown): Promise<{ id: number; url?: string }[]> } };
           }
         ).chrome;
-        return (await api.tabs.query({})).find((tab) => tab.url === watch)?.id;
+        return (await api.tabs.query({})).filter((tab) => tab.url === watch).map((tab) => tab.id);
       }, page.url());
-      if (tabId === undefined) throw new Error('The playing tab could not be identified.');
-      // The extension itself withholds this reading during a pre-roll or a changed title.
+      expect(matchingTabs, 'Exactly one tab must match the playing URL.').toHaveLength(1);
+      const tabId = matchingTabs[0]!;
+      // Read from the installed content script in the main player, excluding embedded previews.
       await expect
         .poll(
           () =>
@@ -144,21 +169,34 @@ test('live player follows its controls and chat keeps two viewers playing', asyn
                       sendMessage(
                         id: number,
                         request: unknown,
-                      ): Promise<{ res?: { mediaId: string } | null }>;
+                        options: { frameId: number },
+                      ): Promise<{
+                        res?: { service: string; mediaId: string } | null;
+                        err?: unknown;
+                      }>;
                     };
                   };
                 }
               ).chrome;
-              const reply = await api.tabs.sendMessage(id, {
-                id: Date.now(),
-                timestamp: Date.now(),
-                type: 'sync:read',
-              });
-              return reply.res?.mediaId;
+              const reply = await api.tabs.sendMessage(
+                id,
+                {
+                  id: Date.now(),
+                  timestamp: Date.now(),
+                  type: 'sync:read',
+                },
+                { frameId: 0 },
+              );
+              if (reply?.err)
+                throw new Error('The installed content script could not read the player.');
+              return reply?.res;
             }, tabId),
-          { timeout: 30_000 },
+          {
+            timeout: 30_000,
+            message: 'The extension must recognize the requested service and media ID.',
+          },
         )
-        .toBe(target.mediaId);
+        .toMatchObject({ service: serviceId, mediaId: target.mediaId });
       watchTabs.push(tabId);
       pages.push(page);
       popups.push(popup);
@@ -175,19 +213,21 @@ test('live player follows its controls and chat keeps two viewers playing', asyn
         break;
       }
     }
-    const rect = await video.boundingBox();
-    if (!rect) throw new Error('The playing video has no visible bounds.');
-    const wake = async () => {
-      await host.mouse.move(rect.x + rect.width / 3, rect.y + rect.height / 3);
-    };
+    await host.bringToFront();
+    async function pointAt(control: Locator, fraction = 0.5) {
+      const rect = await control.boundingBox();
+      if (!rect) throw new Error('The target has no visible bounds.');
+      await host.mouse.move(rect.x + rect.width * fraction, rect.y + rect.height * fraction, {
+        steps: 20,
+      });
+    }
+    const wake = () => pointAt(video, 1 / 3);
     await wake();
     await expect(button).toBeVisible({ timeout: 15_000 });
     await expect(native).toBeVisible();
-    await host.bringToFront();
     let nativeHoverVisible: boolean | undefined;
     async function idleOverVideo() {
-      await wake();
-      await video.hover();
+      await pointAt(video);
       const idle = await sampleFade(button, native, 6500);
       if (fixture?.id === 'youtube') {
         expect(
@@ -204,7 +244,8 @@ test('live player follows its controls and chat keeps two viewers playing', asyn
     ] as const) {
       const idle = await idleOverVideo();
       await wake();
-      await hovered.hover();
+      await pointAt(hovered);
+      await expect.poll(() => hovered.evaluate((el) => el.matches(':hover'))).toBe(true);
       const sample = await sampleFade(button, native, 6500);
       console.info(
         fixture.id,
@@ -231,6 +272,10 @@ test('live player follows its controls and chat keeps two viewers playing', asyn
         sample.error,
         'Normalized same-frame opacity differs from the native neighbor',
       ).toBeLessThan(0.12);
+    }
+    const afterChat = await idleOverVideo();
+    if (serviceId === 'youtube') {
+      expect(afterChat.endsVisible, 'Moving off chat must restore native auto-hide.').toBe(false);
     }
     await wake();
     await button.click();
