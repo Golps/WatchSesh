@@ -54,7 +54,7 @@ export async function createCams(names: readonly Id[], _dark: boolean, needsTap:
     throw new Error('Camera clips unavailable');
   }
   const videos = loaded.map((item) => (item as PromiseFulfilledResult<HTMLVideoElement>).value);
-  let visible = false;
+  let requested = false;
   let active = false;
   const calm = matchMedia('(prefers-reduced-motion: reduce)');
   const states = names.map((name) => {
@@ -87,21 +87,13 @@ export async function createCams(names: readonly Id[], _dark: boolean, needsTap:
       });
   }
   function sync(): void {
-    active = visible && !document.hidden && !calm.matches;
+    active = requested && !document.hidden && !calm.matches;
     if (active) {
       for (const state of states) play(state.video);
     } else {
       for (const state of states) state.video.pause();
     }
   }
-  const observer = new IntersectionObserver(([entry]) => {
-    visible = !!entry?.isIntersecting;
-    sync();
-  });
-  const stage = document.querySelector('.demo');
-  if (stage) observer.observe(stage);
-  document.addEventListener('visibilitychange', sync);
-  calm.addEventListener('change', sync);
 
   const cams = Object.fromEntries(
     states.map((state) => [
@@ -127,9 +119,6 @@ export async function createCams(names: readonly Id[], _dark: boolean, needsTap:
       for (const video of videos) video.pause();
       return;
     }
-    observer.disconnect();
-    document.removeEventListener('visibilitychange', sync);
-    calm.removeEventListener('change', sync);
     window.removeEventListener('pageshow', sync);
     for (const cam of Object.values(cams)) cam.track?.stop();
     for (const video of videos) {
@@ -142,6 +131,11 @@ export async function createCams(names: readonly Id[], _dark: boolean, needsTap:
     cams,
     /** From a tap, which lets the browser start what it refused. */
     tapToPlay: sync,
+    setActive(next: boolean) {
+      if (requested === next) return;
+      requested = next;
+      sync();
+    },
     theme(_nextDark: boolean) {},
     frame(_dt: number) {
       for (const state of states) state.draw();

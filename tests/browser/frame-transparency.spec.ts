@@ -33,7 +33,6 @@ const HOSTS: Record<string, { head: string; device: 'light' | 'dark' }> = {
 
 for (const theme of ['light', 'dark'] as const) {
   test(`frames stay see-through in the ${theme} theme on every kind of host page`, async () => {
-    test.skip(!process.env['TEST_EXTENSION'], 'Requires the local-origin extension build');
     test.setTimeout(90_000);
     await withExtension(
       async (context, id) => {

@@ -37,6 +37,12 @@ for (const width of [390, 1280]) {
         page.getByRole('navigation', { name: 'Footer' }).getByRole('link', { name: 'GitHub' }),
       ).toHaveAttribute('href', 'https://github.com/Golps/WatchSesh');
       await page.goto('/install#room=ABC234DEFG');
+      const skip = page.getByRole('link', { name: 'Skip to content' });
+      await skip.focus();
+      await skip.press('Enter');
+      await expect(page.locator('main')).toBeFocused();
+      await page.reload();
+      await expect(page.getByRole('link', { name: 'Return to my room' })).toBeVisible();
       for (const name of ['Chrome', 'Firefox', 'Safari']) {
         await page.getByRole('tab', { name }).click();
         const panel = page.getByRole('tabpanel', { name });
@@ -303,4 +309,33 @@ test('an owner toggle updates the calling capability of its own server', async (
   await toggle.click();
   await expect(toggle).toHaveText('Enable calls');
   expect(await capabilities(other)).toBe(false);
+});
+
+test('primary action text meets the contrast target in both themes', async ({ page }) => {
+  await page.goto('/');
+  const button = page.locator('.host-own');
+  const contrast = () =>
+    button.evaluate((el) => {
+      const style = getComputedStyle(el);
+      const values = [style.color, style.backgroundColor].map((rgb) => {
+        const linear = Array.from(rgb.matchAll(/\d+(?:\.\d+)?/g), ([value]) => {
+          const s = Number(value) / 255;
+          return s <= 0.04045 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
+        });
+        return linear[0]! * 0.2126 + linear[1]! * 0.7152 + linear[2]! * 0.0722;
+      });
+      return (Math.max(...values) + 0.05) / (Math.min(...values) + 0.05);
+    });
+  for (const theme of ['light', 'dark']) {
+    await page.evaluate((t) => {
+      document.documentElement.dataset.theme = t;
+    }, theme);
+    await page.mouse.move(0, 0);
+    await expect.poll(contrast).toBeGreaterThanOrEqual(4.5);
+    await button.hover();
+    await expect.poll(contrast).toBeGreaterThanOrEqual(4.5);
+    await button.focus();
+    await expect(button).toBeFocused();
+    await expect.poll(contrast).toBeGreaterThanOrEqual(4.5);
+  }
 });

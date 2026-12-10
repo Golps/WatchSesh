@@ -42,7 +42,7 @@ const PARKED: Record<string, string> = {
 export function mountChatOverlay(
   ctx: ContentScriptContext,
   adapter: OverlayAdapter,
-): { playRefused(refused: boolean): void } {
+): { playRefused(refused: boolean): void; reloadHint(visible: boolean): void } {
   const ui = createIframeUi(ctx, {
     page: '/chat.html',
     position: 'inline',
@@ -72,6 +72,7 @@ export function mountChatOverlay(
   let docked = false;
   let controlled = false;
   let playRefused = false;
+  let reloadHint = false;
   let motion: Animation | null = null;
   let preferredWidth: number | null = null;
   let geometryEdited = false;
@@ -83,6 +84,7 @@ export function mountChatOverlay(
     docked,
     watchPage: playerPresent,
     playRefused,
+    reloadHint,
     ...(video && typeof video.volume === 'number'
       ? { movieVolume: video.muted ? 0 : video.volume }
       : {}),
@@ -462,6 +464,11 @@ export function mountChatOverlay(
   });
 
   return {
+    reloadHint: (visible) => {
+      if (visible === reloadHint) return;
+      reloadHint = visible;
+      postPlacement(frame, placement());
+    },
     playRefused: (refused) => {
       if (refused === playRefused) return;
       playRefused = refused;

@@ -43,8 +43,13 @@ A bug fix should add a test that fails for the original symptom. Run both room a
 
 ## Verification and handoff
 
-Run `pnpm check`, `pnpm test`, and `pnpm test:server` for changes crossing these boundaries. The last command builds an extension for the isolated local server; rebuild production packages afterward with `pnpm prepare:release` and `pnpm build:safari` as needed.
+Two GitHub Actions jobs must pass before a pull request can merge into main.
+
+- `community` checks formatting, types, unit tests, the release build, a Worker deployment dry run, room integration, and website and demo interactions.
+- `browser-regressions` builds the browser packages and exercises the Chrome extension against isolated Workers. It tests multiple viewers, the eight service layouts, fullscreen keyboard behavior, and a voice call with a simulated microphone and local WebRTC peer.
+
+To run the same checks locally, install Chromium with `pnpm exec playwright install chromium`, then run `pnpm check`, `pnpm test`, `pnpm build`, `pnpm run deploy --dry-run`, `pnpm test:integration`, `pnpm test:community`, and `pnpm test:community:browser`. The release build produces all three browser archives.
 
 The installed-extension tests use actual background messaging and a local Worker with controlled watch pages for every catalog service. The [support matrix](support-matrix.md) lists the signed-in checks and playback limits for each provider. They cover multiple viewers, seeks, ads, buffering, reloads, access restoration, and departures. They do not certify every native Safari behavior, real subscription-service ad transition, or live voice/video media path.
 
-Before publication, review source and built artifacts for private data, verify the approved Git identities, and inspect screenshots. After deployment, verify the live build identifier and both downloadable archives. Keep one canonical checkout; record current status in the ignored local handoff, not in a new project copy. Use GitHub PRs and this document for shareable decisions, not private session transcripts.
+Before publication, review source and built artifacts for private data, verify the approved Git identities, and inspect screenshots. After deployment, verify the live build identifier and all three downloadable archives. Keep one canonical checkout; record current status in the ignored local handoff, not in a new project copy. Use GitHub PRs and this document for shareable decisions, not private session transcripts.

@@ -100,6 +100,7 @@
   let watchPage = $state(false);
   // The browser won't start the video until the viewer clicks it.
   let playRefused = $state(false);
+  let reloadHint = $state(false);
 
   const background = useSesh();
   const chatLog = useChatLog();
@@ -269,6 +270,7 @@
         watchPage = page.watchPage;
         if (page.movieVolume !== undefined) movieVolume = Math.round(page.movieVolume * 100);
         playRefused = page.playRefused;
+        reloadHint = page.reloadHint === true;
         if (page.revealChat && page.controlled) setOpen(true);
         if (page.revealStart && showStart && startPhase === 'idle') { focusComposer = true; startError = null; startPhase = 'choose'; }
         return;
@@ -678,7 +680,9 @@
         </section>
       {/if}
 
-      {#if room?.timeline.hold && members.some(member => member.wait)}
+      {#if controlled && reloadHint}
+        <p class="wait-notice" role="status" transition:slide>YouTube hasn’t confirmed the video yet. If the ad has finished, reload this tab to sync again.</p>
+      {:else if room?.timeline.hold && members.some(member => member.wait)}
         <p class="wait-notice" role="status" transition:slide>{members.some(member => member.wait === 'ad') ? `Waiting for ${members.filter(member => member.wait === 'ad').map(member => member.id === session?.memberId ? 'your ad' : `${member.name}’s ad`).join(' and ')} to finish. We’ll resume together.` : 'Waiting for everyone’s video to load. We’ll resume together.'}</p>
       {/if}
 

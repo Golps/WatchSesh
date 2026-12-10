@@ -30,7 +30,19 @@ const EGRESS_QUERY = `query Egress($account: string!, $since: Date!) {
   }
 }`;
 
-type Groups = Array<{ sum?: { egressBytes?: number } }> | undefined;
+type Groups = Array<{ sum?: { egressBytes?: number } }>;
+
+function egressBytes(groups: Groups | undefined): number {
+  if (!Array.isArray(groups)) throw new Error('Missing bandwidth dataset');
+  let total = 0;
+  for (const group of groups) {
+    const bytes = group?.sum?.egressBytes;
+    if (typeof bytes !== 'number' || !Number.isSafeInteger(bytes) || bytes < 0)
+      throw new Error('Invalid bandwidth counter');
+    total += bytes;
+  }
+  return total;
+}
 type EgressAnswer = {
   data?: { viewer?: { accounts?: Array<{ sfu?: Groups; turn?: Groups }> } };
   errors?: unknown[] | null;
@@ -117,10 +129,7 @@ export class RealtimeBudget extends DurableObject<BudgetEnv> {
       const usage = answer.data?.viewer?.accounts?.[0];
       if (!response.ok || answer.errors?.length || !usage)
         throw new Error(JSON.stringify(answer.errors ?? response.status));
-      const bytes = [...(usage.sfu ?? []), ...(usage.turn ?? [])].reduce(
-        (sum, group) => sum + (group.sum?.egressBytes ?? 0),
-        0,
-      );
+      const bytes = egressBytes(usage.sfu) + egressBytes(usage.turn);
       await this.ctx.storage.put(MEASURED, { at: now, bytes } satisfies Usage);
       console.log(JSON.stringify({ event: 'call_usage_measured', bytes }));
     } catch (error) {

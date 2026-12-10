@@ -77,3 +77,42 @@ test('the showcase waits for a tap when the browser refuses to autoplay', async 
     .toBeGreaterThan(1);
   await expect(page.locator('.demo-status')).toBeHidden();
 });
+
+test('pause and resume control the film, cameras and chat script together', async ({ page }) => {
+  await page.addInitScript(() => {
+    const cameras = new Set<HTMLMediaElement>();
+    Object.defineProperty(window, 'demoCameraElements', { value: cameras });
+    const play = HTMLMediaElement.prototype.play;
+    HTMLMediaElement.prototype.play = function () {
+      if (this.loop) cameras.add(this);
+      return play.call(this);
+    };
+  });
+  await page.goto('/#inside');
+  const film = page.locator('.demo-show');
+  await film.scrollIntoViewIfNeeded();
+  const position = () => film.evaluate((v: HTMLVideoElement) => v.currentTime);
+  await expect.poll(position, { timeout: 20000 }).toBeGreaterThan(0.2);
+  const pause = page.getByRole('button', { name: 'Pause demo' });
+  await pause.focus();
+  await pause.press('Space');
+  const resume = page.getByRole('button', { name: 'Resume demo' });
+  await expect(resume).toBeFocused();
+  const cameraStates = () =>
+    page.evaluate(() =>
+      [
+        ...(window as Window & { demoCameraElements: Set<HTMLMediaElement> }).demoCameraElements,
+      ].map((v) => v.paused),
+    );
+  await expect.poll(cameraStates).toEqual([true, true, true, true]);
+  const stoppedAt = await position();
+  const chat = page.frameLocator('.demo-chat').locator('body');
+  const pausedChat = await chat.innerText();
+  // Cross a scripted chat cue while paused, then resume from the same scene.
+  await page.waitForTimeout(1800);
+  expect(await position()).toBe(stoppedAt);
+  expect(await chat.innerText()).toBe(pausedChat);
+  await resume.press('Enter');
+  await expect.poll(position).toBeGreaterThan(stoppedAt + 0.2);
+  await expect.poll(cameraStates).toEqual([false, false, false, false]);
+});

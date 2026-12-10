@@ -1,4 +1,4 @@
-import { chromium, type BrowserContext, type Page } from '@playwright/test';
+import { chromium, expect, type BrowserContext, type Page } from '@playwright/test';
 import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import { resolve } from 'node:path';
 
@@ -13,29 +13,63 @@ export async function withExtension(
   run: (context: BrowserContext, id: string) => Promise<void>,
   options: { viewport?: { width: number; height: number }; args?: string[] } = {},
 ): Promise<void> {
+  const { profile, context, id } = await openExtension(options);
+  try {
+    await run(context, id);
+  } finally {
+    await context.close();
+    await rm(profile, { recursive: true, force: true });
+  }
+}
+
+/** The host is always disposable; the dashboard fixture password cannot be sent elsewhere. */
+export function fixtureOrigin(): string {
+  const origin = new URL(process.env['TEST_URL'] ?? '');
+  if (origin.protocol !== 'https:' || origin.hostname !== 'bravo.localhost')
+    throw new Error('Run pnpm test:community:browser to start the isolated HTTPS Worker.');
+  return origin.origin;
+}
+
+export const roomKey = (): string => 'host:' + encodeURIComponent(fixtureOrigin()) + ':sesh';
+
+export async function openExtension(
+  options: { viewport?: { width: number; height: number }; args?: string[] } = {},
+) {
+  const origin = fixtureOrigin();
   await mkdir(resolve('.private/integration'), { recursive: true });
   const profile = await mkdtemp(resolve('.private/integration/browser-'));
   const executablePath = process.env['TEST_CHROMIUM'];
   const context = await chromium.launchPersistentContext(profile, {
     ...(executablePath ? { executablePath } : { channel: 'chromium' }),
     headless: true,
+    ignoreHTTPSErrors: true,
     viewport: options.viewport ?? { width: 1280, height: 800 },
     args: [
       `--disable-extensions-except=${extension}`,
       `--load-extension=${extension}`,
+      '--ignore-certificate-errors',
+      '--no-proxy-server',
+      '--disable-background-networking',
+      '--host-resolver-rules=MAP *.localhost 127.0.0.1, MAP * ~NOTFOUND, EXCLUDE localhost',
       ...(options.args ?? []),
     ],
   });
   try {
     const worker = context.serviceWorkers()[0] ?? (await context.waitForEvent('serviceworker'));
-    // Let the background finish starting first. It reads the saved sesh once as it
-    // starts, and a test that seeds a stand-in sesh before that read would have the
-    // background try to reconnect it.
-    await worker.evaluate(() => undefined);
-    await run(context, new URL(worker.url()).host);
-  } finally {
+    const id = new URL(worker.url()).host;
+    const popup = await context.newPage();
+    await popup.goto(`chrome-extension://${id}/popup.html`);
+    await popup.getByLabel('Host or invite link').fill(origin);
+    const connecting = context.waitForEvent('page');
+    await popup.getByRole('button', { name: 'Connect to host' }).click();
+    const site = await connecting;
+    await expect(site.locator('html')).toHaveAttribute('data-watchsesh-extension', '');
+    await Promise.all([popup.close(), site.close()]);
+    return { profile, context, id };
+  } catch (error) {
     await context.close();
     await rm(profile, { recursive: true, force: true });
+    throw error;
   }
 }
 
@@ -47,22 +81,30 @@ export async function saveSettings(
 ): Promise<void> {
   const popup = await context.newPage();
   await popup.goto(`chrome-extension://${id}/popup.html`);
-  await popup.evaluate(async (data) => {
-    const api = (
-      globalThis as unknown as {
-        chrome: { storage: { local: { set(data: Record<string, unknown>): Promise<void> } } };
-      }
-    ).chrome;
-    await api.storage.local.set(data);
-  }, settings);
+  await popup.evaluate(
+    async (data) => {
+      const api = (
+        globalThis as unknown as {
+          chrome: { storage: { local: { set(data: Record<string, unknown>): Promise<void> } } };
+        }
+      ).chrome;
+      await api.storage.local.set(data);
+    },
+    Object.fromEntries(
+      Object.entries(settings).map(([key, value]) => [
+        ['name', 'sesh'].includes(key)
+          ? 'host:' + encodeURIComponent(fixtureOrigin()) + ':' + key
+          : key,
+        value,
+      ]),
+    ),
+  );
   await popup.close();
 }
 
 /** Finish the host-only website handoff from the player's open Watch together panel. */
 export async function hostCurrentVideo(video: Page, name: string): Promise<void> {
-  const allowed = new URL(process.env['TEST_URL'] ?? 'http://127.0.0.1:8788');
-  if (!['127.0.0.1', 'localhost'].includes(allowed.hostname))
-    throw new Error('Expected a local test host.');
+  const allowed = fixtureOrigin();
   const key = process.env['TEST_SERVICE_ADMIN_KEY'];
   if (!key) throw new Error('Missing isolated Worker owner fixture.');
   const opened = video.context().waitForEvent('page');
@@ -71,10 +113,11 @@ export async function hostCurrentVideo(video: Page, name: string): Promise<void>
     .getByRole('button', { name: 'Host this video' })
     .click();
   const owner = await opened;
-  await owner.waitForURL((url) => url.origin === allowed.origin && url.pathname === '/owner');
+  await owner.waitForURL((url) => url.origin === allowed && url.pathname === '/owner');
   await owner.locator('#owner-key').fill(key);
   await owner.getByRole('button', { name: 'Unlock' }).click();
   await owner.locator('#member-name').fill(name);
   await owner.locator('#room-form button[type="submit"]').click();
+  await owner.waitForURL((url) => url.pathname === '/join' && url.hash.includes('room='));
   await owner.locator('#connect-video').click();
 }

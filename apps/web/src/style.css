@@ -288,7 +288,7 @@ code {
   width: 100%;
 }
 .button-accent {
-  background: var(--tomato);
+  background: #ca4026;
   color: var(--on-tomato);
 }
 :is(.button-light, .button-paper, .button-outline) {
@@ -316,7 +316,7 @@ code {
   transition-timing-function: var(--ease-out);
 }
 .button-accent:not(:disabled, [aria-disabled='true']):hover {
-  background: var(--tomato-hover);
+  background: #b93720;
 }
 :is(.button-light, .button-paper, .button-outline, .theme-toggle):not(
     :disabled,
@@ -3148,6 +3148,10 @@ body[data-view='room'] .site-footer {
   width: 18px;
   height: 18px;
 }
+.demo-motion {
+  margin-inline-start: auto;
+}
+.demo-motion[hidden],
 .demo-tap[hidden] {
   display: none;
 }

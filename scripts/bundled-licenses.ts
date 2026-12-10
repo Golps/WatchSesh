@@ -12,7 +12,7 @@ const noticeFile =
 
 // The published npm tarballs for these versions omit their repository license.
 const upstreamNotices = new Map([
-  ['wxt@0.20.27', 'wxt'],
+  ['wxt@0.21.5', 'wxt'],
   ['@wxt-dev/browser@0.1.43', 'wxt'],
   ['@wxt-dev/browser@0.2.9', 'wxt'],
   ['@webext-core/messaging@3.0.2', 'webext-core'],

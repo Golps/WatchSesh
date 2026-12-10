@@ -43,6 +43,8 @@ export interface PagePlacement {
   watchPage: boolean;
   /** The room plays, but the browser won't start this video until the viewer clicks it. */
   playRefused: boolean;
+  /** The content clock is still ambiguous after a YouTube transition. */
+  reloadHint?: boolean;
   /** This tab’s own video volume; never a room playback command. */
   movieVolume?: number;
 }
@@ -87,6 +89,7 @@ export function readPageMessage(event: MessageEvent): PagePlacement | null {
     docked: docked === true,
     watchPage: watchPage === true,
     playRefused: playRefused === true,
+    ...((event.data as PageMessage).reloadHint === true ? { reloadHint: true } : {}),
   };
 }
 

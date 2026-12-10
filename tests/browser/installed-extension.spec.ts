@@ -1,26 +1,11 @@
-import { test, expect, chromium } from '@playwright/test';
-import { mkdtemp, rm, readFile } from 'node:fs/promises';
+import { test, expect, type BrowserContext } from '@playwright/test';
+import { rm, readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
-import { extension, hostCurrentVideo } from './extension';
+import { fixtureOrigin, hostCurrentVideo, openExtension, roomKey, saveSettings } from './extension';
 
-// TEST_CHROMIUM points at a Chromium binary where Playwright's own isn't installed.
-const browserChoice = process.env['TEST_CHROMIUM']
-  ? { executablePath: process.env['TEST_CHROMIUM'] }
-  : { channel: 'chromium' };
-
-// Exercise the built extension's real background and messaging boundary, not
-// the website demo's stand-ins. Run with the local-origin build and test server.
 test('installed extension preserves join errors across the background boundary', async () => {
-  test.skip(!process.env['TEST_EXTENSION'], 'Requires the local-origin extension build');
-  const profile = await mkdtemp(resolve('.private/integration/browser-'));
-  const context = await chromium.launchPersistentContext(profile, {
-    ...browserChoice,
-    headless: true,
-    args: [`--disable-extensions-except=${extension}`, `--load-extension=${extension}`],
-  });
+  const { profile, context, id } = await openExtension();
   try {
-    const worker = context.serviceWorkers()[0] ?? (await context.waitForEvent('serviceworker'));
-    const id = new URL(worker.url()).host;
     const page = await context.newPage();
     await page.goto(`chrome-extension://${id}/popup.html`);
     const result = await page.evaluate(async () => {
@@ -37,7 +22,6 @@ test('installed extension preserves join errors across the background boundary',
           };
         }
       ).chrome;
-      await api.storage.local.set({ name: 'Test viewer' });
       const tabs = await api.tabs.query({ active: true });
       return api.runtime.sendMessage({
         id: 1,
@@ -59,10 +43,9 @@ test('installed extension preserves join errors across the background boundary',
 const CHAT_FRAME_SELECTOR = 'iframe[src*="chat.html"]';
 
 test('three installed viewers create, join, seek and recover from an ad', async () => {
-  test.skip(!process.env['TEST_EXTENSION'], 'Requires the local-origin extension build');
   test.setTimeout(120_000);
   const profiles: string[] = [];
-  const contexts: Awaited<ReturnType<typeof chromium.launchPersistentContext>>[] = [];
+  const contexts: BrowserContext[] = [];
   type Api = {
     storage: {
       local: {
@@ -74,6 +57,7 @@ test('three installed viewers create, join, seek and recover from an ad', async 
               room?: {
                 code: string;
                 members: unknown[];
+                control: 'host' | 'everyone';
                 timeline: { hold: boolean; pos: number; seq: number; rate: number };
               };
             }
@@ -94,17 +78,10 @@ test('three installed viewers create, join, seek and recover from an ad', async 
       resolve('apps/web/public/media/tears-of-steel-e21563e57d4d.mp4'),
     );
     for (let i = 0; i < 3; i++) {
-      const profile = await mkdtemp(resolve('.private/integration/browser-'));
-      profiles.push(profile);
-      const context = await chromium.launchPersistentContext(profile, {
-        ...browserChoice,
-        headless: true,
-        args: [
-          `--disable-extensions-except=${extension}`,
-          `--load-extension=${extension}`,
-          '--autoplay-policy=no-user-gesture-required',
-        ],
+      const { profile, context, id } = await openExtension({
+        args: ['--autoplay-policy=no-user-gesture-required'],
       });
+      profiles.push(profile);
       contexts.push(context);
       let releaseMedia!: () => void;
       const blockedMedia = new Promise<void>((resolveMedia) => {
@@ -130,31 +107,53 @@ test('three installed viewers create, join, seek and recover from an ad', async 
         } else {
           await route.fulfill({
             contentType: 'text/html',
-            body: `<!doctype html><html><head><title>Playback fixture - YouTube</title><style>body{margin:0;background:#111}#movie_player{position:relative;width:800px;height:450px}video{width:100%;height:100%}.ytp-chrome-bottom{position:absolute;bottom:0;height:48px;width:100%}.ytp-right-controls{position:absolute;right:0;bottom:0;width:200px;height:48px}</style></head><body><ytd-app><ytd-watch-flexy video-id="aqz-KE-bpKQ"><div id="movie_player"><video class="html5-main-video" src="/fixture.mp4" muted preload="auto"></video><div class="ytp-chrome-bottom"><button class="ytp-progress-bar" data-seek="20" onclick="document.querySelector('video').currentTime=Number(this.dataset.seek)">Seek to 20</button><div class="ytp-right-controls"></div></div></div><ytd-watch-metadata><div id="top-row"><div id="owner">Test channel</div></div></ytd-watch-metadata></ytd-watch-flexy></ytd-app></body></html>`,
+            body: `<!doctype html>
+              <html>
+                <head>
+                  <title>Playback fixture - YouTube</title>
+                  <style>
+                    body { margin: 0; background: #111 }
+                    #movie_player { position: relative; width: 800px; height: 450px }
+                    video { width: 100%; height: 100% }
+                    .ytp-chrome-bottom { position: absolute; bottom: 0; height: 48px; width: 100% }
+                    .ytp-right-controls { position: absolute; right: 0; bottom: 0; width: 200px; height: 48px }
+                  </style>
+                </head>
+                <body><ytd-app><ytd-watch-flexy video-id="aqz-KE-bpKQ">
+                  <div id="movie_player">
+                    <video class="html5-main-video" src="/fixture.mp4" muted preload="auto"></video>
+                    <div class="ytp-chrome-bottom">
+                      <span class="ytp-time-duration"></span>
+                      <button class="fixture-pause" onclick="document.querySelector('video').pause()">Pause</button>
+                      <button class="ytp-progress-bar" data-seek="20"
+                        onclick="document.querySelector('video').currentTime=Number(this.dataset.seek)">Seek to 20</button>
+                      <div class="ytp-right-controls"></div>
+                    </div>
+                  </div>
+                  <ytd-watch-metadata><div id="top-row"><div id="owner">Test channel</div></div></ytd-watch-metadata>
+                </ytd-watch-flexy></ytd-app></body>
+              </html>`,
           });
         }
       });
-      const worker = context.serviceWorkers()[0] ?? (await context.waitForEvent('serviceworker'));
-      const id = new URL(worker.url()).host;
       const popup = await context.newPage();
       await popup.goto(`chrome-extension://${id}/popup.html`);
-      await popup.evaluate(
-        async (name) => {
-          const api = (globalThis as unknown as { chrome: Api }).chrome;
-          await api.storage.local.set({ name, theme: 'dark' });
-        },
-        `Viewer ${i + 1}`,
-      );
+      await saveSettings(context, id, { name: `Viewer ${i + 1}`, theme: 'dark' });
       const video = await context.newPage();
       video.on('pageerror', (error) => console.log('fixture error', error.message));
       await video.goto('https://www.youtube.com/watch?v=aqz-KE-bpKQ');
       await expect
         .poll(() => video.locator('video').evaluate((v) => (v as HTMLVideoElement).readyState))
         .toBeGreaterThanOrEqual(3);
-      await video.locator('video').evaluate((v) => (v as HTMLVideoElement).play());
+      await video.locator('video').evaluate(async (v: HTMLVideoElement) => {
+        const duration = Math.floor(v.duration);
+        document.querySelector('.ytp-time-duration')!.textContent =
+          Math.floor(duration / 60) + ':' + String(duration % 60).padStart(2, '0');
+        await v.play();
+      });
       viewers.push({ popup, video, releaseMedia });
     }
-    const send = async (index: number, type: string, data: Record<string, unknown>) => {
+    const send = async (index: number, type: string, data: Record<string, unknown> | 'host') => {
       const result = await viewers[index]!.popup.evaluate(
         async (request) => {
           const api = (globalThis as unknown as { chrome: Api }).chrome;
@@ -163,7 +162,10 @@ test('three installed viewers create, join, seek and recover from an ad', async 
             id: Date.now(),
             timestamp: Date.now(),
             type: request.type,
-            data: { ...request.data, tabId: tabs[0]!.id },
+            data:
+              typeof request.data === 'object'
+                ? { ...request.data, tabId: tabs[0]!.id }
+                : request.data,
           });
         },
         { type, data },
@@ -171,10 +173,10 @@ test('three installed viewers create, join, seek and recover from an ad', async 
       expect(result.err, `${type} must succeed through real extension messaging`).toBeUndefined();
     };
     const room = (index: number) =>
-      viewers[index]!.popup.evaluate(async () => {
+      viewers[index]!.popup.evaluate(async (key) => {
         const api = (globalThis as unknown as { chrome: Api }).chrome;
-        return (await api.storage.local.get('sesh'))['sesh']?.room;
-      });
+        return (await api.storage.local.get(key))[key]?.room;
+      }, roomKey());
     await viewers[0]!.video
       .getByRole('button', { name: 'Watch together', exact: true })
       .click({ timeout: 10_000 });
@@ -184,7 +186,7 @@ test('three installed viewers create, join, seek and recover from an ad', async 
     await send(1, 'popup:join', { code, name: 'Viewer 2' });
     // The third person follows the real website invite, through its content-script
     // bridge and back into the same tab's player. Popup-only tests miss this path.
-    const base = process.env['TEST_URL'] ?? 'http://127.0.0.1:8788';
+    const base = fixtureOrigin();
     await viewers[2]!.video.goto(`${base}/join#room=${code}`);
     await expect(viewers[2]!.video).toHaveURL('https://www.youtube.com/watch?v=aqz-KE-bpKQ', {
       timeout: 30_000,
@@ -280,6 +282,12 @@ test('three installed viewers create, join, seek and recover from an ad', async 
       v.dispatchEvent(new Event('canplay'));
     });
     await expect.poll(async () => (await room(0))?.timeline.hold, { timeout: 15_000 }).toBe(false);
+    // A marker-only ad can reuse the already decoded content and its duration.
+    const adPlayer = viewers[2]!.video.locator('#movie_player');
+    await adPlayer.evaluate((element) => element.classList.add('ad-showing'));
+    await expect.poll(async () => (await room(0))?.timeline.hold, { timeout: 10000 }).toBe(true);
+    await adPlayer.evaluate((element) => element.classList.remove('ad-showing'));
+    await expect.poll(async () => (await room(0))?.timeline.hold, { timeout: 15000 }).toBe(false);
     // Rewind from a different viewer, then recover a real pending media response.
     await viewers[0]!.video
       .locator('.ytp-progress-bar')
@@ -287,10 +295,23 @@ test('three installed viewers create, join, seek and recover from an ad', async 
     await viewers[0]!.video.locator('.ytp-progress-bar').click();
     await expect.poll(async () => (await room(1))?.timeline.pos).toBeLessThan(7);
     await viewers[1]!.video.bringToFront();
+    // A newly joined/positioning decoder is allowed to catch up by itself.
+    // Wait until the guest is actually advancing before stalling its media.
+    const guestDecoder = viewers[1]!.video.locator('video');
+    await expect
+      .poll(
+        () =>
+          guestDecoder.evaluate(
+            (video: HTMLVideoElement) =>
+              !video.seeking && !video.paused && video.currentTime > 6.5 && video.currentTime < 12,
+          ),
+        { timeout: 12000 },
+      )
+      .toBe(true);
     await viewers[1]!.video.locator('video').evaluate((v) => {
       (v as HTMLVideoElement).src = '/buffer.mp4';
     });
-    await expect.poll(async () => (await room(0))?.timeline.hold).toBe(true);
+    await expect.poll(async () => (await room(0))?.timeline.hold, { timeout: 15000 }).toBe(true);
     viewers[1]!.releaseMedia();
     await expect.poll(async () => (await room(0))?.timeline.hold, { timeout: 15_000 }).toBe(false);
     await expect
@@ -333,6 +354,29 @@ test('three installed viewers create, join, seek and recover from an ad', async 
     await viewers[0]!.video.screenshot({ path: '.private/integration/chat-people.png' });
     await people.getByRole('button', { name: 'Close', exact: true }).click();
     await expect(people).toHaveCount(0);
+    // In a paused host-only room, a rejected guest scrub must put their
+    // decoder back even after it has already aligned once to this sequence.
+    await send(0, 'sesh:control', 'host');
+    await expect.poll(async () => (await room(1))?.control).toBe('host');
+    await viewers[0]!.video.locator('.fixture-pause').click();
+    await expect.poll(async () => (await room(0))?.timeline.rate).toBe(0);
+    const hostSeek = viewers[0]!.video.locator('.ytp-progress-bar');
+    await hostSeek.evaluate((button) => button.setAttribute('data-seek', '3'));
+    await hostSeek.click();
+    await expect.poll(async () => (await room(0))?.timeline.pos).toBeCloseTo(3, 0);
+    const guestClock = () => guestDecoder.evaluate((el: HTMLVideoElement) => el.currentTime);
+    await expect.poll(guestClock).toBeCloseTo(3, 0);
+    const paused = (await room(1))!.timeline;
+    const requested = guestDecoder.evaluate(
+      (el: HTMLVideoElement) =>
+        new Promise<number>((done) => {
+          el.addEventListener('seeking', () => done(el.currentTime), { once: true });
+        }),
+    );
+    await viewers[1]!.video.locator('.ytp-progress-bar').click();
+    expect(await requested).toBeCloseTo(20, 0);
+    await expect.poll(guestClock).toBeCloseTo(3, 0);
+    expect((await room(0))!.timeline.seq).toBe(paused.seq);
     for (const index of [2, 1]) {
       await send(index, 'sesh:leave', {});
       await expect.poll(async () => (await room(0))?.members.length).toBe(index);

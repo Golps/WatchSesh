@@ -10,6 +10,10 @@ allowBuilds:
 # Security fix for a transitive dependency until partyserver ships it.
 overrides:
   partyserver>nanoid: ^5.1.16
+  # Firefox development tools still request older parser and matcher ranges.
+  css-what@6: ^8.1.0
+  multimatch>minimatch: ^11.0.8
+  minimatch@3>brace-expansion: ^1.1.21
 
 catalogs:
   default:
