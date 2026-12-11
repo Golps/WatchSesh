@@ -200,7 +200,8 @@ test('a failed chat write stays out of later messages and join history', async (
   const newcomer = new FakeSocket(newSeat(Date.now()), 'newcomer');
   sockets.push(newcomer);
   const reply = await send(server, newcomer, 'join', { code: 'QA234DEFGH', name: 'Alex' });
-  const { chat } = reply?.['value'] as { chat: { text: string }[] };
+  assert.ok(reply?.['ok']);
+  const { chat } = reply['value'] as { chat: { text: string }[] };
   const messages = chat.map((line) => line.text);
   assert.deepEqual(messages, ['Delivered']);
   assert.deepEqual(stored.get('chat'), chat);
