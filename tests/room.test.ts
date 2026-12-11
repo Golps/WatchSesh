@@ -897,3 +897,21 @@ for (const wait of ['ad', 'buffering'] as const) {
     assert.equal(resumed.timeline.at, 10_300 + startLead(room));
   });
 }
+
+for (const first of ['ad', 'buffering'] as const) {
+  test(`a guest joining after a solo ${first} switches reason misses no content`, () => {
+    const second = first === 'ad' ? 'buffering' : 'ad';
+    let room = playingRoom('a');
+    room = step(room, { kind: 'wait', id: 'a', wait: first }, 1_000);
+    room = step(room, { kind: 'wait', id: 'a', wait: second }, 8_000);
+    room = step(room, { kind: 'join', id: 'b', name: 'B', key: 'key-b' }, 9_000);
+    assert.equal(room.timeline.pos, 41);
+    assert.equal(room.timeline.hold, true);
+    assert.equal(member(room, 'a')?.waitSince, 8_000);
+    const deadline = 8_000 + WAIT_LIMIT[second];
+    assert.equal(step(room, { kind: 'tick' }, deadline - 1).timeline.hold, true);
+    const resumed = step(room, { kind: 'tick' }, deadline);
+    assert.equal(resumed.timeline.rate, 1);
+    assert.equal(resumed.timeline.pos, 41);
+  });
+}

@@ -60,9 +60,13 @@ export function checkWait(
   let wait: Wait | null = null;
   if (ad) wait = 'ad';
   else if (loading) wait = 'buffering';
-  else if (video && state.wait === 'buffering') {
-    // Once reported, a stall lasts until the player moves again or, held
-    // paused by the room, has enough data to.
+  else if (
+    video &&
+    !video.ended &&
+    (state.wait === 'buffering' || (state.wait === 'ad' && video.paused))
+  ) {
+    // Returning from an ad can expose metadata before the movie has data.
+    // Keep a paused viewer held until their decoder can actually play.
     const recovered =
       moved ||
       (video.paused && (video.readyState >= HAVE_FUTURE_DATA || hasBufferedContent(video)));

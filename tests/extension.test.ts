@@ -1286,3 +1286,21 @@ test('a pending start follows clock corrections even with the same timeline sequ
   p.advance(1);
   assert.deepEqual(p.taken(), [{ kind: 'play' }]);
 });
+
+test('a paused decoder at the end of an ad needs playable content before resuming', () => {
+  const ad = checkWait(notWaiting, null, true, 0);
+  const video = {
+    paused: true,
+    ended: false,
+    currentTime: 45,
+    readyState: 2,
+    buffered: { length: 0, start: () => 0, end: () => 0 },
+  };
+  const loading = checkWait(ad, video, false, 250);
+  assert.equal(loading.wait, 'buffering');
+  const buffered = { length: 1, start: () => 44, end: () => 49 };
+  assert.equal(checkWait(loading, { ...video, buffered }, false, 500).wait, null);
+  assert.equal(checkWait(ad, { ...video, paused: false }, false, 250).wait, null);
+  assert.equal(checkWait(loading, { ...video, ended: true }, false, 500).wait, null);
+  assert.equal(checkWait(ad, null, false, 250).wait, null);
+});
