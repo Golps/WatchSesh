@@ -140,6 +140,14 @@ export function runWatchPage(
 
   /** Tells the background once when the player is ready on media the room isn't playing. */
   function checkArrival(): void {
+    // A custom readiness gate (YouTube) tracks ad and navigation history on
+    // each sample. Other players can skip probing the DOM for an ad when
+    // there's no new title to report. Sync and wait detection run separately.
+    if (!service.ready) {
+      if (!follow) return;
+      const media = pageMedia();
+      if (!media || media === follow.line.mediaId || media === arrivedAt) return;
+    }
     const state = read();
     if (!follow || !state || state.mediaId === follow.line.mediaId || arrivedAt === state.mediaId)
       return;

@@ -164,13 +164,15 @@ export function youtubeOverlay(): OverlayAdapter {
         video.duration > 0
       );
     },
-    layoutTargets: () =>
-      [
+    layoutTargets: () => {
+      const row = youtubeActionRow();
+      return [
         root(),
-        youtubeActionRow(),
-        youtubeActionRow()?.querySelector('#owner') ?? null,
-        youtubeActionRow()?.querySelector('#actions') ?? null,
-      ].filter((element): element is Element => element !== null),
+        row,
+        row?.querySelector('#owner') ?? null,
+        row?.querySelector('#actions') ?? null,
+      ].filter((element): element is Element => element !== null);
+    },
     mediaKey: () =>
       `${new URL(location.href).searchParams.get('v') ?? ''}:${youtubeVideo()?.currentSrc ?? ''}`,
     layoutKey: () => {
