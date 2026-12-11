@@ -169,9 +169,9 @@ test('the same live call and draft survive folding, rotation and narrow screens'
     expect(await frame.evaluate((node) => node.isConnected)).toBe(true);
     const layout = await page.evaluate(() => {
       const player = document.querySelector('.demo-player')!.getBoundingClientRect();
-      const panel = document.querySelector('.demo-chat')!.getBoundingClientRect();
+      const bounds = document.querySelector('.demo-chat')!.getBoundingClientRect();
       return {
-        stacked: panel.top >= player.bottom - 1,
+        stacked: bounds.top >= player.bottom - 1,
         overflow: document.documentElement.scrollWidth - window.innerWidth,
       };
     });
@@ -181,6 +181,7 @@ test('the same live call and draft survive folding, rotation and narrow screens'
 });
 
 test('reduced motion loads no film or camera footage before opting in', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 640 });
   await page.emulateMedia({ reducedMotion: 'reduce' });
   const clips: string[] = [];
   page.on('request', (request) => {
@@ -189,5 +190,8 @@ test('reduced motion loads no film or camera footage before opting in', async ({
   await page.goto('/#inside');
   await expect(page.locator('.demo-status')).toContainText('Reduced motion');
   await expect(page.frameLocator('.demo-chat').locator('.summary')).toContainText('4 watching');
+  const status = await page.locator('.demo-status').boundingBox();
+  const tap = await page.locator('.demo-tap').boundingBox();
+  expect(status!.y + status!.height).toBeLessThanOrEqual(tap!.y);
   expect(clips).toEqual([]);
 });

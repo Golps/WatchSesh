@@ -1051,6 +1051,9 @@ body[data-view='home'] {
   flex-wrap: wrap;
   color: var(--muted);
 }
+.service-strip .service-name {
+  flex: 0 0 auto;
+}
 .service-strip a {
   text-underline-offset: 4px;
 }
@@ -1319,11 +1322,6 @@ body[data-view='home'] {
 .demo-play.is-paused .demo-icon-pause {
   display: none;
 }
-.demo-controls .demo-open {
-  font-size: 14px;
-  width: auto;
-  padding-inline: 4px;
-}
 .demo-track {
   flex: 1;
   min-width: 0;
@@ -1415,9 +1413,6 @@ body[data-view='home'] {
   .demo-controls {
     gap: 2px;
     padding: 12px 8px 2px;
-  }
-  .demo-controls .demo-open {
-    font-size: 12px;
   }
 }
 @media (min-width: 800px) and (max-height: 700px) {
@@ -2706,7 +2701,7 @@ body[data-view='home'] {
   .service-strip {
     margin-top: 20px;
   }
-  .service-strip > span {
+  .service-strip > span:first-child {
     text-align: center;
     width: 100%;
   }
@@ -2793,6 +2788,18 @@ body[data-view='home'] {
   }
   .room-actions .status-pill {
     margin-right: auto;
+  }
+}
+@media (max-width: 360px) {
+  .room-actions {
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .room-actions .button {
+    padding-inline: 8px;
+  }
+  #copy-invite .icon {
+    display: none;
   }
 }
 /* ---------- Motion ---------- */
@@ -3252,6 +3259,15 @@ body[data-view='home'] {
   max-width: calc(100% - 40px);
   pointer-events: none;
 }
+@media (max-width: 420px) {
+  .demo-status {
+    top: 8px;
+    left: 8px;
+    max-width: calc(100% - 16px);
+    font-size: 13px;
+    padding: 4px 8px;
+  }
+}
 #host.hosting {
   max-width: var(--page);
 }
@@ -3292,10 +3308,6 @@ body[data-view='home'] {
 .owner-panel h2,
 .owner-panel ul {
   margin: 0;
-}
-#return-invite {
-  display: table;
-  margin: 1.25rem auto;
 }
 .error-help {
   color: inherit;

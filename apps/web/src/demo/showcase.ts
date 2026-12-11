@@ -103,7 +103,8 @@ export async function startShowcase(stage: HTMLElement): Promise<void> {
     sync();
     cameras.dispose();
     if (filmUrl) URL.revokeObjectURL(filmUrl);
-    motion.hidden = tap.hidden = restart.hidden = controls.hidden = tools.hidden = true;
+    motion.hidden = tap.hidden = controls.hidden = tools.hidden = true;
+    restart.hidden = false;
     status.textContent = 'Playback unavailable · Room preview';
     status.hidden = false;
   }
@@ -461,13 +462,14 @@ export async function startShowcase(stage: HTMLElement): Promise<void> {
     controls.inert = tools.inert = chat.inert = paused;
     sync();
   }
-  motion.onclick = () => pauseDemo(!frozen);
-  restart.onclick = async () => {
+  motion.addEventListener('click', () => pauseDemo(!frozen));
+  restart.addEventListener('click', async () => {
     restart.disabled = true;
     pauseDemo(true);
     try {
       await reset();
-      await playback.seek(0);
+      if (started && !closed) await playback.seek(0);
+      place(true);
       align();
       paintClock();
       pauseDemo(false);
@@ -476,38 +478,40 @@ export async function startShowcase(stage: HTMLElement): Promise<void> {
     } finally {
       restart.disabled = false;
     }
-  };
-  tap.onclick = () => {
+  });
+  tap.addEventListener('click', () => {
     tap.hidden = true;
     motion.hidden = false;
     motion.focus({ preventScroll: true });
     sync();
     playback.tapToPlay();
     made?.tapToPlay();
-  };
-  play.onclick = () => {
+  });
+  play.addEventListener('click', () => {
     void command(!desiredPlay);
     if (active.size) describe();
     else note.textContent = '';
-  };
-  find('.demo-back').onclick = () => void command(desiredPlay, Math.max(0, video.currentTime - 5));
+  });
+  find('.demo-back').addEventListener('click', () => void command(desiredPlay, Math.max(0, video.currentTime - 5)));
   video.addEventListener('loadedmetadata', () => {
     if (Number.isFinite(video.duration)) scrub.max = String(video.duration);
   });
-  scrub.oninput = () => {
+  scrub.addEventListener('input', () => {
     dragging = true;
     clock.textContent = '0:' + String(Math.floor(scrub.valueAsNumber)).padStart(2, '0');
-  };
-  scrub.onchange = () => {
+  });
+  scrub.addEventListener('change', () => {
     dragging = false;
     void command(desiredPlay, Math.min(scrub.valueAsNumber, Number(scrub.max) - 0.1));
-  };
-  scrub.onpointercancel = scrub.onblur = () => {
+  });
+  const stopDragging = () => {
     dragging = false;
   };
+  scrub.addEventListener('pointercancel', stopDragging);
+  scrub.addEventListener('blur', stopDragging);
   for (const button of buttons) {
     button.dataset.label = button.textContent!.trim();
-    button.onclick = () => experiment(button.dataset.case!);
+    button.addEventListener('click', () => experiment(button.dataset.case!));
   }
 
   // Resizing never remounts an iframe or starts over. A phone can open
@@ -521,7 +525,7 @@ export async function startShowcase(stage: HTMLElement): Promise<void> {
   const place = (revealChat = false) => postPlacement(chat, {
     controlled: true, docked: true, watchPage: true, playRefused: false, revealChat,
   });
-  reveal.onclick = () => place(true);
+  reveal.addEventListener('click', () => place(true));
   window.addEventListener('message', (event) => {
     const layout = readLayout(event, chat);
     if (layout?.kind === 'panel' || layout?.kind === 'launcher') {
@@ -580,6 +584,7 @@ export async function startShowcase(stage: HTMLElement): Promise<void> {
     if (calm.matches && started) pauseDemo(true);
   });
   if (calm.matches) {
+    restart.hidden = false;
     status.textContent = 'Room preview · Reduced motion';
     status.hidden = false;
     tap.hidden = false;
