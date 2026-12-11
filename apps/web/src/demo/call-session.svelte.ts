@@ -29,14 +29,14 @@ export class CallSession {
 
   constructor(options: { withVideo: boolean }) {
     this.withVideo = options.withVideo;
+    this.cameraOn = options.withVideo;
   }
 
   async start(): Promise<void> {
     const call = demoHost().call;
     const sync = () => {
       const feed = call.read();
-      this.localVideo = feed.me?.video ?? null;
-      this.cameraOn = this.localVideo !== null;
+      this.localVideo = this.cameraOn ? (feed.me?.video ?? null) : null;
       this.peers = feed.members.map(({ id, name, video }) => ({
         id,
         name,
@@ -60,6 +60,7 @@ export class CallSession {
 
   setCamera(on: boolean): void {
     this.cameraOn = on;
+    this.localVideo = on ? (demoHost().call.read().me?.video ?? null) : null;
   }
 
   setPeerVolume(memberId: string, value: number): void {

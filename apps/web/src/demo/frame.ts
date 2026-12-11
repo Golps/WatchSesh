@@ -1,5 +1,14 @@
-// Runs first in the demo's chat and call frames. The demo only plays: its
-// frames never take focus from the visitor's page. The chat focuses its
-// composer after sending, which would pull keyboard focus into the frame
-// and, on phones, can scroll the page to it.
-HTMLElement.prototype.focus = function focus(): void {};
+// The demo uses the extension's actual focus and keyboard handling. A visitor
+// sharing the preview can only share the demo itself, never a bogus room.
+import { demoHost } from './host';
+
+document.addEventListener(
+  'click',
+  (event) => {
+    if (!(event.target instanceof Element) || !event.target.closest('button.copy')) return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    void demoHost().send('demo:share', undefined);
+  },
+  true,
+);

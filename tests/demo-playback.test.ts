@@ -151,3 +151,20 @@ test('fallback profiles do not require WebGL, media capture, or camera permissio
     cam.wave(1);
   }
 });
+
+test('a newer seek supersedes a pending one without reporting a failed decoder', async () => {
+  const { video, player, failures } = fixture();
+  const events = new EventTarget();
+  Object.assign(video, {
+    addEventListener: events.addEventListener.bind(events),
+    removeEventListener: events.removeEventListener.bind(events),
+    seeking: true,
+  });
+  const first = player.seek(19);
+  const next = player.seek(3);
+  video.seeking = false;
+  events.dispatchEvent(new Event('seeked'));
+  await Promise.all([first, next]);
+  assert.equal(player.position, 480);
+  assert.equal(failures(), 0);
+});

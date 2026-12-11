@@ -1,0 +1,62 @@
+/* Keep dialogs outside the room panels so either tab can show an invite. */
+.guest-dialog {
+  width: min(430px, calc(100% - 32px));
+  padding: clamp(18px, 5vw, 28px);
+  border: 2.5px solid var(--edge);
+  border-radius: var(--radius-l);
+  background: var(--card);
+  color: var(--text);
+  box-shadow: 4px 4px 0 var(--edge);
+}
+.guest-dialog::backdrop {
+  background: rgb(0 0 0 / 50%);
+}
+.guest-dialog h2 {
+  font-family: var(--font-display);
+  font-size: 26px;
+  line-height: 1.15;
+}
+.guest-dialog :is(p, input, form) {
+  margin-top: 16px;
+}
+.guest-dialog form {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 12px;
+}
+.guest-dialog #invite-host {
+  padding: 12px;
+  background: var(--sunk);
+  border-radius: var(--radius-s);
+  overflow-wrap: anywhere;
+  font-weight: 700;
+}
+@media (max-width: 900px) {
+  #chat-panel {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  #chat-panel .messages {
+    min-height: 0;
+    padding: 12px var(--gutter);
+  }
+  #chat-panel .chat-note {
+    padding: 10px var(--gutter);
+  }
+  #chat-panel .messages-empty {
+    padding: 12px var(--gutter) 0;
+  }
+  #chat-panel .composer {
+    padding: 10px var(--gutter) max(10px, env(safe-area-inset-bottom));
+  }
+  #chat-panel .input {
+    min-width: 0;
+    font-size: 16px;
+  }
+}
+@media (max-width: 400px) {
+  .guest-dialog .button {
+    width: 100%;
+  }
+}

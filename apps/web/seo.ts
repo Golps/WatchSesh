@@ -16,9 +16,9 @@ const NO_INDEX = 'noindex, nofollow';
 const PAGES = {
   '/': {
     view: 'home',
-    title: 'WatchSesh — Movies, shows, videos together',
+    title: 'WatchSesh — Movie night. From anywhere.',
     description:
-      'Host an open-source watch party on your own Cloudflare account. Share a room code or link to sync playback and chat with friends.',
+      'Watch in sync with up to three friends. Host your own watch party on Cloudflare, or join a friend’s room to chat and watch together.',
   },
   '/install': {
     view: 'install',
@@ -155,7 +155,9 @@ export function seoPlugin(origin: string): Plugin {
   const indexable = process.env.WATCHSESH_INDEXABLE !== 'false';
   return {
     name: 'watchsesh-seo',
-    transformIndexHtml(html) {
+    transformIndexHtml(html, { path }) {
+      // The embedded demo frames already declare their own titles and noindex.
+      if (path.startsWith('/demo/')) return html;
       return renderSeo(html, '/', indexable, origin);
     },
     async writeBundle(options) {

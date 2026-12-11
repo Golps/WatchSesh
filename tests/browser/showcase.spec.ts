@@ -116,3 +116,78 @@ test('pause and resume control the film, cameras and chat script together', asyn
   await expect.poll(position).toBeGreaterThan(stoppedAt + 0.2);
   await expect.poll(cameraStates).toEqual([false, false, false, false]);
 });
+
+test('overlapping interruptions respect the last deliberate movie pause', async ({ page }) => {
+  await page.goto('/#inside');
+  const movie = page.locator('.demo-show');
+  const paused = () => movie.evaluate((video: HTMLVideoElement) => video.paused);
+  const button = (name: string) => page.getByRole('button', { name, exact: true });
+  const status = page.frameLocator('.demo-chat').locator('.summary');
+  await expect.poll(paused, { timeout: 20_000 }).toBe(false);
+  await button('Buffering').click();
+  await expect(status).toContainText('Waiting for video');
+  await expect.poll(paused).toBe(true);
+  await button('Ad break').click();
+  await expect(status).toContainText('Ravi’s watching an ad');
+  await button('Recover Emma').click();
+  await expect(status).toContainText('Ravi’s watching an ad');
+  await button('Pause movie').click();
+  await button('End Ravi’s ad').click();
+  await expect(status).toContainText('4 watching together');
+  await expect(button('Play movie')).toBeVisible();
+  expect(await paused()).toBe(true);
+  await button('Play movie').click();
+  await expect.poll(paused).toBe(false);
+});
+
+test('a disconnect preserves the seat before dropping and rejoining', async ({ page }) => {
+  test.setTimeout(55_000);
+  await page.goto('/#inside');
+  const status = page.frameLocator('.demo-chat').locator('.summary');
+  const loss = page.locator('[data-case="lost"]');
+  await expect(loss).toBeVisible({ timeout: 20_000 });
+  await loss.click();
+  await expect(status).toContainText('4 watching together');
+  await expect(status).toContainText('3 watching together', { timeout: 22_000 });
+  await expect(loss).toHaveAttribute('aria-pressed', 'false', { timeout: 10_000 });
+  await expect(status).toContainText('4 watching together');
+});
+
+test('the same live call and draft survive folding, rotation and narrow screens', async ({ page }) => {
+  test.setTimeout(55_000);
+  await page.setViewportSize({ width: 466, height: 678 });
+  await page.goto('/#inside');
+  const panel = page.frameLocator('.demo-chat');
+  const call = panel.locator('iframe[src*="call.html"]');
+  await expect(call).toBeVisible({ timeout: 25_000 });
+  const frame = await call.elementHandle();
+  const draft = panel.getByRole('textbox', { name: 'Message', exact: true });
+  await draft.fill('Save my seat');
+  for (const [width, height] of [[890, 626], [626, 890], [320, 640], [390, 844], [466, 678]] as const) {
+    await page.setViewportSize({ width, height });
+    await expect(draft).toHaveValue('Save my seat');
+    expect(await frame.evaluate((node) => node.isConnected)).toBe(true);
+    const layout = await page.evaluate(() => {
+      const player = document.querySelector('.demo-player')!.getBoundingClientRect();
+      const panel = document.querySelector('.demo-chat')!.getBoundingClientRect();
+      return {
+        stacked: panel.top >= player.bottom - 1,
+        overflow: document.documentElement.scrollWidth - window.innerWidth,
+      };
+    });
+    expect(layout.stacked).toBe(width < 800);
+    expect(layout.overflow).toBeLessThanOrEqual(1);
+  }
+});
+
+test('reduced motion loads no film or camera footage before opting in', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  const clips: string[] = [];
+  page.on('request', (request) => {
+    if (new URL(request.url()).pathname.endsWith('.mp4')) clips.push(request.url());
+  });
+  await page.goto('/#inside');
+  await expect(page.locator('.demo-status')).toContainText('Reduced motion');
+  await expect(page.frameLocator('.demo-chat').locator('.summary')).toContainText('4 watching');
+  expect(clips).toEqual([]);
+});
