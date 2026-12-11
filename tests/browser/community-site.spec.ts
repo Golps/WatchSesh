@@ -136,6 +136,9 @@ test('an owner creates a room and a guest joins with its code and chats', async 
     await expect(friend.locator('#tab-chat')).toHaveAttribute('aria-selected', 'true');
     await expect(friend.locator('#chat-input')).toBeInViewport({ ratio: 1 });
     await expect(friend.locator('#chat-input')).not.toBeFocused();
+    await friend.setViewportSize({ width: 320, height: 580 });
+    await expect(friend.locator('#leave')).toBeInViewport({ ratio: 1 });
+    await friend.setViewportSize({ width: 390, height: 600 });
     await friend.locator('#tab-room').click();
     await expect(friend.locator('#room-main')).toBeVisible();
     await friend.locator('#tab-chat').click();
@@ -474,7 +477,7 @@ test('phone and tablet setup leads with chat, preserving the invite on both layo
   await page.addInitScript(() => {
     Object.defineProperty(navigator, 'userAgent', { value: 'Mobile Safari/604.1' });
   });
-  for (const width of [320, 768]) {
+  for (const width of [320, 382, 385, 594, 669, 768, 951]) {
     await page.setViewportSize({ width, height: 844 });
     await page.goto('/install#room=ABC234DEFG');
     await expect(page.locator('#install-guide')).toBeHidden();

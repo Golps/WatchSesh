@@ -157,7 +157,7 @@ test('the same live call and draft survive folding, rotation and narrow screens'
   page,
 }) => {
   test.setTimeout(55_000);
-  await page.setViewportSize({ width: 466, height: 678 });
+  await page.setViewportSize({ width: 382, height: 580 });
   await page.goto('/#inside');
   const panel = page.frameLocator('.demo-chat');
   const call = panel.locator('iframe[src*="call.html"]');
@@ -166,6 +166,17 @@ test('the same live call and draft survive folding, rotation and narrow screens'
   const draft = panel.getByRole('textbox', { name: 'Message', exact: true });
   await draft.fill('Save my seat');
   for (const [width, height] of [
+    // Safari 27.1 on iPhone Duo, with the browser bars expanded and collapsed.
+    [382, 618],
+    [594, 368],
+    [594, 406],
+    [669, 867],
+    [669, 902],
+    [951, 585],
+    [951, 620],
+    [385, 571],
+    [385, 609],
+    [382, 580],
     [890, 626],
     [626, 890],
     [320, 640],
@@ -178,12 +189,15 @@ test('the same live call and draft survive folding, rotation and narrow screens'
     const layout = await page.evaluate(() => {
       const player = document.querySelector('.demo-player')!.getBoundingClientRect();
       const bounds = document.querySelector('.demo-chat')!.getBoundingClientRect();
+      const tools = document.querySelector('.demo-tools')!.getBoundingClientRect();
       return {
+        closeToPlayer: tools.top >= player.bottom - 1 && tools.bottom <= bounds.top + 1,
         stacked: bounds.top >= player.bottom - 1,
         overflow: document.documentElement.scrollWidth - window.innerWidth,
       };
     });
     expect(layout.stacked).toBe(width < 800);
+    if (width < 800) expect(layout.closeToPlayer).toBe(true);
     expect(layout.overflow).toBeLessThanOrEqual(1);
   }
 });
@@ -201,5 +215,9 @@ test('reduced motion loads no film or camera footage before opting in', async ({
   const status = await page.locator('.demo-status').boundingBox();
   const tap = await page.locator('.demo-tap').boundingBox();
   expect(status!.y + status!.height).toBeLessThanOrEqual(tap!.y);
+  const panel = page.frameLocator('.demo-chat');
+  await panel.getByRole('button', { name: 'Hide chat' }).click();
+  await page.getByRole('button', { name: 'Show chat' }).click();
+  await expect(panel.getByRole('textbox', { name: 'Message' })).toBeVisible();
   expect(clips).toEqual([]);
 });

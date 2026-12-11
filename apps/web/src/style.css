@@ -1388,20 +1388,60 @@ body[data-view='home'] {
   min-height: 44px;
 }
 @media (max-width: 799px) {
-  .demo-stage {
+  /* Keep the scenario controls next to the film and the room status.
+     The live iframe stays mounted across rotation and display changes. */
+  .showcase {
+    display: grid;
     grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: auto clamp(480px, 65svh, 590px);
   }
-  .demo-stage.chat-closed {
-    grid-template-rows: auto;
+  .demo-stage {
+    display: contents;
+  }
+  .demo-player,
+  .demo-chat {
+    border: 2px solid var(--edge);
+    border-radius: 16px;
+    box-shadow: 3px 4px 0 var(--edge);
+  }
+  .demo-tools {
+    grid-row: 3;
+    margin-top: 16px;
+  }
+  .demo-event {
+    grid-row: 4;
+    margin: 8px 0 12px;
+    font-size: 14px;
+    overflow-wrap: anywhere;
+  }
+  .demo-event:empty {
+    min-height: 0;
+  }
+  .experiments {
+    width: 100%;
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .experiments strong {
+    grid-column: 1 / -1;
+  }
+  .demo-tools .text-link {
+    display: none;
+  }
+  .demo-tools .button {
+    min-width: 0;
+    white-space: normal;
+    line-height: 1.15;
   }
   .demo-player {
     aspect-ratio: 16 / 9;
     width: 100%;
   }
   .demo-chat {
-    border-left: 0;
-    border-top: 2px solid var(--edge);
+    height: clamp(480px, 65svh, 590px);
+    grid-row: 5;
+  }
+  .showcase figcaption {
+    grid-row: 6;
   }
   .demo-actions,
   .experiments {
@@ -1415,6 +1455,25 @@ body[data-view='home'] {
   .demo-controls {
     gap: 2px;
     padding: 12px 8px 2px;
+  }
+}
+@media (max-width: 380px) {
+  .demo-tools .button {
+    font-size: 13px;
+    padding-inline: 3px;
+  }
+}
+@media (max-height: 480px) {
+  .site-header {
+    position: static;
+  }
+  #inside,
+  #services,
+  #how {
+    scroll-margin-top: 0;
+  }
+  .demo-player {
+    max-height: 70svh;
   }
 }
 @media (min-width: 800px) and (max-height: 700px) {
@@ -1853,7 +1912,7 @@ body[data-view='home'] {
   justify-content: space-between;
   gap: 12px 16px;
   flex-wrap: wrap;
-  padding: 12px var(--gutter);
+  padding: max(12px, env(safe-area-inset-top)) var(--gutter) 12px;
   border-bottom: 1px solid var(--line);
 }
 .room-id {
@@ -2652,7 +2711,7 @@ body[data-view='home'] {
   .site-header {
     grid-template-columns: minmax(0, 1fr) auto;
     gap: 12px;
-    padding-top: 12px;
+    padding-top: max(12px, env(safe-area-inset-top));
     padding-bottom: 12px;
   }
   .site-header .brand-mark,

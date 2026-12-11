@@ -153,7 +153,7 @@ export async function startShowcase(stage: HTMLElement): Promise<void> {
       publishFeed();
     });
   }
-  async function handleMessage(type: string, data: unknown): Promise<void> {
+  async function handleMessage(type: string, data: unknown): Promise<string | void> {
     if (type === 'sesh:chat') {
       const { text, replyTo } = data as { text: string; replyTo?: string };
       const entry =
@@ -184,9 +184,10 @@ export async function startShowcase(stage: HTMLElement): Promise<void> {
       const link = new URL('/#inside', location.origin).href;
       try {
         await navigator.clipboard.writeText(link);
-        note.textContent = 'Demo link copied.';
+        return 'Demo link copied';
       } catch {
         note.textContent = 'Share this demo link · ' + link;
+        return 'See link below';
       }
     } else if (type === 'sesh:leave') {
       inCall = false;
@@ -196,6 +197,8 @@ export async function startShowcase(stage: HTMLElement): Promise<void> {
         'watchsesh-chat-open': false,
       });
       pauseDemo(true);
+      motion.hidden = tap.hidden = true;
+      restart.hidden = false;
       note.textContent = 'You left the preview. Restart the demo to join again.';
     }
   }
@@ -493,7 +496,7 @@ export async function startShowcase(stage: HTMLElement): Promise<void> {
   function pauseDemo(paused: boolean): void {
     frozen = paused;
     motion.textContent = paused ? 'Resume demo' : 'Pause demo';
-    controls.inert = tools.inert = chat.inert = paused;
+    controls.inert = tools.inert = chat.inert = reveal.inert = paused;
     sync();
   }
   motion.addEventListener('click', () => pauseDemo(!frozen));
@@ -503,7 +506,11 @@ export async function startShowcase(stage: HTMLElement): Promise<void> {
     try {
       await reset();
       if (started && !closed) await playback.seek(0);
-      place(true);
+      if (!closed) {
+        motion.hidden = !started;
+        tap.hidden = started;
+      }
+      place();
       align();
       paintClock();
       pauseDemo(false);
@@ -554,6 +561,7 @@ export async function startShowcase(stage: HTMLElement): Promise<void> {
   // Resizing never remounts an iframe or starts over. A phone can open
   // into two columns while the call, draft and outstanding waits survive.
   let preferred: number | null = null;
+  let grab = 0;
   const fit = () => {
     const dock = dockWidthFor(box.clientWidth, preferred);
     if (dock) box.style.setProperty('--dock', Math.max(300, dock) + 'px');
@@ -575,8 +583,13 @@ export async function startShowcase(stage: HTMLElement): Promise<void> {
       box.classList.toggle('chat-closed', !reveal.hidden);
     }
     const drag = readGesture(event, chat);
-    if (drag?.kind === 'resize' && !drag.start && Number.isFinite(drag.dx)) {
-      const dock = chat.offsetWidth - drag.dx;
+    if (!drag || !box.clientWidth) return;
+    if (drag.start) {
+      grab = drag.dx;
+      return;
+    }
+    if (drag.pointer || drag.dx) {
+      const dock = chat.offsetWidth - drag.dx + (drag.pointer ? grab : 0);
       preferred = Math.max(300, Math.min(dock, box.clientWidth / 2));
       fit();
     }
