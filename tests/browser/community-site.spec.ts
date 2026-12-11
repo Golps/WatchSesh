@@ -471,25 +471,28 @@ test('desktop setup waits for a paired extension before offering synchronized pl
   await expect(page.locator('html')).toHaveAttribute('data-setup-commands', 'status');
 });
 
-test('phone and tablet setup leads with chat, preserving the invite on both layouts', async ({
-  page,
-}) => {
+test('mobile setup keeps the invitation and the chosen step through resizing', async ({ page }) => {
   await page.addInitScript(() => {
     Object.defineProperty(navigator, 'userAgent', { value: 'Mobile Safari/604.1' });
   });
+  await page.setViewportSize({ width: 382, height: 580 });
+  await page.goto('/install#room=ABC234DEFG');
+  await expect(page.locator('#install-guide')).toBeHidden();
+  await page.getByRole('button', { name: 'Show desktop instructions' }).click();
+  await expect(page.getByRole('tab', { name: 'Safari' })).toBeVisible();
+  const connect = page.getByRole('button', { name: 'Connect', exact: true });
+  await connect.click();
   for (const width of [320, 382, 385, 594, 669, 768, 951]) {
-    await page.setViewportSize({ width, height: 844 });
-    await page.goto('/install#room=ABC234DEFG');
-    await expect(page.locator('#install-guide')).toBeHidden();
+    await page.setViewportSize({ width, height: 580 });
+    await expect(connect).toHaveAttribute('aria-current', 'step');
     await expect(page.getByRole('link', { name: 'Return to my room' })).toHaveAttribute(
       'href',
       /\/join#room=ABC234DEFG$/,
     );
-    await page.getByRole('button', { name: 'Show desktop instructions' }).click();
-    await expect(page.getByRole('tab', { name: 'Safari' })).toBeVisible();
-    await page.getByRole('button', { name: 'Connect', exact: true }).click();
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
       width + 1,
     );
   }
+  await page.reload();
+  await expect(page.locator('#install-guide')).toBeHidden();
 });
