@@ -278,7 +278,7 @@ test('owners see the current provider and calling policy before changing it', as
   });
   async function unlock() {
     await page.goto('/owner');
-    await page.getByLabel('Owner key').fill('synthetic browser fixture');
+    await page.getByLabel('Owner key').fill('x'.repeat(32));
     await page.getByRole('button', { name: 'Unlock' }).click();
     await expect(page.locator('#owner-tools')).toBeVisible();
   }
