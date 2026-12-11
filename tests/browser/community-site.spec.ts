@@ -111,6 +111,14 @@ test('an owner creates a room and a guest joins with its code and chats', async 
   const code = new URLSearchParams(invite.hash.slice(1)).get('room')!;
   expect(code).toHaveLength(10);
   expect(page.url()).toBe(invite.href);
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await page.evaluate(() => {
+    Object.defineProperty(navigator, 'clipboard', {
+      value: { writeText: () => new Promise<void>((resolve) => setTimeout(resolve, 0)) },
+    });
+  });
+  await page.locator('#copy-invite').click();
+  await expect(page.locator('#notice')).toContainText('Invite copied');
   const persisted = await page.evaluate(() =>
     [location.href, ...Object.values(localStorage), ...Object.values(sessionStorage)].join('|'),
   );
@@ -127,6 +135,11 @@ test('an owner creates a room and a guest joins with its code and chats', async 
     await friend.locator('#chat-input').fill('Ready to watch');
     await friend.locator('#chat-input').press('Enter');
     await expect(page.locator('#messages')).toContainText('Ready to watch');
+    await expect(friend.locator('.chat-note')).toContainText('last 50 messages');
+    await friend.locator('#chat-input').fill('Private draft');
+    await friend.locator('#leave').click();
+    await expect(friend.locator('#chat-input')).toHaveValue('');
+    await expect(friend.locator('#messages')).toBeEmpty();
   } finally {
     await guest.close();
   }

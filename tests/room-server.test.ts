@@ -187,3 +187,21 @@ test('members whose connections went with a restart are missed instead of holdin
   await server.onAlarm();
   assert.equal(members().length, 2);
 });
+
+test('a failed chat write stays out of later messages and join history', async () => {
+  const { server, socket, sockets, storage, stored } = await roomWith({ now: allowed });
+  const put = storage.put;
+  storage.put = async () => {
+    throw new Error('storage is full');
+  };
+  assert.equal((await send(server, socket, 'chat', { text: 'Failed' }))?.['ok'], false);
+  storage.put = put;
+  assert.equal((await send(server, socket, 'chat', { text: 'Delivered' }))?.['ok'], true);
+  const newcomer = new FakeSocket(newSeat(Date.now()), 'newcomer');
+  sockets.push(newcomer);
+  const reply = await send(server, newcomer, 'join', { code: 'QA234DEFGH', name: 'Alex' });
+  const { chat } = reply?.['value'] as { chat: { text: string }[] };
+  const messages = chat.map((line) => line.text);
+  assert.deepEqual(messages, ['Delivered']);
+  assert.deepEqual(stored.get('chat'), chat);
+});

@@ -424,8 +424,9 @@ export class SeshRoom extends Server<Env> {
           text: request.args.text,
           at: now,
         };
-        this.#chat = [...this.#chat, line].slice(-RECENT_CHAT_KEPT);
-        await this.ctx.storage.put(RECENT_CHAT, this.#chat);
+        const chat = [...this.#chat, line].slice(-RECENT_CHAT_KEPT);
+        await this.ctx.storage.put(RECENT_CHAT, chat);
+        this.#chat = chat;
         this.#tell({ ev: 'chat', line });
         return done();
       }

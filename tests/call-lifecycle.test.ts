@@ -18,7 +18,7 @@ const media = () => ({
   toggleBroadcasting() {},
 });
 
-function setup(t: TestContext, heartbeat = 45_000) {
+function setup(t: TestContext, heartbeat = 45_000, startMuted = false) {
   let state = {
     link: 'on',
     membership: { code: 'ABC234DEFG', memberId: 'me', token: 'secret' },
@@ -78,6 +78,7 @@ function setup(t: TestContext, heartbeat = 45_000) {
   });
   const { CallSession: Session } = loadRuntime<{ CallSession: typeof CallSession }>(source, {
     'webrtc-adapter': {},
+    './frame-messages': { takeCallStart: () => ({ withVideo: false, startMuted }) },
     'partytracks/client': { getMic: () => mic, getCamera: () => camera, PartyTracks },
     '@watchsesh/shared': {
       CALL_HEARTBEAT_MS: heartbeat,
@@ -325,4 +326,17 @@ test('the granted microphone stays open, mute uses the same track, and leave rel
   assert.equal(h.call.error?.code, 'C05');
   h.call.leave();
   assert.equal(h.stopped(), 1);
+});
+
+test('a restored call publishes only muted audio until explicit unmute', async (t) => {
+  const h = setup(t, 45_000, true);
+  h.allow();
+  await h.call.start();
+  await flush();
+  assert.equal(h.track.enabled, false);
+  assert.equal(h.call.cameraOn, false);
+  assert.equal(h.pushes(), 1);
+  assert.equal((h.writes[0] as { muted: boolean }).muted, true);
+  h.call.toggleMute();
+  assert.equal(h.track.enabled, true);
 });

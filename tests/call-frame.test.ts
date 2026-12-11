@@ -63,3 +63,24 @@ test('call state messages reject the wrong frame and malformed values', () => {
     null,
   );
 });
+
+test('only a fresh join can enable devices, even when just the call frame reloads', () => {
+  for (const mode of ['voice', 'video']) {
+    api.rememberCallStart!(mode);
+    const url = new URL(api.callFrameUrl!(mode === 'video'), 'https://extension.test');
+    const frame = {
+      frameElement: {},
+      location: url,
+      history: { replaceState: () => (url.hash = '') },
+    };
+    const start = api.takeCallStart!(frame);
+    assert.equal(start.withVideo, mode === 'video');
+    assert.equal(start.startMuted, false);
+    const reload = api.takeCallStart!(frame);
+    assert.equal(reload.startMuted, true);
+    assert.equal(reload.withVideo, false);
+    assert.equal(api.callFrameUrl!(mode === 'video'), '/call.html');
+  }
+  const standalone = { frameElement: null, location: { hash: '#video' } };
+  assert.equal(api.readCallStart!(standalone).startMuted, true);
+});

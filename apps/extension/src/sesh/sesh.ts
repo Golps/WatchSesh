@@ -113,7 +113,7 @@ export class Sesh {
         this.#wait ??= await recallWait();
         await updateSesh((state) => ({ ...state, link: 'reconnecting' }));
         await requireServiceAccess(true);
-        this.#link = this.#connect(membership.code);
+        this.#link = this.#connect(membership.code, true);
       }
     });
   }
@@ -360,23 +360,35 @@ export class Sesh {
 
   // --- the link ------------------------------------------------------------------
 
-  #connect(code: string): RoomLink {
+  #connect(code: string, resuming = false): RoomLink {
+    // A join reply can arrive well before tab selection and storage finish. Keep
+    // subsequent events in wire order behind that admission, including a reopen.
+    // RoomLink still settles request replies immediately, outside this queue.
+    const enqueue = (work: () => Promise<void>) => {
+      if (this.#link !== link) return;
+      void this.#run(async () => {
+        if (this.#link === link) await work();
+      });
+    };
+    let firstOpen = !resuming;
+    let generation = 0;
     const link: RoomLink = new RoomLink(code, {
       opened: () => {
-        // The first open belongs to `join`; later ones are reconnects.
-        void readSesh().then(({ membership }) => {
-          if (membership && this.#link === link) void this.#run(() => this.#rejoin(link));
+        const current = ++generation;
+        if (firstOpen) {
+          firstOpen = false;
+          return;
+        }
+        enqueue(async () => {
+          if (current === generation) await this.#rejoin(link);
         });
       },
       dropped: () => {
-        if (this.#link === link) void updateSesh((state) => ({ ...state, link: 'reconnecting' }));
+        generation++;
+        if (!firstOpen) enqueue(() => updateSesh((state) => ({ ...state, link: 'reconnecting' })));
       },
-      refused: (why) => {
-        if (this.#link === link) void this.#run(() => this.#end(why));
-      },
-      event: (event) => {
-        if (this.#link === link) void this.#hear(event);
-      },
+      refused: (why) => enqueue(() => this.#end(why)),
+      event: (event) => enqueue(() => this.#hear(event)),
     });
     return link;
   }
@@ -503,9 +515,9 @@ export class Sesh {
           ),
         ]);
       case 'removed':
-        return this.#run(() => this.#end('J14'));
+        return this.#end('J14');
       case 'closed':
-        return this.#run(() => this.#end('J08'));
+        return this.#end('J08');
     }
   }
 

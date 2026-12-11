@@ -23,6 +23,7 @@ export class RoomClient {
   readonly #socket: PartySocket;
   readonly #requests: Requests;
   #admitted = false;
+  #generation = 0;
   #closed = false;
   #endReason: ErrorCode | null = null;
   readonly #opening = new Set<(error?: WatchSeshError) => void>();
@@ -58,6 +59,7 @@ export class RoomClient {
       else if (frame.ev === 'closed') this.#end('J08');
     });
     this.#socket.addEventListener('close', (event: CloseEvent) => {
+      this.#generation++;
       this.#requests.failAll('N02');
       if (this.#closed) return;
       // Refusals close with a short code as the reason; anything else reconnects.
@@ -65,7 +67,12 @@ export class RoomClient {
       else callbacks.status('reconnecting');
     });
     this.#socket.addEventListener('open', () => {
-      if (this.#admitted) void this.#watch().catch((error: unknown) => this.#fail(error));
+      if (!this.#admitted || this.#closed) return;
+      const generation = this.#generation;
+      void this.#watch().catch((error: unknown) => {
+        // A second drop cancels the pending watch. The next open owns recovery.
+        if (!this.#closed && generation === this.#generation) this.#fail(error);
+      });
     });
   }
 
@@ -92,11 +99,14 @@ export class RoomClient {
   }
 
   async #watch(): Promise<void> {
+    const generation = this.#generation;
     const room = await this.#ask('watch', {
       code: this.code,
       name: this.name,
       ...(this.#password ? { password: this.#password } : {}),
     });
+    if (this.#closed || generation !== this.#generation)
+      throw new WatchSeshError(this.#endReason ?? 'N02');
     this.#admitted = true;
     this.#show(room);
     this.callbacks.status('live');

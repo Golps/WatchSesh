@@ -17,8 +17,33 @@ export function postToSidebar(message: Payload): void {
   window.parent.postMessage({ source: 'watchsesh-call', ...message }, '*');
 }
 
+// A freshly accepted call is local to this sidebar document. A restored
+// sidebar still joins the same call, but cannot reuse the saved device choice.
+let pending: 'voice' | 'video' | null = null;
+
+export function rememberCallStart(mode: typeof pending): void {
+  pending = mode;
+}
+
 export function callFrameUrl(withVideo: boolean): string {
-  return browser.runtime.getURL(`/call.html${withVideo ? '?video=1' : ''}`);
+  const url = browser.runtime.getURL('/call.html');
+  const mode = pending;
+  pending = null;
+  if (!mode) return url;
+  return url + (withVideo && mode === 'video' ? '#video' : '#voice');
+}
+
+/** Only a same-origin parent can start a call with live devices. */
+export function readCallStart(frame: Window) {
+  const choice = frame.frameElement ? frame.location.hash : '';
+  return { withVideo: choice === '#video', startMuted: choice !== '#voice' && choice !== '#video' };
+}
+
+/** Consume the choice before requesting devices so a reload cannot replay it. */
+export function takeCallStart(frame: Window) {
+  const choice = readCallStart(frame);
+  if (frame.location.hash) frame.history.replaceState(null, '', frame.location.pathname);
+  return choice;
 }
 
 /** Reads a message from the given call frame, ignoring everything else on the page. */

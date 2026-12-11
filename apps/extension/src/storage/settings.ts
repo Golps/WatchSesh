@@ -1,5 +1,6 @@
 import { storage } from 'wxt/utils/storage';
 import { hostItem } from './host';
+import { rememberCallStart } from '../call/frame-messages';
 import {
   cleanName,
   friendlyName,
@@ -34,11 +35,22 @@ export const noticeSounds = storage.defineItem<{ chat: boolean }>('local:watchse
   fallback: { chat: true },
 });
 /** Resume only the same explicitly joined call after its player document navigates. */
-export const callIntent = hostItem<{
+type CallIntent = {
   code: string;
   memberId: string;
   mode: 'voice' | 'video';
-} | null>('local:watchsesh-call-intent', { fallback: null });
+};
+const savedCall = hostItem<CallIntent | null>('local:watchsesh-call-intent', { fallback: null });
+export const callIntent = {
+  getValue: () => savedCall.getValue(),
+  watch: (changed: (value: CallIntent | null) => void) => savedCall.watch(changed),
+  setValue(value: CallIntent | null) {
+    // Only the sidebar that just accepted the call can start with live devices.
+    // Reading a saved intent or watching another tab's write cannot do that.
+    rememberCallStart(value?.mode ?? null);
+    return savedCall.setValue(value);
+  },
+};
 
 /** Local listening levels; never change another member's microphone. */
 export const peopleVolumes = hostItem<{

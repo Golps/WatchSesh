@@ -25,6 +25,7 @@ import { peopleVolumes, savePeopleVolume } from '../storage/settings';
 import { requireServiceAccess } from '../utils/service-access';
 import { LatestWriter } from '../utils/latest-writer';
 import { SpeakingMeter } from './speaking';
+import { takeCallStart } from './frame-messages';
 import {
   initialQuality,
   LinkStats,
@@ -158,7 +159,9 @@ export class CallSession {
   #heartbeat: ReturnType<typeof setInterval> | null = null;
 
   constructor(options: { withVideo: boolean }) {
-    this.#withVideo = options.withVideo;
+    const start = takeCallStart(window);
+    this.muted = start.startMuted;
+    this.#withVideo = options.withVideo && start.withVideo;
   }
 
   async start(): Promise<void> {
@@ -294,8 +297,9 @@ export class CallSession {
     const track = stream.getAudioTracks()[0];
     if (!track) throw new Error('Microphone unavailable');
     this.#releaseMicrophone();
+    // Disable the track before the publisher or the speaking meter can observe it.
+    track.enabled = !this.muted;
     this.#microphone = track;
-    this.muted = false;
     track.addEventListener(
       'ended',
       () => {
@@ -310,11 +314,16 @@ export class CallSession {
     if (this.#identity) this.speaking.watch(this.#identity.memberId, track);
   }
 
-  async retryMicrophone(): Promise<void> {
+  async retryMicrophone(unmute = false): Promise<void> {
     if (this.status !== 'live' || this.#acquiringMic) return;
     this.#acquiringMic = true;
     try {
       await this.#acquireMicrophone();
+      const track = this.#microphone;
+      if (unmute && track?.readyState === 'live') {
+        track.enabled = true;
+        this.muted = false;
+      }
       if (this.error?.code === 'C05') this.error = null;
       this.#publish();
     } catch {
@@ -327,7 +336,7 @@ export class CallSession {
   toggleMute(): void {
     const track = this.#microphone;
     if (!track || track.readyState === 'ended') {
-      void this.retryMicrophone();
+      void this.retryMicrophone(true);
       return;
     }
     track.enabled = !track.enabled;
