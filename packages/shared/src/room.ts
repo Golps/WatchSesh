@@ -660,6 +660,8 @@ function undoStopPause(room: Room, id: string, now: number): Room {
   if (line.rate === 1 || line.hold || line.by !== id || now - line.at > STOP_PAUSE_WINDOW) {
     return room;
   }
+  // Undo only this pause. A peer still waiting for media must keep the room held.
+  if (isHeld(room)) return changeTimeline(room, { ...line, hold: true, by: null });
   // Nobody pressed play, so `by` is the room and the chat says nothing.
   return changeTimeline(room, { ...line, rate: 1, at: now + startLead(room), by: null });
 }

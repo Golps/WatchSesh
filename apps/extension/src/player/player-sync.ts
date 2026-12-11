@@ -205,7 +205,10 @@ export class PlayerSync {
         if (video && !video.paused === press.latest) this.#sendPress(next, video, next.line.seq);
       }
     }
-    if (changed || firstPeer) this.tick();
+    // Clock samples can move a pending start without a new timeline sequence.
+    const retime = this.#startTimer !== null && previous?.offset !== next.offset;
+    if (retime || changed) this.#cancelStart();
+    if (retime || changed || firstPeer) this.tick();
   }
 
   stop(): void {
@@ -412,6 +415,8 @@ export class PlayerSync {
     const reachable = seekableAt(ranges, want.pos);
 
     if (!want.playing) {
+      // The retry backoff applies only to attempts at the same uninterrupted play.
+      this.#lastPlayTry = -Infinity;
       if (!follow.alone) this.#needsGroupAlignment = false;
       this.#release();
       this.#moved = null;
@@ -535,7 +540,7 @@ export class PlayerSync {
   // Browsers throttle timers in hidden tabs, so a hidden player may start late;
   // the next tick then catches it up with a seek.
   #scheduleStart(line: Timeline, offset: number): void {
-    if (this.#startFor === line.seq) return;
+    if (this.#startFor === line.seq && this.#startTimer !== null) return;
     this.#cancelStart();
     this.#startFor = line.seq;
     this.#startTimer = setTimeout(
@@ -543,7 +548,7 @@ export class PlayerSync {
         this.#startTimer = null;
         if (this.#follow?.line.seq === line.seq) this.tick();
       },
-      Math.max(0, line.at - offset - Date.now()),
+      Math.max(0, Math.ceil(line.at - offset - Date.now())),
     );
   }
 

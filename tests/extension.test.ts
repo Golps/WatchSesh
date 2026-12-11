@@ -1258,3 +1258,31 @@ test('a page always tells its first reading, so a reload mid-ad releases the roo
   assert.deepEqual(told, [null, 'ad', null]);
   stop();
 });
+
+test('a quick pause and scheduled resume do not inherit a previous play retry timer', (t) => {
+  const p = fakePlayer(t);
+  p.follow(line({ rate: 1 }));
+  assert.deepEqual(p.taken(), [{ kind: 'play' }]);
+  p.sync.noticed('play');
+  p.advance(100);
+  p.follow(line({ seq: 2, pos: 0.1, at: 100 }));
+  assert.deepEqual(p.taken(), [{ kind: 'pause' }]);
+  p.sync.noticed('pause');
+  p.follow(line({ seq: 3, pos: 0.1, at: 350, rate: 1 }));
+  p.advance(249);
+  assert.deepEqual(p.taken(), []);
+  p.advance(1);
+  assert.deepEqual(p.taken(), [{ kind: 'play' }]);
+});
+
+test('a pending start follows clock corrections even with the same timeline sequence', (t) => {
+  const p = fakePlayer(t);
+  const cue = line({ rate: 1, at: 500 });
+  p.follow(cue);
+  p.advance(100);
+  p.sync.follow({ line: cue, offset: 149.5, mayControl: true, alone: false });
+  p.advance(250);
+  assert.deepEqual(p.taken(), []);
+  p.advance(1);
+  assert.deepEqual(p.taken(), [{ kind: 'play' }]);
+});

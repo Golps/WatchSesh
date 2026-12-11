@@ -877,3 +877,23 @@ test('a player the room stopped waiting for is shown as behind until it recovers
   room = step(room, { kind: 'wait', id: 'b', wait: null }, 31_000);
   assert.equal(viewOf(room, 1, 31_000).members[1]?.behind, undefined);
 });
+
+for (const wait of ['ad', 'buffering'] as const) {
+  test(`a stopped stream cannot override an active ${wait} wait`, () => {
+    let room = playingRoom('a', 'b');
+    room = step(
+      room,
+      { kind: 'intent', id: 'b', intent: intent({ pos: 50, playing: false, at: 10_000 }) },
+      10_000,
+    );
+    room = step(room, { kind: 'wait', id: 'a', wait }, 10_100);
+    room = step(room, { kind: 'stopped', id: 'b' }, 10_200);
+    assert.equal(room.timeline.rate, 0);
+    assert.equal(room.timeline.hold, true);
+    assert.equal(room.timeline.by, null);
+    const resumed = step(room, { kind: 'wait', id: 'a', wait: null }, 10_300);
+    assert.equal(resumed.timeline.rate, 1);
+    assert.equal(resumed.timeline.pos, 50);
+    assert.equal(resumed.timeline.at, 10_300 + startLead(room));
+  });
+}
