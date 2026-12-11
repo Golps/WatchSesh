@@ -9,6 +9,8 @@ const SAMPLE_MS = 50;
 /** Tracks who is talking from their audio level, for the rings in the call strip. */
 export class SpeakingMeter {
   readonly active = new SvelteSet<string>();
+  // Analysers fill the whole buffer and are read one at a time.
+  readonly #samples = new Float32Array(2048);
   #context: AudioContext | null = null;
   #sources = new Map<
     string,
@@ -24,9 +26,9 @@ export class SpeakingMeter {
       void this.#context.resume().catch(() => undefined);
       const source = this.#context.createMediaStreamSource(new MediaStream([track]));
       const analyser = this.#context.createAnalyser();
-      analyser.fftSize = 2048;
+      analyser.fftSize = this.#samples.length;
       source.connect(analyser);
-      this.#sources.set(id, { source, analyser, lastHeard: 0 });
+      this.#sources.set(id, { source, analyser, lastHeard: -Infinity });
       this.#timer ??= setInterval(() => this.#sample(), SAMPLE_MS);
     } catch {
       this.active.delete(id);
@@ -39,19 +41,21 @@ export class SpeakingMeter {
     entry.source.disconnect();
     this.#sources.delete(id);
     this.active.delete(id);
+    if (!this.#sources.size && this.#timer !== null) {
+      clearInterval(this.#timer);
+      this.#timer = null;
+    }
   }
 
   stop(): void {
     for (const id of this.#sources.keys()) this.unwatch(id);
-    if (this.#timer !== null) clearInterval(this.#timer);
-    this.#timer = null;
     void this.#context?.close().catch(() => undefined);
     this.#context = null;
   }
 
   #sample(): void {
     const now = performance.now();
-    const samples = new Float32Array(2048);
+    const samples = this.#samples;
     for (const [id, entry] of this.#sources) {
       entry.analyser.getFloatTimeDomainData(samples);
       let sum = 0;

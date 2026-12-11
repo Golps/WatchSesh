@@ -155,6 +155,10 @@ const viewFocus: Record<View, string> = {
   host: 'host-title',
 };
 function show(next: View, focus = true): void {
+  if (view === 'room' && next !== 'room') {
+    input('chat-input').value = '';
+    element('messages').replaceChildren();
+  }
   view = next;
   for (const id of [
     'home',
@@ -517,6 +521,7 @@ async function enterRoom(code: string, name: string, create?: NewSesh): Promise<
   client?.close();
   snapshot = null;
   unread = 0;
+  input('chat-input').value = '';
   element('chat-unread').hidden = true;
   element('messages').replaceChildren();
   element('messages-empty').hidden = false;
@@ -725,14 +730,16 @@ element<HTMLFormElement>('room-form').addEventListener('submit', async (event) =
 
 async function copyInvite(event: MouseEvent): Promise<void> {
   if (!snapshot) return;
+  const button = event.currentTarget as HTMLElement;
   try {
     await navigator.clipboard.writeText(inviteUrl(snapshot.code));
-    pop(event.currentTarget as HTMLElement);
-    notify('Invite copied. Send it to your group.');
   } catch {
     input('invite-link').select();
     notify('Copy the invite link to share it with your group.');
+    return;
   }
+  notify('Invite copied. Send it to your group.');
+  pop(button);
 }
 element('copy-invite').addEventListener('click', copyInvite);
 element('copy-invite-ticket').addEventListener('click', copyInvite);
@@ -796,15 +803,18 @@ element<HTMLFormElement>('chat-form').addEventListener('submit', async (event) =
   const field = input('chat-input');
   const text = field.value.trim();
   if (!text || !client) return;
+  const sending = client;
   field.disabled = true;
   try {
-    await client.chat(text);
-    field.value = '';
+    await sending.chat(text);
+    if (client === sending) field.value = '';
   } catch (error) {
-    if (view === 'room') notifyError(error, 'S01');
+    if (client === sending && view === 'room') notifyError(error, 'S01');
   } finally {
-    field.disabled = element('reconnect-banner').hidden === false;
-    field.focus();
+    if (client === sending) {
+      field.disabled = !element('reconnect-banner').hidden;
+      field.focus();
+    }
   }
 });
 element('leave').addEventListener('click', async () => {

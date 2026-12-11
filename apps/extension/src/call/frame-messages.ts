@@ -1,14 +1,9 @@
 import { browser } from 'wxt/browser';
 
-/**
- * The call frame reports layout, profile and camera state to its sidebar.
- * Camera commands require the exact parent window and extension origin, so
- * the streaming website cannot steer the call.
- */
+/** The call frame owns its device controls. The sidebar handles layout and profiles. */
 type Payload =
   | { type: 'size'; height: number }
   | { type: 'ended' }
-  | { type: 'media'; cameraOn: boolean }
   | { type: 'profile'; memberId: string };
 
 export type CallFrameMessage = Payload & { source: 'watchsesh-call' };
@@ -17,8 +12,23 @@ export function postToSidebar(message: Payload): void {
   window.parent.postMessage({ source: 'watchsesh-call', ...message }, '*');
 }
 
-export function callFrameUrl(withVideo: boolean): string {
-  return browser.runtime.getURL(`/call.html${withVideo ? '?video=1' : ''}`);
+/** A saved membership never carries the one-use device choice from a join click. */
+export function callFrameUrl(mode?: 'voice' | 'video'): string {
+  const url = browser.runtime.getURL('/call.html');
+  return mode ? `${url}#${mode}` : url;
+}
+
+/** Only a same-origin parent can start a call with live devices. */
+export function readCallStart(frame: Window) {
+  const choice = frame.frameElement ? frame.location.hash : '';
+  return { withVideo: choice === '#video', startMuted: choice !== '#voice' && choice !== '#video' };
+}
+
+/** Consume the choice before requesting devices so a reload cannot replay it. */
+export function takeCallStart(frame: Window) {
+  const choice = readCallStart(frame);
+  if (frame.location.hash) frame.history.replaceState(null, '', frame.location.pathname);
+  return choice;
 }
 
 /** Reads a message from the given call frame, ignoring everything else on the page. */
@@ -51,23 +61,5 @@ export function readCallFrameMessage(
     payload.memberId.length <= 128
   )
     return payload as CallFrameMessage;
-  if (payload.type === 'media' && typeof payload.cameraOn === 'boolean')
-    return payload as CallFrameMessage;
   return null;
-}
-
-/** Only the same-origin extension sidebar may control the call frame. */
-export function readSidebarCommand(
-  event: MessageEvent,
-  parent: MessageEventSource,
-  origin: string,
-): 'camera' | null {
-  if (event.source !== parent || event.origin !== origin) return null;
-  const data: unknown = event.data;
-  return data !== null &&
-    typeof data === 'object' &&
-    (data as { source?: unknown }).source === 'watchsesh-sidebar' &&
-    (data as { type?: unknown }).type === 'camera'
-    ? 'camera'
-    : null;
 }

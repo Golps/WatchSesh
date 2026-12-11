@@ -1,6 +1,12 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { openRoom, step, type Room } from '../packages/shared/src/index';
+import {
+  CUE_LIMIT,
+  RECONNECT_GRACE,
+  openRoom,
+  step,
+  type Room,
+} from '../packages/shared/src/index';
 import { newSeat, SOCKETS_PER_ROOM, WATCHERS_PER_ROOM } from '../apps/server/src/seat';
 import { FakeSocket, roomWith, type Inspect } from './helpers/fake-room';
 
@@ -186,4 +192,86 @@ test('members whose connections went with a restart are missed instead of holdin
   assert.equal(members().length, 2);
   await server.onAlarm();
   assert.equal(members().length, 2);
+});
+
+test('a failed chat write stays out of later messages and join history', async () => {
+  const { server, socket, sockets, storage, stored } = await roomWith({ now: allowed });
+  const put = storage.put;
+  storage.put = async () => {
+    throw new Error('storage is full');
+  };
+  assert.equal((await send(server, socket, 'chat', { text: 'Failed' }))?.['ok'], false);
+  storage.put = put;
+  assert.equal((await send(server, socket, 'chat', { text: 'Delivered' }))?.['ok'], true);
+  const newcomer = new FakeSocket(newSeat(Date.now()), 'newcomer');
+  sockets.push(newcomer);
+  const reply = await send(server, newcomer, 'join', { code: 'QA234DEFGH', name: 'Alex' });
+  assert.ok(reply?.['ok']);
+  const { chat } = reply['value'] as { chat: { text: string }[] };
+  const messages = chat.map((line) => line.text);
+  assert.deepEqual(messages, ['Delivered']);
+  assert.deepEqual(stored.get('chat'), chat);
+});
+
+test('a due seek resumes before call cleanup contacts the provider', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: 100_000 });
+  const stored = new Map<string, unknown>();
+  const key = 'retired-call:old-session';
+  stored.set(key, { at: Date.now(), attempts: 0, generation: 'first' });
+  const { server, socket, sockets } = await roomWith({ now: allowed }, stored, {
+    REALTIME_SFU_APP_ID: 'fixture',
+    REALTIME_SFU_APP_TOKEN: 'fixture',
+  });
+  const peer = new FakeSocket(newSeat(Date.now()), 'peer');
+  sockets.push(peer);
+  const join = await send(server, peer, 'join', { code: 'QA234DEFGH', name: 'Alex' });
+  assert.equal(join?.['ok'], true);
+  assert.equal(socket.sent.at(-1)?.['ev'], 'room');
+  const seek = await send(server, socket, 'intent', {
+    mediaId: '1',
+    pos: 60,
+    playing: true,
+    rolling: false,
+    at: Date.now(),
+  });
+  assert.equal(seek?.['ok'], true);
+  assert.equal(peer.sent.at(-1)?.['ev'], 'timeline');
+  const clock = () => (stored.get('sesh') as { room: Room }).room.timeline;
+  assert.equal(clock().hold, true);
+  const messages = peer.sent.length;
+  await send(server, socket, 'measure', { roundTrip: 300 });
+  await send(server, socket, 'ready', { seq: clock().seq });
+  assert.equal(peer.sent.length, messages);
+
+  let rateAtCleanup: number | undefined;
+  t.mock.method(globalThis, 'fetch', async () => {
+    rateAtCleanup = clock().rate;
+    return new Response(null, { status: 404 });
+  });
+  t.mock.timers.tick(CUE_LIMIT.seek);
+  await server.onAlarm();
+  assert.equal(rateAtCleanup, 1);
+  assert.equal(stored.has(key), false);
+  assert.equal(peer.sent.length, messages + 1);
+  assert.equal(peer.sent.at(-1)?.['ev'], 'timeline');
+});
+
+test('a late alarm cannot extend an expired reconnect slot', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: 100_000 });
+  const { server, sockets } = await roomWith({ now: allowed });
+  const join = { code: 'QA234DEFGH', name: 'Alex' };
+  const first = new FakeSocket(newSeat(Date.now()), 'first');
+  sockets.push(first);
+  const answer = await send(server, first, 'join', join);
+  assert.ok(answer);
+  assert.equal(answer['ok'], true);
+  const { token } = answer['value'] as { token: string };
+  first.readyState = 3;
+  await server.onClose(first as never);
+  t.mock.timers.tick(RECONNECT_GRACE);
+  const next = new FakeSocket(newSeat(Date.now()), 'next');
+  sockets.push(next);
+  const stale = await send(server, next, 'join', { ...join, token });
+  assert.equal(stale?.['code'], 'J09');
+  assert.equal((await send(server, next, 'join', join))?.['ok'], true);
 });

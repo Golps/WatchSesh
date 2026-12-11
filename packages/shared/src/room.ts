@@ -73,6 +73,8 @@ export type Member = {
   readonly dropped: boolean;
   readonly wait: Wait | null;
   readonly waitSince: number | null;
+  /** Start of an uninterrupted wait across reason changes, absent in older rooms. */
+  readonly waitStartedAt?: number | null;
   /** This wait outlasted its limit; the player can't hold again until it recovers. */
   readonly waitSpent: boolean;
   readonly call: MemberCall | null;
@@ -408,9 +410,9 @@ function join(
   // A solo viewer's ad or buffering now matters to a second player. Anchor
   // the hold where the wait began so the time spent waiting isn't skipped.
   const waiting = joined.members.find((each) => each.goneSince === null && each.wait !== null);
-  return waiting
-    ? holdOrResume(room, joined, waiting.id, now, waiting.waitSince ?? now)
-    : resumeIfClear(joined, now);
+  if (!waiting) return resumeIfClear(joined, now);
+  const since = waiting.waitStartedAt ?? waiting.waitSince ?? now;
+  return holdOrResume(room, joined, waiting.id, now, since);
 }
 
 function profile(
@@ -475,6 +477,7 @@ function lost(room: Room, id: string, now: number): Room {
     ...each,
     goneSince: now,
     wait: null,
+    waitStartedAt: null,
     waitSince: null,
     waitSpent: false,
   }));
@@ -490,6 +493,7 @@ function wait(room: Room, id: string, reason: Wait | null, now: number): Room {
   const next = updateMember(room, id, (each) => ({
     ...each,
     wait: reason,
+    waitStartedAt: reason === null ? null : (each.waitStartedAt ?? each.waitSince ?? now),
     // Each reason has its own limit, counted from when that reason began.
     waitSince: reason === null ? null : each.wait === reason ? (each.waitSince ?? now) : now,
     waitSpent: false,
@@ -660,6 +664,8 @@ function undoStopPause(room: Room, id: string, now: number): Room {
   if (line.rate === 1 || line.hold || line.by !== id || now - line.at > STOP_PAUSE_WINDOW) {
     return room;
   }
+  // Undo only this pause. A peer still waiting for media must keep the room held.
+  if (isHeld(room)) return changeTimeline(room, { ...line, hold: true, by: null });
   // Nobody pressed play, so `by` is the room and the chat says nothing.
   return changeTimeline(room, { ...line, rate: 1, at: now + startLead(room), by: null });
 }
@@ -694,6 +700,7 @@ function expireWaits(room: Room, now: number): Room {
       ...m,
       wait: null,
       waitSince: null,
+      waitStartedAt: null,
       waitSpent: true,
     }));
   }

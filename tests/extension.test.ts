@@ -1258,3 +1258,88 @@ test('a page always tells its first reading, so a reload mid-ad releases the roo
   assert.deepEqual(told, [null, 'ad', null]);
   stop();
 });
+
+test('a quick pause and scheduled resume do not inherit a previous play retry timer', (t) => {
+  const p = fakePlayer(t);
+  p.follow(line({ rate: 1 }));
+  assert.deepEqual(p.taken(), [{ kind: 'play' }]);
+  p.sync.noticed('play');
+  p.advance(100);
+  p.follow(line({ seq: 2, pos: 0.1, at: 100 }));
+  assert.deepEqual(p.taken(), [{ kind: 'pause' }]);
+  p.sync.noticed('pause');
+  p.follow(line({ seq: 3, pos: 0.1, at: 350, rate: 1 }));
+  p.advance(249);
+  assert.deepEqual(p.taken(), []);
+  p.advance(1);
+  assert.deepEqual(p.taken(), [{ kind: 'play' }]);
+});
+
+test('a pending start follows clock corrections even with the same timeline sequence', (t) => {
+  const p = fakePlayer(t);
+  const cue = line({ rate: 1, at: 500 });
+  p.follow(cue);
+  p.advance(100);
+  p.sync.follow({ line: cue, offset: 149.5, mayControl: true, alone: false });
+  p.advance(250);
+  assert.deepEqual(p.taken(), []);
+  p.advance(1);
+  assert.deepEqual(p.taken(), [{ kind: 'play' }]);
+});
+
+test('a paused decoder at the end of an ad needs playable content before resuming', () => {
+  const ad = checkWait(notWaiting, null, true, 0);
+  const video = {
+    paused: true,
+    ended: false,
+    currentTime: 45,
+    readyState: 2,
+    buffered: { length: 0, start: () => 0, end: () => 0 },
+  };
+  const loading = checkWait(ad, video, false, 250);
+  assert.equal(loading.wait, 'buffering');
+  const buffered = { length: 1, start: () => 44, end: () => 49 };
+  assert.equal(checkWait(loading, { ...video, buffered }, false, 500).wait, null);
+  assert.equal(checkWait(ad, { ...video, paused: false }, false, 250).wait, null);
+  assert.equal(checkWait(loading, { ...video, ended: true }, false, 500).wait, null);
+  assert.equal(checkWait(ad, null, false, 250).wait, null);
+});
+
+test('a persistent small lead gets one gentle correction per timeline', (t) => {
+  const p = fakePlayer(t, { currentTime: 10.06, paused: false });
+  p.follow(line({ pos: 10, rate: 1 }));
+  const sample = (drift: number) => {
+    p.advance(250);
+    p.video.currentTime = 10 + Date.now() / 1000 + drift;
+    p.sync.tick();
+  };
+  for (let i = 0; i < 3; i++) sample(0.06);
+  assert.deepEqual(p.taken(), []);
+  sample(0.06);
+  assert.deepEqual(p.taken(), [{ kind: 'rate', rate: 0.975 }]);
+  sample(0.01);
+  assert.deepEqual(p.taken(), [{ kind: 'rate', rate: 1 }]);
+  for (let i = 0; i < 8; i++) sample(0.06);
+  assert.deepEqual(p.taken(), []);
+  p.follow(line({ seq: 2, pos: 10, rate: 1 }));
+  for (let i = 0; i < 6; i++) sample(-0.06);
+  assert.deepEqual(p.taken(), [{ kind: 'rate', rate: 1.025 }]);
+});
+
+test('coarse clock readings and a suspended tab never qualify as sustained drift', (t) => {
+  const p = fakePlayer(t, { currentTime: 10.05, paused: false });
+  p.follow(line({ pos: 10, rate: 1 }));
+  for (let i = 0; i < 16; i++) {
+    p.advance(250);
+    p.video.currentTime = 10 + Date.now() / 1000 + (i % 2 ? 0.05 : -0.05);
+    p.sync.tick();
+  }
+  p.advance(2_000);
+  p.sync.tick();
+  p.hide();
+  for (let i = 0; i < 8; i++) {
+    p.advance(250);
+    p.sync.tick();
+  }
+  assert.deepEqual(p.taken(), []);
+});

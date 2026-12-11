@@ -1,0 +1,335 @@
+<script lang="ts">
+  import { tick, onDestroy } from 'svelte';
+  import { Check, Copy, Ellipsis, Link2, LogOut, Minus, Moon, Sun, X } from '@lucide/svelte';
+  import copyToClipboard from 'copy-to-clipboard';
+  import { toUserError, type RoomView, type UserError } from '@watchsesh/shared';
+  import ProfileAvatar from '../components/ProfileAvatar.svelte';
+  import HostSettings from '../components/HostSettings.svelte';
+  import Switch from '../components/Switch.svelte';
+  import VolumeSlider from '../components/VolumeSlider.svelte';
+  import ErrorCodeTag from '../components/ErrorCode.svelte';
+  import LeaveDialog from '../components/LeaveDialog.svelte';
+  import { hostOrigin } from '../storage/host';
+  import { noticeSounds } from '../storage/settings';
+  import { theme, toggleTheme } from '../styles/theme.svelte';
+  import { onBackdrop, openModal } from '../utils/dialog';
+  import { pop, rise } from '../utils/motion';
+  import { playbackStatus } from './playback-status';
+
+  const {
+    room, me, code, reconnecting, chatPing, movieVolume, onvolume, onpeople, onprofile, onhide,
+  }: {
+    room: RoomView | null;
+    me: string;
+    code: string;
+    reconnecting: boolean;
+    chatPing: boolean;
+    movieVolume: number;
+    onvolume: (level: number) => void;
+    onpeople: () => void;
+    onprofile: (id: string) => void;
+    onhide: () => void;
+  } = $props();
+
+  const members = $derived(room?.members ?? []);
+  const ordered = $derived([...members.filter(m => m.id === me), ...members.filter(m => m.id !== me)]);
+  let width = $state(0);
+  const visible = $derived(ordered.slice(0, width > 0 && width <= 300 ? 1 : 4));
+  const more = $derived(members.length - visible.length);
+  const status = $derived(playbackStatus(room, me, reconnecting));
+
+  let menu = $state<'invite' | 'settings' | null>(null);
+  let dialog = $state<HTMLDialogElement | null>(null);
+  let inviteButton = $state<HTMLButtonElement | null>(null);
+  let settingsButton = $state<HTMLButtonElement | null>(null);
+  let confirmingLeave = $state(false);
+  let copied = $state(false);
+  let error = $state<UserError | null>(null);
+  let reset: ReturnType<typeof setTimeout> | undefined;
+  onDestroy(() => clearTimeout(reset));
+  $effect(() => { if (menu) openModal(dialog); });
+
+  function closeMenu(): void {
+    const trigger = menu === 'invite' ? inviteButton : settingsButton;
+    dialog?.close();
+    menu = null;
+    copied = false;
+    error = null;
+    clearTimeout(reset);
+    void tick().then(() => { if (!confirmingLeave) trigger?.focus({ preventScroll: true }); });
+  }
+
+  async function copyInvite(): Promise<void> {
+    const current = dialog;
+    let ok = false;
+    try {
+      ok = await copyToClipboard(`${hostOrigin()}/join#room=${code}`);
+    } catch {
+      // The selectable code remains available if clipboard access is disabled.
+    }
+    if (!current?.open || current !== dialog) return;
+    error = ok ? null : toUserError('E03', 'E03');
+    copied = ok;
+    clearTimeout(reset);
+    reset = setTimeout(() => { copied = false; }, 1_500);
+  }
+</script>
+
+<header bind:clientWidth={width}>
+  <div class="top">
+    <img class="wordmark" src="/images/logo-wordmark.svg" alt="WatchSesh" />
+    <button type="button" class="raised marigold invite" bind:this={inviteButton}
+      aria-haspopup="dialog" aria-expanded={menu === 'invite'} onclick={() => menu = 'invite'}>
+      <Link2 size={16} aria-hidden="true" />Invite
+    </button>
+    <button type="button" class="icon quiet settings" bind:this={settingsButton}
+      aria-label="Session settings" aria-haspopup="dialog" aria-expanded={menu === 'settings'}
+      onclick={() => menu = 'settings'}>
+      <Ellipsis size={19} aria-hidden="true" />
+    </button>
+    <button type="button" class="icon quiet" aria-label="Hide chat" onclick={onhide}>
+      <Minus size={18} aria-hidden="true" />
+    </button>
+  </div>
+
+  <div class="people">
+    <div class="avatars" aria-label={members.map(member => member.name).join(', ')}>
+      {#each visible as member (member.id)}
+        <span class="avatar-slot" in:pop={{ from: 0.85, duration: 200 }}>
+          <ProfileAvatar name={member.name} avatar={member.avatar} color={member.avatarColor}
+            host={member.id === room?.hostId} dropped={member.dropped}
+            disabled={member.id === me && reconnecting}
+            label={member.id === me ? 'Edit your profile' : `View ${member.name}’s profile`}
+            onclick={() => onprofile(member.id)} />
+        </span>
+      {/each}
+      {#if more > 0}
+        <button type="button" class="avatar more" data-action="people"
+          aria-label={`Show everyone in this sesh, ${more} more`} aria-haspopup="dialog"
+          onclick={onpeople}>+{more}</button>
+      {/if}
+    </div>
+    <div class="summary" role="status" aria-atomic="true">
+      {#key status.title}
+        <strong in:rise={{ y: 3, duration: 180 }} title={status.title}>{status.title}</strong>
+      {/key}
+      <span title={status.detail}>{status.detail}</span>
+    </div>
+  </div>
+</header>
+
+{#if menu}
+  <dialog in:rise={{ y: -5, duration: 200 }} class="preferences" class:sharing={menu === 'invite'}
+    tabindex="-1" bind:this={dialog} aria-labelledby="menu-title"
+    oncancel={(event) => { event.preventDefault(); closeMenu(); }} onclick={onBackdrop(closeMenu)}>
+    <div class="preferences-heading">
+      <h2 id="menu-title">{menu === 'invite' ? 'Invite friends' : 'Session settings'}</h2>
+      <button type="button" class="icon quiet" aria-label="Close" onclick={closeMenu}>
+        <X size={16} aria-hidden="true" />
+      </button>
+    </div>
+    {#if menu === 'invite'}
+      <div class="room-code">Room code <strong>{code}</strong></div>
+      <button type="button" class="raised marigold copy" onclick={copyInvite}>
+        {#if copied}<Check size={16} aria-hidden="true" />{:else}<Copy size={16} aria-hidden="true" />{/if}
+        <span aria-live="polite">{copied ? 'Link copied' : 'Copy invite link'}</span>
+      </button>
+      {#if error}<p role="alert">{error.message} <ErrorCodeTag code={error.code} /></p>{/if}
+    {:else}
+      <button type="button" class="option quiet" onclick={toggleTheme}>
+        {#if theme.dark}<Sun size={16} aria-hidden="true" />Switch to light mode
+        {:else}<Moon size={16} aria-hidden="true" />Switch to dark mode{/if}
+      </button>
+      <section class="preferences-group" aria-labelledby="sound-settings">
+        <h3 id="sound-settings">Sound</h3>
+        <div class="preferences-volume"><span>Video</span><VolumeSlider name="Video" value={movieVolume} onchange={onvolume} /></div>
+        <div class="setting">
+          <label for="chat-ping-switch"><span>Chat ping</span><small>Plays when a message arrives while you’re in another tab</small></label>
+          <Switch id="chat-ping-switch" checked={chatPing} onchange={(next) => void noticeSounds.setValue({ chat: next })} />
+        </div>
+      </section>
+      {#if room && room.hostId === me}
+        <HostSettings control={room.control} passwordProtected={room.passwordProtected} disabled={reconnecting} />
+      {/if}
+      <button type="button" class="option quiet leave" onclick={() => { confirmingLeave = true; closeMenu(); }}>
+        <LogOut size={16} aria-hidden="true" />Leave sesh
+      </button>
+    {/if}
+  </dialog>
+{/if}
+{#if confirmingLeave}
+  <LeaveDialog onclose={() => {
+    confirmingLeave = false;
+    void tick().then(() => settingsButton?.focus({ preventScroll: true }));
+  }} />
+{/if}
+
+<style>
+  * { box-sizing: border-box; margin: 0; }
+  button { padding: 0; font: inherit; color: inherit; -webkit-tap-highlight-color: transparent; }
+  header { flex: none; display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; padding: 12px 14px 0 16px; }
+  .top, .people { display: flex; align-items: center; min-width: 0; }
+  .top { gap: 6px; }
+  .people { gap: 12px; min-height: 38px; }
+  .wordmark { width: 112px; min-width: 0; height: 30px; object-position: left; object-fit: contain; margin-right: auto; }
+  .invite, .copy, .option {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    min-height: 32px;
+    border-radius: 11px;
+    padding: 4px 11px;
+    font-size: 13px;
+    font-weight: 700;
+    --raise-x: 2px;
+    --raise-y: 3px;
+  }
+  .invite { flex: none; margin-right: 6px; }
+  .icon {
+    display: inline-grid;
+    place-items: center;
+    flex: none;
+    width: var(--icon-control-size);
+    height: var(--icon-control-size);
+    border-radius: 11px;
+  }
+  .settings { background: var(--sunk); }
+  .summary { min-width: 0; flex: 1; }
+  .summary strong, .summary span {
+    display: block;
+    line-height: 19px;
+    height: 19px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .summary strong { font-weight: 750; font-size: 14px; }
+  .summary span { color: var(--muted); font-size: 12.5px; }
+  /* A sesh's people sit as one overlapping stack, so four of them fit beside the tools. */
+  .avatars {
+    display: flex;
+    flex: none;
+    padding-left: 6px;
+    margin-right: auto;
+  }
+  .avatar-slot {
+    display: inline-flex;
+    margin-left: -6px;
+    border-radius: 50%;
+    box-shadow: 0 0 0 2px var(--card);
+  }
+  .avatar {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: var(--icon-control-size);
+    height: var(--icon-control-size);
+    margin-left: -6px;
+    border-radius: 50%;
+    background: var(--sunk-2);
+    color: var(--text);
+    font-size: 11px;
+    font-weight: 700;
+    box-shadow: 0 0 0 2px var(--card);
+  }
+  /* Matches ProfileAvatar's hover and press, since it sits in the same stack. */
+  .avatar.more {
+    box-sizing: border-box;
+    padding: 0;
+    border: var(--avatar-edge) solid var(--edge);
+    font-family: var(--font-body);
+    font-variant-numeric: tabular-nums;
+    cursor: pointer;
+    transition: scale var(--release) var(--ease-spring);
+  }
+  .avatar.more:hover { outline: 2px solid var(--marigold); outline-offset: 1px; }
+  .avatar.more:active { scale: 0.92; transition-duration: var(--press-in); }
+  @media (prefers-reduced-motion: reduce) { .avatar.more:active { scale: 1; } }
+  .avatar-slot:focus-within { z-index: 1; }
+  .avatar-slot :global(.host-badge) {
+    top: -8px;
+    left: -4px;
+    bottom: auto;
+    right: auto;
+    rotate: -16deg;
+    border: none;
+    background: none;
+  }
+  .avatar-slot :global(.host-badge svg) {
+    width: 16px;
+    height: 16px;
+    stroke: var(--ink);
+    fill: var(--marigold);
+  }
+  @container (max-width: 310px) {
+    header { padding-inline: 12px 8px; }
+    .top { gap: 3px; }
+    .invite { padding-inline: 8px; gap: 4px; }
+    .people { gap: 9px; }
+    .summary strong { font-size: 13px; }
+    .summary span { font-size: 12px; }
+  }
+  /* Preferences: a card that hangs from just under the header and grows
+     downward, so opening the password field never moves its top edge. */
+  .preferences {
+    position: fixed;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 20px;
+    width: min(340px, calc(100% - 32px));
+    height: fit-content;
+    max-height: calc(100% - 88px);
+    margin: 64px auto auto;
+    padding: 18px;
+    overflow: auto;
+    overscroll-behavior: contain;
+    border: 2px solid var(--edge);
+    border-radius: 18px;
+    background: var(--card);
+    color: var(--text);
+    box-shadow: 5px 6px 0 var(--edge);
+    font-size: 13px;
+  }
+  .preferences::backdrop {
+    background: var(--scrim);
+  }
+  .preferences-heading {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    margin-bottom: -6px;
+  }
+  .preferences-heading h2 {
+    font-size: 17px;
+    font-weight: 800;
+  }
+  .preferences-group {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+  }
+  .preferences-group h3 {
+    margin: 0;
+    font-size: 12px;
+    font-weight: 700;
+    color: var(--muted);
+  }
+  .preferences-volume {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+  .preferences-volume > span {
+    font-weight: 600;
+  }
+  .option { gap: 10px; padding-inline: 0; }
+  .option:hover { text-decoration: underline; }
+  .leave { color: var(--danger); }
+  .sharing { gap: 16px; padding: 12px 14px 16px; }
+  .room-code { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 18px; color: var(--muted); }
+  .room-code strong { font: 700 15px var(--font-mono); letter-spacing: 0.05em; color: var(--text); user-select: all; }
+  .copy { justify-content: center; min-height: 36px; }
+  [role="alert"] { color: var(--danger); }
+</style>

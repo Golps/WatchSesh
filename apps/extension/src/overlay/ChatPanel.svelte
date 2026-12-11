@@ -7,37 +7,27 @@
   } from '@watchsesh/shared';
   import {
     ArrowUp,
-    Check,
-    Copy,
     LoaderCircle,
-    Lock,
-    LogOut,
     MessageCircle,
     Minus,
     Moon,
     Sun,
-    Settings2,
     Phone,
     Play,
     Video,
     X,
   } from '@lucide/svelte';
-  import copyToClipboard from 'copy-to-clipboard';
   import ProfileAvatar from '../components/ProfileAvatar.svelte';
-  import HostSettings from '../components/HostSettings.svelte';
-  import Switch from '../components/Switch.svelte';
-  import VolumeSlider from '../components/VolumeSlider.svelte';
-  import { onBackdrop, openModal } from '../utils/dialog';
+  import SessionHeader from './SessionHeader.svelte';
   import ProfileCard from '../components/ProfileCard.svelte';
   import PeopleList from '../components/PeopleList.svelte';
   import ProfileEditor from '../components/ProfileEditor.svelte';
   import ErrorCodeTag from '../components/ErrorCode.svelte';
-  import LeaveDialog from '../components/LeaveDialog.svelte';
   import { hasHost, hostOrigin, hostCalls } from '../storage/host';
   import { initTheme, theme, toggleTheme } from '../styles/theme.svelte';
   import { sendMessage } from '../messaging';
   import { chatOpenItem } from '../storage/overlay';
-  import { callIntent, noticeSounds } from '../storage/settings';
+  import { callIntent } from '../storage/settings';
   import { sessionNotice, type SessionPeople } from '../utils/session-notices';
   import { NotificationSounds } from '../utils/notification-sounds';
   import {
@@ -88,9 +78,6 @@
   }
 
   const MAX_MESSAGE_LENGTH = 500;
-  const VISIBLE_AVATARS = 4;
-  // Below this width the header has room for one face and a count beside the tools.
-  const NARROW_PANEL = 300;
 
   // Set by the watch page: whether this tab is the sesh's, whether the chat
   // sits docked beside the player, and whether the mouse has rested there
@@ -108,9 +95,6 @@
   const soundPreferences = useNoticeSounds();
   const savedCall = useCallIntent();
   const sounds = new NotificationSounds();
-  let settingsOpen = $state(false);
-  let preferencesDialog = $state<HTMLDialogElement | null>(null);
-  $effect(() => { if (settingsOpen) openModal(preferencesDialog); });
   let movieVolume = $state(100);
   onMount(() => {
     const unlock = () => { try { sounds.unlock(); } catch { /* Audio may be unavailable. */ } };
@@ -134,11 +118,7 @@
   }
   const members = $derived(room?.members ?? []);
   const me = $derived(members.find((member) => member.id === session?.memberId));
-  let panelWidth = $state(0);
   let peopleOpen = $state(false);
-  const orderedMembers = $derived([...(me ? [me] : []), ...members.filter((member) => member.id !== session?.memberId)]);
-  const visibleMembers = $derived(orderedMembers.slice(0, panelWidth > 0 && panelWidth <= NARROW_PANEL ? 1 : VISIBLE_AVATARS));
-  const hiddenMembers = $derived(members.length - visibleMembers.length);
   let editingProfile = $state(false);
   let viewingProfile = $state<{ id: string | null; name: string } | null>(null);
   const viewedMember = $derived(members.find(member => member.id === viewingProfile?.id));
@@ -146,9 +126,6 @@
     if (id === session?.memberId) editingProfile = true;
     else viewingProfile = { id, name };
   }
-  const isHost = $derived(room !== null && room.hostId === session?.memberId);
-  const hostName = $derived(members.find((member) => member.id === room?.hostId)?.name ?? null);
-  const hostOnly = $derived(room?.control === 'host');
 
   // Off the watch page (Netflix's profile picker or sign-in, or browsing for
   // something else) the sesh tab gets a way back to the show. The short wait
@@ -176,9 +153,9 @@
   }
 
   // Chat is always on; voice and video are opt-in, and only while this tab is open.
-  let call: 'voice' | 'video' | null = $state(null);
-  let cameraActive = $state(false);
-  $effect(() => { if (!call) { cameraActive = false; callReady = false; } });
+  // Only an explicit button click creates a URL with a one-use device choice.
+  let call = $state<string | null>(null);
+  $effect(() => { if (!call) callReady = false; });
   let callFrame: HTMLIFrameElement | null = $state(null);
   let callHeight = $state(180);
   let callReady = $state(false);
@@ -188,10 +165,6 @@
   const callers = $derived(members.filter(member => member.id !== session?.memberId && member.call && !member.dropped));
   const callerKey = $derived(callers.map(member => member.id).toSorted().join(','));
   const incomingCall = $derived(hostCalls() && !call && callers.length > 0 && declinedCall !== callerKey);
-  // Answering keeps the invite on screen as "Joining…" until the call frame has its
-  // size, so the invite closing and the call opening happen as one motion.
-  let answering = $state(false);
-  $effect(() => { if (!call || callReady) answering = false; });
   // A call that empties out is over: when anyone starts the next one, ask again.
   $effect(() => { if (callers.length === 0) declinedCall = ''; });
   $effect(() => {
@@ -209,14 +182,15 @@
   $effect(() => {
     const saved = savedCall.current;
     if (!savedCall.loaded || !session) return;
-    if (saved?.code === session.code && saved.memberId === session.memberId && call === null && !callDismissed) call = saved.mode;
+    if (saved?.code === session.code && saved.memberId === session.memberId && call === null && !callDismissed)
+      call = callFrameUrl();
   });
   function joinCall(mode: 'voice' | 'video'): void {
-    if (!session) return;
+    if (!session || call || reconnecting) return;
     callDismissed = false;
     callReady = false;
-    call = mode;
-    void callIntent.setValue({ code: session.code, memberId: session.memberId, mode });
+    call = callFrameUrl(mode);
+    void callIntent.setValue({ code: session.code, memberId: session.memberId });
     sounds.stopRing();
   }
   function endCall(): void {
@@ -224,38 +198,12 @@
     // Hanging up is an answer: don't ask right away to rejoin the people still talking.
     declinedCall = callerKey;
     call = null;
-    cameraActive = false;
     void callIntent.setValue(null);
   }
   function changeMovieVolume(value: number): void {
     movieVolume = value;
     window.parent.postMessage({ source: 'watchsesh-media-ui', volume: value / 100 }, '*');
   }
-
-  let headerElement: HTMLElement | null = $state(null);
-  $effect(() => {
-    const header = headerElement;
-    if (!header) return;
-    const positions = new Map<HTMLElement, { x: number; y: number }>();
-    const animations = new Map<HTMLElement, Animation>();
-    const observer = new ResizeObserver(() => {
-      for (const child of Array.from(header.children)) {
-        if (!(child instanceof HTMLElement)) continue;
-        const next = { x: child.offsetLeft, y: child.offsetTop };
-        const previous = positions.get(child);
-        positions.set(child, next);
-        if (resizing) { animations.get(child)?.cancel(); animations.delete(child); }
-        if (!previous || resizing || prefersReducedMotion()) continue;
-        const dx = previous.x - next.x;
-        const dy = previous.y - next.y;
-        if (Math.abs(dx) + Math.abs(dy) < 3) continue;
-        animations.get(child)?.cancel();
-        animations.set(child, child.animate([{ translate: `${dx}px ${dy}px` }, { translate: '0 0' }], { duration: 160, easing: 'cubic-bezier(.22,1,.36,1)' }));
-      }
-    });
-    observer.observe(header);
-    return () => { observer.disconnect(); for (const animation of animations.values()) animation.cancel(); };
-  });
 
   let compact: HTMLElement | null = $state(null);
   let compactWidth = $state(0);
@@ -280,7 +228,6 @@
         callHeight = Math.min(Math.max(message.height, 40), 480);
         callReady = true;
       }
-      else if (message?.type === 'media') cameraActive = message.cameraOn;
       else if (message?.type === 'ended') endCall();
       else if (message?.type === 'profile' && me) { const person = members.find(member => member.id === message.memberId); if (person) openProfile(person.id, person.name); }
     };
@@ -365,21 +312,18 @@
   let draft = $state('');
   let sending = $state(false);
   let sendError: UserError | null = $state(null);
-  // A copy or a host switch that didn't work, said briefly under the invite.
-  let panelError: UserError | null = $state(null);
-  function showPanelError(error: UserError): void {
-    panelError = error;
-    later(() => {
-      if (panelError === error) panelError = null;
-    }, 4_000);
-  }
-  let copied = $state(false);
-  let confirmingLeave = $state(false);
-  let leaveButton = $state<HTMLButtonElement | null>(null);
-  function closeLeaveDialog(): void {
-    confirmingLeave = false;
-    void tick().then(() => leaveButton?.focus());
-  }
+  // Drafts survive a reconnect, but never follow someone to another room.
+  let composerMember: string | null = null;
+  $effect(() => {
+    if (!background.loaded) return;
+    const member = bg.membership?.memberId ?? null;
+    if (composerMember === member) return;
+    composerMember = member;
+    draft = '';
+    replyingTo = null;
+    sendError = null;
+    sending = false;
+  });
   let unread = $state(0);
   let endedMessage: ErrorCode | null = $state(null);
   const ended = $derived(endedMessage ? toUserError(endedMessage, 'J08') : null);
@@ -506,40 +450,30 @@
     const submitted = draft;
     const text = submitted.trim();
     const quote = replyingTo;
-    if (!text || sending || reconnecting) return;
+    const member = session?.memberId;
+    if (!member || !text || sending || reconnecting) return;
     sending = true;
     sendError = null;
     stickToBottom = true;
     try {
       await sendMessage('sesh:chat', { text, ...(quote ? { replyTo: quote.id } : {}) });
+      if (session?.memberId !== member) return;
       // Only remove text this request delivered. Edits made while it was in
       // flight belong to the next draft, including when delivery fails.
       if (draft.startsWith(submitted)) draft = draft.slice(submitted.length);
       if (replyingTo === quote) replyingTo = null;
     } catch (error) {
-      sendError = toUserError(error, 'S01');
+      if (session?.memberId === member) sendError = toUserError(error, 'S01');
     } finally {
-      sending = false;
-      if (document.hasFocus() && document.activeElement?.closest('form') === input?.form)
-        input?.focus({ preventScroll: true });
+      if (session?.memberId === member) {
+        sending = false;
+        if (document.hasFocus() && document.activeElement?.closest('form') === input?.form)
+          input?.focus({ preventScroll: true });
+      }
     }
   }
 
-  async function copyInvite(): Promise<void> {
-    if (!session) return;
-    if (!(await copyToClipboard(`${hostOrigin()}/join#room=${session.code}`))) {
-      showPanelError(toUserError('E03', 'E03'));
-      return;
-    }
-    copied = true;
-    later(() => {
-      copied = false;
-    }, 1_500);
-  }
-
-  function timeOf(at: number): string {
-    return new Date(at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
-  }
+  const messageTime = new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' });
 
   function startsGroup(index: number): boolean {
     const entry = entries[index]!;
@@ -561,133 +495,55 @@
     <section
       class={['panel', docked && 'docked', !panelShown && 'stowed', resizing && 'resizing']}
       aria-label="WatchSesh chat"
-      bind:clientWidth={panelWidth}
     >
       <button type="button" class="resize-handle" aria-label="Resize chat"
         onpointerdown={beginDrag} onpointermove={moveDrag} onpointerup={endDrag} onpointercancel={endDrag}
         onkeydown={(event) => { if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') { event.preventDefault(); postGesture({ kind: 'resize', dx: event.key === 'ArrowLeft' ? -20 : 20, dy: 0, done: true }); } }}></button>
-      <header bind:this={headerElement}>
-        <div class="title">
-          <div class="title-text">
-            <img class="wordmark" src="/images/logo-wordmark.svg" alt="WatchSesh" />
-          </div>
-        </div>
-        <div class="header-controls">
-        <div class="avatars" aria-label={members.map((member) => member.name).join(', ')}>
-          {#each visibleMembers as member (member.id)}
-            <span class="avatar-slot" in:pop={{ from: 0.4 }}><ProfileAvatar name={member.name} avatar={member.avatar} color={member.avatarColor} host={member.id === room?.hostId} dropped={member.dropped} disabled={member.id === session.memberId && reconnecting} label={member.id === session.memberId ? 'Edit your profile' : `View ${member.name}’s profile`} onclick={() => openProfile(member.id, member.name)} /></span>
-          {/each}
-          {#if hiddenMembers > 0}
-            <button type="button" class="avatar more" data-action="people" aria-label={`Show everyone in this sesh, ${hiddenMembers} more`} aria-haspopup="dialog" onclick={() => peopleOpen = true}>+{hiddenMembers}</button>
-          {/if}
-        </div>
-        <div class="action-controls">
-        <button class="icon quiet theme-toggle" type="button" aria-label={theme.dark ? 'Switch to light mode' : 'Switch to dark mode'} aria-pressed={theme.dark} onclick={toggleTheme}>
-          {#if theme.dark}<Moon size={15} fill="currentColor" absoluteStrokeWidth strokeWidth={1.5} aria-hidden="true" />{:else}<Sun size={16} absoluteStrokeWidth strokeWidth={1.5} aria-hidden="true" />{/if}
-        </button>
-        <button class="icon quiet" type="button" aria-label="Playback and sound settings" aria-expanded={settingsOpen} onclick={() => settingsOpen = !settingsOpen}><Settings2 size={19} absoluteStrokeWidth strokeWidth={1.5} aria-hidden="true" /></button>
-        {#if hostCalls()}
-        <button class={['icon', 'quiet', call && 'call-active']} type="button" aria-label={call ? 'In call · Show call controls' : 'Join voice'} aria-pressed={call !== null} onclick={() => { if (call) callFrame?.scrollIntoView({ behavior: prefersReducedMotion() ? 'instant' : 'smooth', block: 'nearest' }); else joinCall('voice'); }}>
-          <Phone size={15} absoluteStrokeWidth strokeWidth={1.5} aria-hidden="true" />
-        </button>
-        <button class={['icon', 'quiet', cameraActive && 'call-active']} type="button" aria-label={call ? cameraActive ? 'Turn camera off' : 'Turn camera on' : 'Join with video'} aria-pressed={cameraActive} onclick={() => { if (!call) joinCall('video'); else callFrame?.contentWindow?.postMessage({ source: 'watchsesh-sidebar', type: 'camera' }, '*'); }}>
-          <Video size={19} absoluteStrokeWidth strokeWidth={1.5} aria-hidden="true" />
-        </button>
-        {/if}
-        <button class="icon quiet" type="button" aria-label="Hide chat" onclick={() => setOpen(false)}>
-          <Minus size={18} absoluteStrokeWidth strokeWidth={1.5} aria-hidden="true" />
-        </button>
-        </div>
-        </div>
-      </header>
+      <SessionHeader {room} me={session.memberId} code={session.code} {reconnecting}
+        chatPing={soundPreferences.current.chat} {movieVolume} onvolume={changeMovieVolume}
+        onpeople={() => peopleOpen = true} onprofile={openProfile} onhide={() => setOpen(false)} />
 
-      {#if settingsOpen}
-        <dialog in:rise|global={{ y: -6 }} out:sink|global={{ y: -4 }} class="preferences" tabindex="-1" bind:this={preferencesDialog} aria-labelledby="preferences-title" oncancel={(event) => { event.preventDefault(); settingsOpen = false; }} onclick={onBackdrop(() => (settingsOpen = false))}>
-          <div class="preferences-heading"><h2 id="preferences-title">Preferences</h2><button type="button" class="icon quiet" aria-label="Close preferences" onclick={() => settingsOpen = false}><X size={16} aria-hidden="true" /></button></div>
-          <section class="preferences-group" aria-labelledby="sound-settings">
-            <h3 id="sound-settings">Sound</h3>
-            <div class="preferences-volume"><span>Video</span><VolumeSlider name="Video" value={movieVolume} onchange={changeMovieVolume} /></div>
-            <div class="setting">
-              <label for="chat-ping-switch"><span>Chat ping</span><small>Plays when a message arrives while you’re in another tab</small></label>
-              <Switch id="chat-ping-switch" checked={soundPreferences.current.chat} onchange={(next) => void noticeSounds.setValue({ chat: next })} />
-            </div>
-          </section>
-          {#if isHost && room}
-            <HostSettings control={room.control} passwordProtected={room.passwordProtected} disabled={reconnecting} />
-          {/if}
-        </dialog>
-      {/if}
-      {#if incomingCall || answering}
-        <section class="incoming-call" aria-label="Incoming call" aria-live="polite" transition:slide={{ duration: 280 }}>
+      {#if incomingCall}
+        <section class="incoming-call" aria-label="Incoming call" aria-live="polite" transition:slide>
           <p>{callers.length === 1 ? `${callers[0]!.name} is calling` : 'Your friends are in a call'}</p>
-          <div><button type="button" class="raised tomato" data-action="join-call" aria-busy={answering} onclick={() => { if (answering) return; joinCall(callers.some(member => member.call?.video) ? 'video' : 'voice'); answering = true; }}>{answering ? 'Joining…' : 'Join call'}</button><button type="button" class="raised" disabled={answering} onclick={() => { declinedCall = callerKey; sounds.stopRing(); }}>Not now</button></div>
+          <button type="button" class="quiet" onclick={() => { declinedCall = callerKey; sounds.stopRing(); }}>Not now</button>
         </section>
       {/if}
       {#if viewingProfile}<ProfileCard code={room?.code} memberId={viewedMember?.id} onremove={viewedMember && room?.hostId === session?.memberId && viewedMember.id !== session?.memberId ? () => sendMessage('sesh:remove', { memberId: viewedMember!.id }) : undefined} name={viewedMember?.name ?? viewingProfile.name} avatar={viewedMember?.avatar ?? null} color={viewedMember?.avatarColor ?? null} status={!viewedMember ? viewingProfile.id === null ? 'Profile unavailable' : 'Left the sesh' : viewedMember.dropped ? 'Away from the sesh' : 'Watching with you'} host={!!viewedMember && viewedMember.id === room?.hostId} inCall={!!viewedMember?.call} muted={viewedMember?.call?.muted ?? false} video={!!viewedMember?.call?.video} onclose={() => viewingProfile = null} />{/if}
       {#if peopleOpen}<PeopleList {members} me={session?.memberId} hostId={room?.hostId} onclose={() => peopleOpen = false} onopen={(id, name) => { peopleOpen = false; openProfile(id, name); }} />{/if}
       {#if editingProfile && me}<ProfileEditor name={me.name} avatar={me.avatar ?? null} color={me.avatarColor ?? null} onclose={() => editingProfile = false} />{/if}
 
-      <div class="invite">
-        {#key copied}
-          <span class="code-label" in:rise={{ y: 3, duration: 200 }}>{copied ? 'Link copied' : 'Invite code'}</span>
-        {/key}
-        <button type="button" class="code raised marigold" onclick={copyInvite} aria-label="Copy invite link">
-          <span class="code-value">{session.code}</span>
-          {#key copied}
-            <span class={['code-icon', copied && 'copied']} in:pop={{ from: 0.4 }}>
-              {#if copied}
-                <Check size={14} strokeWidth={2.25} aria-hidden="true" />
-              {:else}
-                <Copy size={14} strokeWidth={1.75} aria-hidden="true" />
-              {/if}
-            </span>
-          {/key}
-        </button>
-        <button
-          type="button"
-          bind:this={leaveButton}
-          class="icon quiet leave"
-          onclick={() => confirmingLeave = true}
-          aria-label="Leave sesh"
-        >
-          <LogOut size={16} absoluteStrokeWidth strokeWidth={1.5} aria-hidden="true" />
-        </button>
-      </div>
-
-      {#if confirmingLeave}<LeaveDialog onclose={closeLeaveDialog} />{/if}
-
-      {#if hostOnly && !isHost && hostName}
-        <p class="control control-note"><Lock size={12} strokeWidth={2} aria-hidden="true" />{hostName} is in control of playback</p>
-      {/if}
-
-      {#if panelError}
-        <p class="error panel-error" role="alert" transition:slide>
-          {panelError.message} <ErrorCodeTag code={panelError.code} />
-        </p>
-      {/if}
-
       {#if call}
-        <section class="call-region" class:ready={callReady} aria-label="Call" style:height={`${callReady ? callHeight : 0}px`} out:slide>
-        <!-- svelte-ignore a11y_missing_attribute (The frame has an accessible name without a hover tooltip.) -->
-  <iframe
-          bind:this={callFrame}
-          class="call"
-          src={callFrameUrl(call === 'video')}
-          aria-label="Sesh call"
-          allow="microphone; camera; autoplay"
-          style:height={`${callHeight}px`}
-        ></iframe>
+        <section class="call-region" class:ready={callReady} aria-label="Call"
+          style:height={callReady ? `${callHeight}px` : '60px'}>
+          {#if !callReady}
+            <div class="joining" role="status">
+              Joining…
+              <button type="button" class="quiet" onclick={endCall}>Cancel</button>
+            </div>
+          {/if}
+          <!-- svelte-ignore a11y_missing_attribute (The frame has an accessible name without a hover tooltip.) -->
+          <iframe bind:this={callFrame} class="call" src={call}
+            aria-label="Sesh call" allow="microphone; camera; autoplay"
+            style:height={`${callHeight}px`}></iframe>
         </section>
+      {:else if hostCalls()}
+        <div class="join-actions">
+          <button class="quiet" type="button" data-action="join-voice" disabled={reconnecting}
+            onclick={() => joinCall('voice')}>
+            <Phone size={16} aria-hidden="true" />Join voice
+          </button>
+          <button class="quiet" type="button" data-action="join-video" disabled={reconnecting}
+            onclick={() => joinCall('video')}>
+            <Video size={18} aria-hidden="true" />Join video
+          </button>
+        </div>
+      {:else}
+        <div class="chat-only"></div>
       {/if}
 
       {#if controlled && reloadHint}
-        <p class="wait-notice" role="status" transition:slide>YouTube hasn’t confirmed the video yet. If the ad has finished, reload this tab to sync again.</p>
-      {:else if room?.timeline.hold && members.some(member => member.wait)}
-        <p class="wait-notice" role="status" transition:slide>{members.some(member => member.wait === 'ad') ? `Waiting for ${members.filter(member => member.wait === 'ad').map(member => member.id === session?.memberId ? 'your ad' : `${member.name}’s ad`).join(' and ')} to finish. We’ll resume together.` : 'Waiting for everyone’s video to load. We’ll resume together.'}</p>
-      {/if}
-
-      {#if reconnecting}
-        <p class="banner" role="status" transition:slide>Reconnecting. You'll be back in sync automatically.</p>
+        <p class="banner" role="status" transition:slide>YouTube hasn’t confirmed the video yet. If the ad has finished, reload this tab to sync again.</p>
       {/if}
 
       {#if playRefused}
@@ -718,7 +574,7 @@
               {#if startsGroup(index)}
                 <div class="meta">
                   <strong>{entry.from === session.memberId ? 'You' : entry.name}</strong>{#if room?.hostId && entry.from === room.hostId}<span class="host">Host</span>{/if}
-                  <time datetime={new Date(entry.at).toISOString()}>{timeOf(entry.at)}</time>
+                  <time datetime={new Date(entry.at).toISOString()}>{messageTime.format(entry.at)}</time>
                 </div>
               {/if}
               <p>
@@ -921,10 +777,9 @@
     outline-offset: -2px;
   }
 
-  /* Header: the wordmark, people, and quiet tools. */
+  /* The out-of-session setup keeps its small two-button header. */
   header {
     display: flex;
-    flex-wrap: wrap;
     align-items: center;
     gap: 6px;
     padding: 14px 10px 10px 16px;
@@ -934,12 +789,6 @@
     flex: 1;
     align-items: center;
     min-width: 124px;
-  }
-  .title-text {
-    display: flex;
-    flex-direction: column;
-    gap: 5px;
-    min-width: 0;
   }
   .wordmark {
     display: block;
@@ -951,59 +800,8 @@
   }
   .header-controls {
     display: flex;
-    flex: none;
-    flex-wrap: wrap;
     align-items: center;
-    justify-content: flex-end;
-    gap: 8px;
-    max-width: 100%;
-  }
-  /* A sesh's people sit as one overlapping stack, so four of them fit beside the tools. */
-  .avatars {
-    display: flex;
-    flex: none;
-    padding-left: 6px;
-    margin-right: auto;
-  }
-  .avatar-slot {
-    display: inline-flex;
-    margin-left: -6px;
-    border-radius: 50%;
-    box-shadow: 0 0 0 2px var(--card);
-  }
-  .avatar {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    width: var(--icon-control-size);
-    height: var(--icon-control-size);
-    margin-left: -6px;
-    border-radius: 50%;
-    background: var(--sunk-2);
-    color: var(--text);
-    font-size: 11px;
-    font-weight: 700;
-    box-shadow: 0 0 0 2px var(--card);
-  }
-  /* Matches ProfileAvatar's hover and press, since it sits in the same stack. */
-  .avatar.more {
-    box-sizing: border-box;
-    padding: 0;
-    border: var(--avatar-edge) solid var(--edge);
-    font-family: var(--font-body);
-    font-variant-numeric: tabular-nums;
-    cursor: pointer;
-    transition: scale var(--release) var(--ease-spring);
-  }
-  .avatar.more:hover { outline: 2px solid var(--marigold); outline-offset: 1px; }
-  .avatar.more:active { scale: 0.92; transition-duration: var(--press-in); }
-  @media (prefers-reduced-motion: reduce) { .avatar.more:active { scale: 1; } }
-  .action-controls {
-    display: flex;
-    flex: none;
-    align-items: center;
-    gap: 2px;
-    margin-left: auto;
+    gap: 6px;
   }
   .icon {
     display: inline-flex;
@@ -1018,118 +816,64 @@
   .theme-toggle {
     color: var(--marigold);
   }
-  .call-active {
-    color: var(--success);
-    background: color-mix(in srgb, var(--success) 16%, transparent);
+  .join-actions, .call-region, .chat-only {
+    flex: none;
+    min-width: 0;
+    border-bottom: 1px solid var(--line);
   }
-  .panel.resizing :is(header, .wordmark, .avatars) {
-    transition: none;
+  .chat-only { height: 14px; }
+  .join-actions {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 9px;
+    padding: 12px 16px 14px;
   }
-  @container (max-width: 420px) {
-    header .title { flex-basis: 100%; }
-    header { row-gap: 12px; }
-    .header-controls { width: 100%; justify-content: space-between; }
-  }
-
-  /* Preferences: a card that hangs from just under the header and grows
-     downward, so opening the password field never moves its top edge. */
-  .preferences {
-    position: fixed;
-    inset: 0;
-    display: flex;
-    flex-direction: column;
-    gap: 20px;
-    width: min(340px, calc(100% - 32px));
-    height: fit-content;
-    max-height: calc(100% - 88px);
-    margin: 64px auto auto;
-    padding: 18px;
-    overflow: auto;
-    overscroll-behavior: contain;
-    border: 2px solid var(--edge);
-    border-radius: 18px;
-    background: var(--card);
-    color: var(--text);
-    box-shadow: 5px 6px 0 var(--edge);
+  .join-actions button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    min-height: 36px;
+    padding: 0 5px;
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    background: var(--sunk);
+    font-weight: 700;
     font-size: 13px;
   }
-  .preferences::backdrop {
-    background: var(--scrim);
-  }
-  .preferences-heading {
+  .join-actions button:disabled { color: var(--muted); cursor: default; }
+  .incoming-call, .joining {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 12px;
-    margin-bottom: -6px;
+    gap: 8px;
+    padding: 8px 16px 0;
+    font-size: 13px;
+    font-weight: 650;
   }
-  .preferences-heading h2 {
-    font-size: 17px;
-    font-weight: 800;
-  }
-  .preferences-group {
-    display: flex;
-    flex-direction: column;
-    gap: 14px;
-  }
-  .preferences-group h3 {
-    margin: 0;
-    font-size: 12px;
-    font-weight: 700;
-    color: var(--muted);
-  }
-  .preferences-volume {
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
-  }
-  .preferences-volume > span {
-    font-weight: 600;
-  }
-
-  /* Strips under the header: a call ringing, a hold, an error. */
-  .incoming-call {
-    display: flex;
-    flex-direction: column;
-    gap: 10px;
-    margin: 0 12px 10px;
-    padding: 12px;
-    border-radius: 14px;
-    background: var(--sunk);
-  }
-  .incoming-call p {
-    font-weight: 700;
-  }
-  .incoming-call div {
-    display: flex;
-    gap: 10px;
-  }
-  .incoming-call button {
-    flex: 1;
-    min-height: 38px;
+  .incoming-call p { overflow-wrap: anywhere; }
+  .incoming-call button, .joining button {
+    flex: none;
     padding: 6px 10px;
-    border-radius: 12px;
-    font-weight: 700;
-    --raise-x: 2px;
-    --raise-y: 3px;
+    border-radius: 10px;
   }
-  .wait-notice,
-  .control,
-  .panel-error,
+  .joining {
+    position: absolute;
+    inset: 0;
+    z-index: 1;
+    background: var(--card);
+    padding-block: 0;
+  }
+  @container (max-width: 310px) {
+    .join-actions { padding-inline: 12px; gap: 6px; }
+    .join-actions button { gap: 5px; font-size: 12px; }
+  }
   .banner {
     padding: 10px 16px;
     border-top: 1px solid var(--line);
     font-size: 13px;
     line-height: 1.5;
     color: var(--muted);
-  }
-  .control {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-  }
-  .panel-error {
-    color: var(--danger);
   }
   .away-banner {
     display: flex;
@@ -1147,67 +891,26 @@
     --raise-y: 2px;
   }
 
-  /* Invite: the code is the one bright thing in the panel; leaving is quiet. */
-  .invite {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    padding: 4px 10px 12px 16px;
-    border-bottom: 1px solid var(--line);
-  }
-  .code-label {
-    flex: none;
-    font-size: 13px;
-    color: var(--muted);
-  }
-  .code {
-    display: inline-flex;
-    align-items: center;
-    gap: 8px;
-    min-width: 0;
-    padding: 5px 10px;
-    border-radius: 10px;
-    --raise-x: 2px;
-    --raise-y: 3px;
-  }
-  .code-value {
-    font-family: var(--font-mono);
-    font-size: 13px;
-    font-weight: 700;
-    letter-spacing: 0.08em;
-    white-space: nowrap;
-  }
-  .code-icon {
-    display: inline-flex;
-  }
-  .leave {
-    margin-left: auto;
-    color: var(--muted);
-  }
-  .leave:hover {
-    color: var(--danger);
-  }
-  @container (max-width: 300px) {
-    .code-label { display: none; }
-  }
-
   .call-region {
-    flex: none;
-    min-width: 0;
+    position: relative;
     overflow: hidden;
-    transition: height 280ms var(--ease-out);
+    box-sizing: content-box;
+    max-height: max(80px, 100dvh - 250px);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    transition: height 200ms var(--ease-out);
   }
   .call {
     display: block;
     width: 100%;
     border: 0;
-    border-bottom: 1px solid var(--line);
     background: transparent;
     /* Matches the call page's pinned scheme, so it gets no backdrop either. */
     color-scheme: light;
     opacity: 0;
     transition: opacity var(--hover) var(--ease-out);
   }
+  .panel.resizing .call-region { transition: none; }
   .call-region.ready .call {
     opacity: 1;
   }
@@ -1521,17 +1224,6 @@
   }
 
   /* Starting a sesh from the player: name, check, connect. */
-  .setup-panel header {
-    flex-wrap: nowrap;
-  }
-  .setup-panel header .title {
-    flex: 1 1 auto;
-    min-width: 0;
-  }
-  .setup-panel .header-controls {
-    width: auto;
-    justify-content: flex-end;
-  }
   .setup-content {
     display: flex;
     flex-direction: column;

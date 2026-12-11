@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import * as shared from '../packages/shared/src/index';
 import { deferred, flush, loadRuntime } from './helpers/runtime';
+import type { LinkEvents } from '../apps/extension/src/sesh/room-link';
 import type { PlayerState } from '../apps/extension/src/messaging';
 import type { SeshState } from '../apps/extension/src/sesh/state';
 import type { Sesh } from '../apps/extension/src/sesh/sesh';
@@ -90,6 +91,7 @@ function joiningSession() {
     0,
   );
   const io = {
+    messages: [] as string[],
     follow: async () => {},
     read: async (): Promise<PlayerState | null> => null,
     leave: async (): Promise<unknown> => ({ ok: true, value: null }),
@@ -107,7 +109,7 @@ function joiningSession() {
     readonly sent: Array<{ op: string; args: unknown }> = [];
     constructor(
       _code: string,
-      readonly events: { opened(): void },
+      readonly events: LinkEvents,
     ) {
       links.push(this);
     }
@@ -115,6 +117,7 @@ function joiningSession() {
       this.restarts++;
     }
     opened() {
+      if (this.open) this.events.opened();
       return io.opened();
     }
     async syncClock() {}
@@ -150,6 +153,9 @@ function joiningSession() {
         startChatLog: noop,
         mergeChatLines: noop,
         appendActivity: noop,
+        appendChatLine: async (_code: string, line: shared.ChatLine) => {
+          io.messages.push(line.text);
+        },
         clearChatLog: noop,
       },
       './state': {
@@ -180,6 +186,7 @@ function joiningSession() {
   );
   return {
     session: new Session(),
+    room,
     io,
     links,
     get state() {
@@ -360,4 +367,46 @@ test('a rejoin cut off by another drop waits for the socket instead of dropping 
   await flush();
   assert.equal(link.restarts, 1);
   assert.notEqual(h.state.membership, null);
+});
+
+test('playback and chat received during tab selection follow the admission snapshot', async () => {
+  const h = joiningSession();
+  const tab = deferred<number>();
+  const joining = h.session.join(h.room.code, () => tab.promise);
+  await flush();
+  const link = h.links[0]!;
+  const timeline = { ...h.room.timeline, seq: 2, pos: 85 };
+  link.events.event({ ev: 'timeline', rev: 2, timeline });
+  link.events.event({
+    ev: 'chat',
+    line: { id: '1', from: null, name: 'Sam', text: 'Welcome', at: 1 },
+  });
+  await flush();
+  tab.resolve(7);
+  await joining;
+  await flush();
+  assert.equal(h.state.room?.timeline.pos, 85);
+  assert.deepEqual(h.io.messages, ['Welcome']);
+  assert.equal(link.sent.filter((each) => each.op === 'join').length, 1);
+  link.events.event({ ev: 'closed' });
+  await flush();
+  assert.equal(h.state.membership, null);
+});
+
+test('a socket reopened during tab selection uses the newly saved token once', async () => {
+  const h = joiningSession();
+  const tab = deferred<number>();
+  const joining = h.session.join(h.room.code, () => tab.promise);
+  await flush();
+  const link = h.links[0]!;
+  link.events.dropped();
+  link.events.opened();
+  await flush();
+  tab.resolve(7);
+  await joining;
+  await flush();
+  const joins = link.sent.filter((each) => each.op === 'join');
+  assert.equal(joins.length, 2);
+  assert.equal((joins[1]!.args as shared.ArgsOf<'join'>).token, 'synthetic');
+  assert.equal(h.state.link, 'live');
 });

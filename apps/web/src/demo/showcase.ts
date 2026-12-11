@@ -359,9 +359,9 @@ export async function startShowcase(stage: HTMLElement): Promise<void> {
     await wait(0.6);
     await goOnVideo('mo');
     await wait(1.4);
-    // "You" answer Mo's call in the real chat
-    await pointAt(() => chatDoc()?.querySelector('[data-action="join-call"]'));
-    (chatDoc()?.querySelector('[data-action="join-call"]') as HTMLElement | null)?.click();
+    // The demo opts into video explicitly, just like the extension.
+    await pointAt(() => chatDoc()?.querySelector('[data-action="join-video"]'));
+    (chatDoc()?.querySelector('[data-action="join-video"]') as HTMLElement | null)?.click();
     cursor.classList.remove('is-on');
     await wait(1);
     speak('mo', 1.6);

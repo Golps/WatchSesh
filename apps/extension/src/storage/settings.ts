@@ -37,7 +37,6 @@ export const noticeSounds = storage.defineItem<{ chat: boolean }>('local:watchse
 export const callIntent = hostItem<{
   code: string;
   memberId: string;
-  mode: 'voice' | 'video';
 } | null>('local:watchsesh-call-intent', { fallback: null });
 
 /** Local listening levels; never change another member's microphone. */

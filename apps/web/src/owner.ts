@@ -67,7 +67,10 @@ export function initOwner(start: (issueRoom: IssueRoom) => void, startOnUnlock: 
     } catch {
       throw new Error('Couldn’t reach this server. Check your connection and try again.');
     }
-    if (response.status === 401) throw new Error('Check your owner key and try again.');
+    if (response.status === 401)
+      throw new Error(
+        'Check your owner key. To reset it, edit the SERVICE_ADMIN_KEY secret in your Worker’s settings and deploy.',
+      );
     if (response.status === 409)
       throw new Error('Settings changed while saving. Check the current setting.');
     if (!response.ok) throw new Error('Couldn’t complete that request. Try again.');
@@ -115,6 +118,10 @@ export function initOwner(start: (issueRoom: IssueRoom) => void, startOnUnlock: 
       key = keyInput.value.trim();
       keyInput.value = '';
       try {
+        if (key.length < 32 || key.length > 256)
+          throw new Error(
+            'Use the 32–256 character password you saved for SERVICE_ADMIN_KEY in Cloudflare.',
+          );
         await refresh(current);
       } catch (error) {
         key = '';

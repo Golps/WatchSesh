@@ -218,27 +218,30 @@ test('three installed viewers create, join, seek and recover from an ad', async 
     await expect.poll(async () => (await room(0))?.timeline.rate).toBe(1);
     // Compare decoded movie clocks at the same wall time. A room showing
     // "playing" in storage alone does not prove the three players agree.
-    await expect
-      .poll(
-        async () => {
-          const readings = await Promise.all(
-            viewers.map(({ video }) =>
-              video.locator('video').evaluate((el: HTMLVideoElement) => ({
-                pos: el.currentTime,
-                rate: el.playbackRate,
-                at: Date.now(),
-                running: !el.paused && !el.seeking && el.readyState >= 2,
-              })),
-            ),
-          );
-          if (readings.some((r) => !r.running)) return Infinity;
-          const at = Math.max(...readings.map((r) => r.at));
-          const positions = readings.map((r) => r.pos + ((at - r.at) * r.rate) / 1000);
-          return Math.max(...positions) - Math.min(...positions);
-        },
-        { timeout: 5000, message: 'Three decoded players converge after admission' },
-      )
-      .toBeLessThan(0.5);
+    const playerSpread = async () => {
+      const readings = await Promise.all(
+        viewers.map(({ video }) =>
+          video.locator('video').evaluate((el: HTMLVideoElement) => ({
+            pos: el.currentTime,
+            rate: el.playbackRate,
+            at: Date.now(),
+            running: !el.paused && !el.seeking && el.readyState >= 2,
+          })),
+        ),
+      );
+      if (readings.some((r) => !r.running)) return Infinity;
+      const at = Math.max(...readings.map((r) => r.at));
+      const positions = readings.map((r) => r.pos + ((at - r.at) * r.rate) / 1000);
+      return Math.round((Math.max(...positions) - Math.min(...positions)) * 1000);
+    };
+    const checkSpread = async (stage: string, limit: number, timeout: number) => {
+      let spread = Infinity;
+      await expect
+        .poll(async () => (spread = await playerSpread()), { timeout, message: stage })
+        .toBeLessThan(limit);
+      console.log(`Three-player media clock spread at ${stage} (ms) = ${spread}`);
+    };
+    await checkSpread('admission', 500, 5000);
     // Watch two seconds of actual media advancement after convergence. Count
     // native player interventions, independent of frame rate or CPU speed.
     const interventions = await Promise.all(
@@ -282,6 +285,7 @@ test('three installed viewers create, join, seek and recover from an ad', async 
         5,
       );
     }
+    await checkSpread('steady playback', 500, 5000);
     const beforeChat = (await room(0))!.timeline.seq;
     const typingChat = viewers[0]!.video.frameLocator('iframe[src*="chat.html"]');
     const composer = typingChat.getByRole('textbox', { name: 'Message', exact: true });
@@ -340,11 +344,21 @@ test('three installed viewers create, join, seek and recover from an ad', async 
     });
     await expect.poll(async () => (await room(0))?.timeline.hold, { timeout: 15_000 }).toBe(false);
     // A marker-only ad can reuse the already decoded content and its duration.
+    const summary = typingChat.locator('header .summary');
+    const chatPosition = () =>
+      typingChat.locator('.messages').evaluate((el) => [el.offsetTop, el.clientHeight]);
+    await expect(summary).toContainText('3 watching together');
+    const beforeHold = await chatPosition();
     const adPlayer = viewers[2]!.video.locator('#movie_player');
     await adPlayer.evaluate((element) => element.classList.add('ad-showing'));
     await expect.poll(async () => (await room(0))?.timeline.hold, { timeout: 10000 }).toBe(true);
+    await expect(summary).toContainText('watching an ad');
+    await expect(summary).toContainText('We’ll resume together.');
+    expect(await chatPosition()).toEqual(beforeHold);
     await adPlayer.evaluate((element) => element.classList.remove('ad-showing'));
     await expect.poll(async () => (await room(0))?.timeline.hold, { timeout: 15000 }).toBe(false);
+    await expect(summary).toContainText('3 watching together');
+    expect(await chatPosition()).toEqual(beforeHold);
     // Rewind from a different viewer, then recover a real pending media response.
     await viewers[0]!.video
       .locator('.ytp-progress-bar')
@@ -385,19 +399,7 @@ test('three installed viewers create, join, seek and recover from an ad', async 
     expect((await room(0))!.members.some((m) => m.wait === 'buffering')).toBe(true);
     viewers[1]!.releaseMedia();
     await expect.poll(async () => (await room(0))?.timeline.hold, { timeout: 15_000 }).toBe(false);
-    await expect
-      .poll(
-        async () => {
-          const positions = await Promise.all(
-            viewers.map((viewer) =>
-              viewer.video.locator('video').evaluate((v) => (v as HTMLVideoElement).currentTime),
-            ),
-          );
-          return Math.max(...positions) - Math.min(...positions);
-        },
-        { timeout: 15_000 },
-      )
-      .toBeLessThan(0.4);
+    await checkSpread('buffer recovery', 400, 15_000);
     // Reloading a watch page must retain membership instead of creating a fourth viewer.
     await viewers[2]!.video.reload();
     await expect.poll(async () => (await room(2))?.members.length).toBe(3);
@@ -413,12 +415,31 @@ test('three installed viewers create, join, seek and recover from an ad', async 
     await expect(chat.locator('html')).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
     await expect(chat.locator('.watch-status')).toHaveCount(0);
     await chat.locator('header').screenshot({ path: '.private/integration/chat-header.png' });
+    const invite = chat.getByRole('button', { name: 'Invite', exact: true });
+    await expect(chat.locator('.room-code')).toHaveCount(0);
+    await invite.click();
+    const dialog = chat.getByRole('dialog', { name: 'Invite friends' });
+    await expect(dialog.locator('.room-code strong')).toHaveText(code);
+    await expect(dialog.getByRole('button', { name: 'Copy invite link' })).toBeVisible();
+    await dialog.press('Escape');
+    await expect(invite).toBeFocused();
+    await expect(chat.locator('.room-code')).toHaveCount(0);
+
+    const settings = chat.getByRole('button', { name: 'Session settings' });
+    await settings.click();
+    await expect(chat.getByRole('button', { name: 'Leave sesh' })).toBeVisible();
+    await expect(chat.getByText('Chat ping', { exact: false })).toBeVisible();
+    await chat.getByRole('dialog', { name: 'Session settings' }).press('Escape');
+    await expect(settings).toBeFocused();
+
     // A narrow chat (docked beside a small player) still shows that others are here.
     await viewers[0]!.video
       .locator(CHAT_FRAME_SELECTOR)
       .evaluate((frame) => ((frame as HTMLElement).style.width = '270px'));
     const everyone = chat.getByRole('button', { name: /Show everyone in this sesh/ });
     await expect(everyone).toHaveText('+2');
+    const fits = await chat.locator('header').evaluate((el) => el.scrollWidth <= el.clientWidth);
+    expect(fits).toBe(true);
     await everyone.click();
     const people = chat.getByRole('dialog', { name: 'People in this sesh' });
     await expect(people.getByRole('listitem')).toHaveCount(3);
