@@ -32,14 +32,16 @@ test('the voice meter reuses one sample buffer and sleeps without tracks', () =>
     {
       performance: { now: () => now },
       MediaStream: class {
-        constructor(tracks: unknown[]) {
-          assert.equal(tracks.length, 1);
+        constructor(private tracks: unknown[]) {}
+        getTracks() {
+          return this.tracks;
         }
       },
       AudioContext: class {
         async resume() {}
         async close() {}
-        createMediaStreamSource() {
+        createMediaStreamSource(stream: MediaStream) {
+          assert.equal(stream.getTracks().length, 1);
           return { connect() {}, disconnect() {} };
         }
         createAnalyser() {

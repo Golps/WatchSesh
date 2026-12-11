@@ -257,8 +257,9 @@ test('a late alarm cannot extend an expired reconnect slot', async (t) => {
   const first = new FakeSocket(newSeat(Date.now()), 'first');
   sockets.push(first);
   const answer = await send(server, first, 'join', join);
-  assert.equal(answer?.['ok'], true);
-  const { token } = answer?.['value'] as { token: string };
+  assert.ok(answer);
+  assert.equal(answer['ok'], true);
+  const { token } = answer['value'] as { token: string };
   first.readyState = 3;
   await server.onClose(first as never);
   t.mock.timers.tick(RECONNECT_GRACE);
