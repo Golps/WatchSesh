@@ -4,6 +4,9 @@ Each participant plays a separate copy of the stream. The room coordinates the s
 
 ## Behavior
 
+- Pending starts follow clock corrections. A new pause and play can start promptly even if the previous play command was recent.
+- A visible group player that stays 40–80 ms ahead or behind for one second gets at most one extra speed correction per timeline. Alternating readings and gaps over 500 ms restart that observation. Larger errors keep the existing correction rules. These are tuning thresholds, not a guarantee of frame timing on different screens.
+- The start of a continuous interruption anchors a new guest’s position even when an ad turns into buffering. Each reason still gets its own timeout. The room runs due playback work before contacting the call provider to clean up old sessions.
 - A YouTube ad holds the shared content timeline. Chat identifies whose ad is running. The ad viewer's own service controls the ad; WatchSesh never seeks or pauses the ad resource. Playback resumes through the room's existing readiness coordination.
 - When YouTube reuses a media URL, the extension checks the decoded player against the service’s content identity and timing. A stable, nearly equal-duration title or the resumption of a previously trusted movie can recover. When the evidence remains ambiguous, the viewer gets a refresh hint and their player withholds the uncertain timestamp from the room.
 - A paused Safari player with real buffered content can clear a buffering hold even when it reports readyState 2. The first post-ad autoplay event reconciles with the room instead of replacing it.

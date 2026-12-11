@@ -129,6 +129,8 @@ export class PlayerSync {
   /** Since when the player has stayed paused while the room plays. */
   #refusedSince: number | null = null;
   #nudging = false;
+  #residual: { direction: number; since: number; last: number } | null = null;
+  #fineUsed = false;
   /** The speed last given to the player. */
   #rate = 1;
   #lastObservedRate: number | undefined;
@@ -208,6 +210,8 @@ export class PlayerSync {
     // Clock samples can move a pending start without a new timeline sequence.
     const retime = this.#startTimer !== null && previous?.offset !== next.offset;
     if (retime || changed) this.#cancelStart();
+    if (changed || !sameRoom) this.#fineUsed = false;
+    if (changed || retime || firstPeer || !sameRoom) this.#residual = null;
     if (retime || changed || firstPeer) this.tick();
   }
 
@@ -481,8 +485,9 @@ export class PlayerSync {
       return;
     }
     // Alone, the room follows this player, so there is nothing to catch up to.
-    const rate =
-      !reachable || (follow.alone && follow.mayControl) ? 1 : nudgeRate(drift, this.#nudging);
+    const tracking = reachable && !(follow.alone && follow.mayControl);
+    const fine = this.#steadyDrift(tracking ? drift : 0, clock);
+    const rate = tracking ? nudgeRate(drift, this.#nudging || fine) : 1;
     if (rate === 1) this.#release();
     else {
       this.#nudging = true;
@@ -490,7 +495,30 @@ export class PlayerSync {
     }
   }
 
+  // A small, consistent offset after a start can persist indefinitely. Allow
+  // one extra nudge per timeline, never chasing a coarse or throttled clock.
+  #steadyDrift(drift: number, now: number): boolean {
+    if (this.#fineUsed) return false;
+    const size = Math.abs(drift);
+    if (this.#nudging || size < 0.04 || size >= NUDGE.start || this.hidden()) {
+      this.#residual = null;
+      return false;
+    }
+    const direction = Math.sign(drift);
+    const sample = this.#residual;
+    if (!sample || sample.direction !== direction || now - sample.last > 500) {
+      this.#residual = { direction, since: now, last: now };
+      return false;
+    }
+    sample.last = now;
+    if (now - sample.since < 1_000) return false;
+    this.#fineUsed = true;
+    this.#residual = null;
+    return true;
+  }
+
   #recover(): void {
+    this.#residual = null;
     this.#unavailable = false;
     this.#settleUntil = Date.now() + SETTLE_MS;
     this.#lastObservedRate = undefined;
