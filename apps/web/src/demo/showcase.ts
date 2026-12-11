@@ -3,7 +3,11 @@
 import { DROP_OUT_AFTER, type ChatLine, type RoomView } from '@watchsesh/shared';
 import type { BotName } from '../bot-kit';
 import { dockWidthFor } from '../../../extension/src/overlay/geometry';
-import { postPlacement, readGesture, readLayout } from '../../../extension/src/overlay/frame-messages';
+import {
+  postPlacement,
+  readGesture,
+  readLayout,
+} from '../../../extension/src/overlay/frame-messages';
 import { installHost, type CallFeed } from './host';
 import { DemoPlayback } from './playback';
 import { stillCams } from './still-cams';
@@ -18,7 +22,8 @@ const OFFSET = 477;
 const IMPACT = 17.1;
 
 export async function startShowcase(stage: HTMLElement): Promise<void> {
-  const find = <T extends HTMLElement = HTMLElement>(selector: string) => stage.querySelector<T>(selector)!;
+  const find = <T extends HTMLElement = HTMLElement>(selector: string) =>
+    stage.querySelector<T>(selector)!;
   const calm = matchMedia('(prefers-reduced-motion: reduce)');
   const root = document.documentElement;
   const deviceDark = matchMedia('(prefers-color-scheme: dark)');
@@ -151,16 +156,30 @@ export async function startShowcase(stage: HTMLElement): Promise<void> {
   async function handleMessage(type: string, data: unknown): Promise<void> {
     if (type === 'sesh:chat') {
       const { text, replyTo } = data as { text: string; replyTo?: string };
-      const entry = replyTo && (await chatLog.chatLog.getValue()).entries.find((e) => e.id === replyTo);
-      say(ME, text, entry && entry.kind === 'message' ? { id: entry.id, name: entry.name, text: entry.text } : undefined);
-      if (!frozen && !closed) schedule(1300, () => {
-        if (!active.size) say('dot', desiredPlay ? 'Did you catch that?' : 'Ready when you are!');
-      });
+      const entry =
+        replyTo && (await chatLog.chatLog.getValue()).entries.find((e) => e.id === replyTo);
+      say(
+        ME,
+        text,
+        entry && entry.kind === 'message'
+          ? { id: entry.id, name: entry.name, text: entry.text }
+          : undefined,
+      );
+      if (!frozen && !closed)
+        schedule(1300, () => {
+          if (!active.size) say('dot', desiredPlay ? 'Did you catch that?' : 'Ready when you are!');
+        });
     } else if (type === 'sesh:profile') {
       const profile = data as Pick<RoomView['members'][number], 'name' | 'avatar' | 'avatarColor'>;
-      commit({ ...room, rev: room.rev + 1, members: room.members.map((m) =>
-        m.id === ME ? { ...m, name: profile.name, avatar: profile.avatar, avatarColor: profile.avatarColor } : m,
-      ) });
+      commit({
+        ...room,
+        rev: room.rev + 1,
+        members: room.members.map((m) =>
+          m.id === ME
+            ? { ...m, name: profile.name, avatar: profile.avatar, avatarColor: profile.avatarColor }
+            : m,
+        ),
+      });
     } else if (type === 'demo:share') {
       const link = new URL('/#inside', location.origin).href;
       try {
@@ -172,7 +191,10 @@ export async function startShowcase(stage: HTMLElement): Promise<void> {
     } else if (type === 'sesh:leave') {
       inCall = false;
       syncFeed();
-      await browser.storage.local.set({ 'watchsesh-call-intent': null, 'watchsesh-chat-open': false });
+      await browser.storage.local.set({
+        'watchsesh-call-intent': null,
+        'watchsesh-chat-open': false,
+      });
       pauseDemo(true);
       note.textContent = 'You left the preview. Restart the demo to join again.';
     }
@@ -241,8 +263,16 @@ export async function startShowcase(stage: HTMLElement): Promise<void> {
     const control = buttons.find((button) => button.dataset.case === kind)!;
     control.setAttribute('aria-pressed', String(!ending));
     control.textContent = ending
-      ? loss ? 'Connection loss' : ad ? 'Ad break' : 'Buffering'
-      : loss ? 'Reconnect Alex' : ad ? 'End Ravi’s ad' : 'Recover Emma';
+      ? loss
+        ? 'Connection loss'
+        : ad
+          ? 'Ad break'
+          : 'Buffering'
+      : loss
+        ? 'Reconnect Alex'
+        : ad
+          ? 'End Ravi’s ad'
+          : 'Recover Emma';
     if (ending) {
       if (!active.size) {
         cams[id].feel('relief', 1.5);
@@ -312,14 +342,18 @@ export async function startShowcase(stage: HTMLElement): Promise<void> {
       commit({
         ...room,
         rev: room.rev + 1,
-        members: room.members.map((m) => m.id === ME ? m : {
-          ...m,
-          call: {
-            audio: { sessionId: m.id, trackName: 'mic' },
-            video: { sessionId: m.id, trackName: 'cam' },
-            muted: false,
-          },
-        }),
+        members: room.members.map((m) =>
+          m.id === ME
+            ? m
+            : {
+                ...m,
+                call: {
+                  audio: { sessionId: m.id, trackName: 'mic' },
+                  video: { sessionId: m.id, trackName: 'cam' },
+                  muted: false,
+                },
+              },
+        ),
       });
     });
     schedule(2350, () => {
@@ -492,7 +526,10 @@ export async function startShowcase(stage: HTMLElement): Promise<void> {
     if (active.size) describe();
     else note.textContent = '';
   });
-  find('.demo-back').addEventListener('click', () => void command(desiredPlay, Math.max(0, video.currentTime - 5)));
+  find('.demo-back').addEventListener(
+    'click',
+    () => void command(desiredPlay, Math.max(0, video.currentTime - 5)),
+  );
   video.addEventListener('loadedmetadata', () => {
     if (Number.isFinite(video.duration)) scrub.max = String(video.duration);
   });
@@ -522,9 +559,14 @@ export async function startShowcase(stage: HTMLElement): Promise<void> {
     if (dock) box.style.setProperty('--dock', Math.max(300, dock) + 'px');
   };
   new ResizeObserver(fit).observe(box);
-  const place = (revealChat = false) => postPlacement(chat, {
-    controlled: true, docked: true, watchPage: true, playRefused: false, revealChat,
-  });
+  const place = (revealChat = false) =>
+    postPlacement(chat, {
+      controlled: true,
+      docked: true,
+      watchPage: true,
+      playRefused: false,
+      revealChat,
+    });
   reveal.addEventListener('click', () => place(true));
   window.addEventListener('message', (event) => {
     const layout = readLayout(event, chat);
@@ -545,7 +587,10 @@ export async function startShowcase(stage: HTMLElement): Promise<void> {
     cameras.theme(dark);
   }
   applyTheme();
-  new MutationObserver(applyTheme).observe(root, { attributes: true, attributeFilter: ['data-theme'] });
+  new MutationObserver(applyTheme).observe(root, {
+    attributes: true,
+    attributeFilter: ['data-theme'],
+  });
   deviceDark.addEventListener('change', applyTheme);
   await reset();
   await new Promise<void>((resolve) => {
@@ -553,10 +598,14 @@ export async function startShowcase(stage: HTMLElement): Promise<void> {
     chat.src = '/demo/chat.html';
   });
   place();
-  chat.contentDocument?.addEventListener('click', (event) => {
-    const button = (event.target as Element | null)?.closest('button');
-    if (button && event.isTrusted) callChosen = true;
-  }, true);
+  chat.contentDocument?.addEventListener(
+    'click',
+    (event) => {
+      const button = (event.target as Element | null)?.closest('button');
+      if (button && event.isTrusted) callChosen = true;
+    },
+    true,
+  );
 
   // Muted local blob playback keeps Safari seeking without a paid Worker
   // request per seek. Nothing contacts a live room or requests media devices.

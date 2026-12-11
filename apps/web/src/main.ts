@@ -644,7 +644,8 @@ function selectBrowser(name: string): void {
   markSelected(tab.parentElement!, tab);
   for (const panel of document.querySelectorAll<HTMLElement>('.browser-panel'))
     panel.hidden = panel.id !== `panel-${name}`;
-  element('setup-preview').textContent = tab.id === 'tab-chrome' ? 'Chrome / Edge' : tab.textContent.trim();
+  element('setup-preview').textContent =
+    tab.id === 'tab-chrome' ? 'Chrome / Edge' : tab.textContent.trim();
 }
 
 type InstallPanel = 'install-browser' | 'install-connect' | 'install-join';
@@ -669,7 +670,9 @@ function showInstallPanel(next: InstallPanel, focus = false): void {
     const connecting = next === 'install-connect';
     element('setup-caption').textContent = connecting ? 'Host address' : 'Connected to';
     preview.textContent = location.host;
-    element('setup-command').textContent = connecting ? 'Connect to host' : element('install-join-link').textContent;
+    element('setup-command').textContent = connecting
+      ? 'Connect to host'
+      : element('install-join-link').textContent;
   }
   if (focus) element(next).querySelector('h2')!.focus();
 }
@@ -690,19 +693,24 @@ function updateInstallStatus(): void {
     next.textContent = 'Continue to room';
     element('install-guide').hidden = false;
     element('show-desktop').hidden = true;
-    element('install-intro').textContent = 'Your desktop extension is ready to sync video with friends.';
+    element('install-intro').textContent =
+      'Your desktop extension is ready to sync video with friends.';
     showInstallPanel('install-join', install.contains(document.activeElement));
   } else if (wasReady) {
     next.textContent = __COMMUNITY__ ? 'Installed? Connect to host' : 'Installed? Reload to check';
     element('install-intro').textContent = 'Check your extension to sync your video with friends.';
     if (install.dataset['panel'] === 'install-join')
-      showInstallPanel(__COMMUNITY__ ? 'install-connect' : 'install-browser', install.contains(document.activeElement));
+      showInstallPanel(
+        __COMMUNITY__ ? 'install-connect' : 'install-browser',
+        install.contains(document.activeElement),
+      );
   }
 }
 
 function initInstallGuide(room: string | null): void {
   const install = element('install');
-  for (const host of install.querySelectorAll('[data-setup-host]')) host.textContent = location.host;
+  for (const host of install.querySelectorAll('[data-setup-host]'))
+    host.textContent = location.host;
   if (room) {
     const back = element<HTMLAnchorElement>('return-invite');
     back.href = '/join#room=' + room;
@@ -715,10 +723,12 @@ function initInstallGuide(room: string | null): void {
   }
   // A narrow desktop window can still install the extension. On phones and
   // tablets, lead with chat and keep the desktop instructions available.
-  const mobile = /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent) ||
+  const mobile =
+    /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent) ||
     (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
   if (mobile) {
-    element('install-intro').textContent = 'Join the chat on this device. To watch in sync, open your invite on a computer.';
+    element('install-intro').textContent =
+      'Join the chat on this device. To watch in sync, open your invite on a computer.';
     element('install-guide').hidden = true;
     const reveal = element('show-desktop');
     reveal.hidden = false;
@@ -737,7 +747,9 @@ function initInstallGuide(room: string | null): void {
     button.addEventListener('click', () => showInstallPanel(panel, true));
   }
   if (__COMMUNITY__) {
-    next.addEventListener('click', () => showInstallPanel(extension ? 'install-join' : 'install-connect', true));
+    next.addEventListener('click', () =>
+      showInstallPanel(extension ? 'install-join' : 'install-connect', true),
+    );
     const check = element<HTMLButtonElement>('check-host');
     check.addEventListener('click', async () => {
       if (check.disabled) return;
@@ -746,8 +758,9 @@ function initInstallGuide(room: string | null): void {
       await checkExtension();
       check.disabled = false;
       if (extension) showInstallPanel('install-join', true);
-      else element('install-status').textContent =
-        'No response yet. Check the address in WatchSesh and allow access to this host. If you just connected, reload this page.';
+      else
+        element('install-status').textContent =
+          'No response yet. Check the address in WatchSesh and allow access to this host. If you just connected, reload this page.';
     });
   } else {
     // Fixed-host installs inject their content script on the next page load.

@@ -430,7 +430,9 @@ test('primary action text meets the contrast target in both themes', async ({ pa
   }
 });
 
-test('desktop setup waits for a paired extension before offering synchronized playback', async ({ page }) => {
+test('desktop setup waits for a paired extension before offering synchronized playback', async ({
+  page,
+}) => {
   await page.goto('/install#room=ABC234DEFG');
   const guide = page.locator('#install-guide');
   const join = guide.getByRole('button', { name: 'Join', exact: true });
@@ -458,12 +460,17 @@ test('desktop setup waits for a paired extension before offering synchronized pl
     document.documentElement.setAttribute('data-watchsesh-extension', '');
   });
   await expect(guide.getByRole('heading', { name: 'You’re all set!' })).toBeVisible();
-  await expect(guide.getByRole('link', { name: 'Return to my room' })).toHaveAttribute('href', /\/join#room=ABC234DEFG$/);
+  await expect(guide.getByRole('link', { name: 'Return to my room' })).toHaveAttribute(
+    'href',
+    /\/join#room=ABC234DEFG$/,
+  );
   await expect(page.locator('#install-next-step')).toBeHidden();
   await expect(page.locator('html')).toHaveAttribute('data-setup-commands', 'status');
 });
 
-test('phone and tablet setup leads with chat, preserving the invite on both layouts', async ({ page }) => {
+test('phone and tablet setup leads with chat, preserving the invite on both layouts', async ({
+  page,
+}) => {
   await page.addInitScript(() => {
     Object.defineProperty(navigator, 'userAgent', { value: 'Mobile Safari/604.1' });
   });
@@ -471,10 +478,15 @@ test('phone and tablet setup leads with chat, preserving the invite on both layo
     await page.setViewportSize({ width, height: 844 });
     await page.goto('/install#room=ABC234DEFG');
     await expect(page.locator('#install-guide')).toBeHidden();
-    await expect(page.getByRole('link', { name: 'Return to my room' })).toHaveAttribute('href', /\/join#room=ABC234DEFG$/);
+    await expect(page.getByRole('link', { name: 'Return to my room' })).toHaveAttribute(
+      'href',
+      /\/join#room=ABC234DEFG$/,
+    );
     await page.getByRole('button', { name: 'Show desktop instructions' }).click();
     await expect(page.getByRole('tab', { name: 'Safari' })).toBeVisible();
     await page.getByRole('button', { name: 'Connect', exact: true }).click();
-    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width + 1);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+      width + 1,
+    );
   }
 });

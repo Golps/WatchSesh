@@ -15,7 +15,9 @@
   letter-spacing: -0.037em;
   text-wrap: balance;
 }
-#install h1 { font-size: clamp(36px, 4.6vw, 66px); }
+#install h1 {
+  font-size: clamp(36px, 4.6vw, 66px);
+}
 #install h1 span {
   position: relative;
   color: var(--tomato);
@@ -53,15 +55,19 @@
   font-size: 20px;
   color: var(--muted);
 }
-#install .setup-steps button:not(:first-child) { flex: 1; }
+#install .setup-steps button:not(:first-child) {
+  flex: 1;
+}
 #install .setup-steps button:not(:first-child)::before {
   content: '';
   flex: 1;
   margin-inline: 18px 7px;
   border-top: 2px dashed var(--muted);
-  opacity: .65;
+  opacity: 0.65;
 }
-#install .setup-steps button:disabled { cursor: default; }
+#install .setup-steps button:disabled {
+  cursor: default;
+}
 #install .setup-steps b {
   width: 39px;
   aspect-ratio: 1;
@@ -73,7 +79,9 @@
   background: var(--card);
 }
 #install .setup-steps button:is([aria-current], :enabled:hover),
-#install[data-found='true'] .setup-steps button { color: var(--text); }
+#install[data-found='true'] .setup-steps button {
+  color: var(--text);
+}
 #install .setup-steps [aria-current] b {
   border: var(--setup-rule);
   background: var(--tomato-deep);
@@ -108,7 +116,9 @@
   align-content: center;
   overflow-wrap: anywhere;
 }
-#install h2 { font-size: clamp(28px, 2.72vw, 38px); }
+#install h2 {
+  font-size: clamp(28px, 2.72vw, 38px);
+}
 #install .setup-copy p {
   margin-top: 14px;
   font-size: 18px;
@@ -123,7 +133,9 @@
   text-align: center;
   margin-top: 22px;
 }
-#install .text-link { font-weight: 690; }
+#install .text-link {
+  font-weight: 690;
+}
 #install .setup-address {
   display: inline-flex;
   align-items: center;
@@ -143,7 +155,9 @@
   border: none;
   padding: 0;
 }
-#install .browser-tabs::before { display: none; }
+#install .browser-tabs::before {
+  display: none;
+}
 #install .browser-tabs button {
   display: grid;
   place-items: center;
@@ -155,19 +169,34 @@
   border: 2px solid var(--line);
   border-radius: 15px;
 }
-#install .browser-tabs button:hover { border-color: var(--edge); }
+#install .browser-tabs button:hover {
+  border-color: var(--edge);
+}
 #install .browser-tabs [aria-selected='true'] {
   background: var(--hover-fill);
   color: var(--hover-text);
   border: var(--setup-rule);
   box-shadow: 2px 2px var(--edge);
 }
-#install .browser-tabs .logo { width: 33px; height: 33px; }
-#install .browser-panel { display: block; width: 100%; }
+#install .browser-tabs .logo {
+  width: 33px;
+  height: 33px;
+}
+#install .browser-panel {
+  display: block;
+  width: 100%;
+}
 #install .setup-download :is(.muted, .text-link),
-#install #install-status { display: block; font-size: 15px; }
-#install .setup-download .text-link { margin-top: 10px; }
-#install #install-status:empty { display: none; }
+#install #install-status {
+  display: block;
+  font-size: 15px;
+}
+#install .setup-download .text-link {
+  margin-top: 10px;
+}
+#install #install-status:empty {
+  display: none;
+}
 #install .early-build {
   padding: 0;
   border: none;
@@ -177,8 +206,13 @@
   justify-content: flex-start;
   font-weight: 650;
 }
-#install .early-build ol { margin: 4px 0 15px; }
-#install #install-next-step { font-size: 16px; color: var(--text); }
+#install .early-build ol {
+  margin: 4px 0 15px;
+}
+#install #install-next-step {
+  font-size: 16px;
+  color: var(--text);
+}
 #install #install-chat {
   display: flex;
   flex-wrap: wrap;
@@ -196,14 +230,24 @@
   min-height: 44px;
   text-underline-offset: 3px;
 }
-#install #install-chat a:hover { color: var(--text); }
+#install #install-chat a:hover {
+  color: var(--text);
+}
 #install .setup-drawing {
   position: relative;
   display: grid;
   place-items: center;
   grid-template-columns: minmax(0, 1fr);
   overflow: hidden;
-  background: repeating-linear-gradient(135deg, transparent, transparent 18px, var(--line) 19px, transparent 20px), var(--sunk);
+  background:
+    repeating-linear-gradient(
+      135deg,
+      transparent,
+      transparent 18px,
+      var(--line) 19px,
+      transparent 20px
+    ),
+    var(--sunk);
   border-left: var(--setup-rule);
   user-select: none;
   pointer-events: none;
@@ -291,40 +335,94 @@
     animation: install-enter 240ms var(--ease-out);
   }
   @keyframes install-enter {
-    from { opacity: 0; transform: translateY(6px); }
+    from {
+      opacity: 0;
+      transform: translateY(6px);
+    }
   }
 }
 @media (max-width: 1100px) {
-  #install .setup-arrow { display: none; }
-  #install .setup-window { width: 87%; }
+  #install .setup-arrow {
+    display: none;
+  }
+  #install .setup-window {
+    width: 87%;
+  }
 }
 @media (max-width: 850px) {
-  #install .setup-copy { padding: 24px; }
-  #install .setup-copy p { font-size: 16px; }
+  #install .setup-copy {
+    padding: 24px;
+  }
+  #install .setup-copy p {
+    font-size: 16px;
+  }
 }
 @media (max-width: 720px) {
-  #install h1 { font-size: min(10.2vw, 43px); }
-  #install .setup-steps button { font-size: 15px; gap: 6px; }
-  #install .setup-steps button:not(:first-child)::before { margin-inline: 9px 3px; }
-  #install .setup-steps b { width: 29px; font-size: 15px; }
-  #install .install-card { grid-template-columns: minmax(0, 1fr); }
-  #install .setup-copy { padding: 25px 21px; min-height: 0; }
-  #install .setup-address { font-size: 14px; padding: 10px; }
-  #install .browser-tabs { gap: 8px; }
-  #install .browser-tabs button { font-size: 14px; padding: 9px 2px; }
-  #install .button { width: 100%; padding-inline: 10px; font-size: 16px; }
+  #install h1 {
+    font-size: min(10.2vw, 43px);
+  }
+  #install .setup-steps button {
+    font-size: 15px;
+    gap: 6px;
+  }
+  #install .setup-steps button:not(:first-child)::before {
+    margin-inline: 9px 3px;
+  }
+  #install .setup-steps b {
+    width: 29px;
+    font-size: 15px;
+  }
+  #install .install-card {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  #install .setup-copy {
+    padding: 25px 21px;
+    min-height: 0;
+  }
+  #install .setup-address {
+    font-size: 14px;
+    padding: 10px;
+  }
+  #install .browser-tabs {
+    gap: 8px;
+  }
+  #install .browser-tabs button {
+    font-size: 14px;
+    padding: 9px 2px;
+  }
+  #install .button {
+    width: 100%;
+    padding-inline: 10px;
+    font-size: 16px;
+  }
   #install .setup-drawing {
     border-left: none;
     border-top: var(--setup-rule);
     padding: 32px 10px;
   }
-  #install .setup-window { width: 91%; max-width: 330px; }
-  #install #install-chat { font-size: 15px; }
+  #install .setup-window {
+    width: 91%;
+    max-width: 330px;
+  }
+  #install #install-chat {
+    font-size: 15px;
+  }
 }
 @media (max-width: 385px) {
-  #install .setup-steps button { font-size: 14px; gap: 4px; }
-  #install .setup-steps button:not(:first-child)::before { margin-inline: 4px 0; }
-  #install .browser-tabs button { font-size: 13px; }
-  #install .setup-popup { padding: 12px; }
-  #install .setup-copy { padding-inline: 15px; }
+  #install .setup-steps button {
+    font-size: 14px;
+    gap: 4px;
+  }
+  #install .setup-steps button:not(:first-child)::before {
+    margin-inline: 4px 0;
+  }
+  #install .browser-tabs button {
+    font-size: 13px;
+  }
+  #install .setup-popup {
+    padding: 12px;
+  }
+  #install .setup-copy {
+    padding-inline: 15px;
+  }
 }

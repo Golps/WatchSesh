@@ -153,7 +153,9 @@ test('a disconnect preserves the seat before dropping and rejoining', async ({ p
   await expect(status).toContainText('4 watching together');
 });
 
-test('the same live call and draft survive folding, rotation and narrow screens', async ({ page }) => {
+test('the same live call and draft survive folding, rotation and narrow screens', async ({
+  page,
+}) => {
   test.setTimeout(55_000);
   await page.setViewportSize({ width: 466, height: 678 });
   await page.goto('/#inside');
@@ -163,7 +165,13 @@ test('the same live call and draft survive folding, rotation and narrow screens'
   const frame = await call.elementHandle();
   const draft = panel.getByRole('textbox', { name: 'Message', exact: true });
   await draft.fill('Save my seat');
-  for (const [width, height] of [[890, 626], [626, 890], [320, 640], [390, 844], [466, 678]] as const) {
+  for (const [width, height] of [
+    [890, 626],
+    [626, 890],
+    [320, 640],
+    [390, 844],
+    [466, 678],
+  ] as const) {
     await page.setViewportSize({ width, height });
     await expect(draft).toHaveValue('Save my seat');
     expect(await frame.evaluate((node) => node.isConnected)).toBe(true);

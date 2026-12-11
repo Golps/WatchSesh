@@ -963,7 +963,9 @@ body[data-view='home'] {
   background: var(--tomato);
   border-radius: 8px;
   rotate: 36deg;
-  box-shadow: 0.23em 0.07em var(--tomato), 0.4em 0.24em var(--tomato);
+  box-shadow:
+    0.23em 0.07em var(--tomato),
+    0.4em 0.24em var(--tomato);
 }
 .hero-pitch .lede {
   color: var(--text);
@@ -3007,8 +3009,6 @@ body[data-view='home'] {
   color: var(--muted);
   opacity: 1;
 }
-
-
 
 .browser-tabs .logo {
   width: 22px;

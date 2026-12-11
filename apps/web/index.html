@@ -88,7 +88,8 @@
               <span>From anywhere.</span>
             </h1>
             <p class="lede">
-              Watch in sync with up to three friends. Pause, rewind and chat together, wherever you are.
+              Watch in sync with up to three friends. Pause, rewind and chat together, wherever you
+              are.
             </p>
             <div class="hero-links">
               <a class="button button-accent host-own" href="/host"
@@ -167,7 +168,9 @@
                 <p>Pause, rewind or send a message. Watch how the room responds.</p>
               </div>
               <div class="demo-actions">
-                <button type="button" class="demo-open button button-small" hidden>Show chat</button>
+                <button type="button" class="demo-open button button-small" hidden>
+                  Show chat
+                </button>
                 <button type="button" class="demo-motion button button-small" hidden>
                   Pause demo
                 </button>
@@ -728,7 +731,12 @@
         </section>
       </section>
 
-      <section id="host" class="view container owner-panel hosting" aria-labelledby="host-title" hidden>
+      <section
+        id="host"
+        class="view container owner-panel hosting"
+        aria-labelledby="host-title"
+        hidden
+      >
         <header class="section-head">
           <h1 id="host-title" tabindex="-1">Host your <span>own.</span></h1>
           <p class="lede">
@@ -743,9 +751,9 @@
                 Sign in to Cloudflare, connect GitHub or GitLab, and choose a name for your copy.
               </li>
               <li>
-                <code>SERVICE_ADMIN_KEY</code> is the password for your WatchSesh dashboard. Generate
-                a random 32-character password in your password manager, save it, and paste it into
-                that field.
+                <code>SERVICE_ADMIN_KEY</code> is the password for your WatchSesh dashboard.
+                Generate a random 32-character password in your password manager, save it, and paste
+                it into that field.
               </li>
               <li>
                 Confirm deployment. Cloudflare builds the site and gives you an address ending in
@@ -963,8 +971,8 @@
               />
             </div>
             <p class="help" id="invite-help">
-              Room codes work on the host’s site. If you’re on a different site, paste the full invite
-              link to check the address first.
+              Room codes work on the host’s site. If you’re on a different site, paste the full
+              invite link to check the address first.
             </p>
           </div>
           <p id="form-error" class="form-error" role="alert"></p>
@@ -1399,15 +1407,25 @@
       <section id="install" class="view" aria-labelledby="install-title" hidden>
         <header>
           <h1 id="install-title" tabindex="-1">Get ready to <span>watch.</span></h1>
-          <p id="install-intro" class="muted">Set up the desktop extension to sync your video with friends.</p>
-          <button id="show-desktop" type="button" class="text-link" hidden>Show desktop instructions</button>
+          <p id="install-intro" class="muted">
+            Set up the desktop extension to sync your video with friends.
+          </p>
+          <button id="show-desktop" type="button" class="text-link" hidden>
+            Show desktop instructions
+          </button>
         </header>
 
         <div id="install-guide">
           <nav class="setup-steps" aria-label="Setup steps">
-            <button type="button" aria-controls="install-browser" aria-current="step"><b aria-hidden="true">1</b>Install</button>
-            <button type="button" aria-controls="install-connect"><b aria-hidden="true">2</b>Connect</button>
-            <button type="button" aria-controls="install-join" disabled><b aria-hidden="true">3</b>Join</button>
+            <button type="button" aria-controls="install-browser" aria-current="step">
+              <b aria-hidden="true">1</b>Install
+            </button>
+            <button type="button" aria-controls="install-connect">
+              <b aria-hidden="true">2</b>Connect
+            </button>
+            <button type="button" aria-controls="install-join" disabled>
+              <b aria-hidden="true">3</b>Join
+            </button>
           </nav>
           <div class="install-card">
             <div class="setup-copy">
@@ -1423,7 +1441,13 @@
                     aria-selected="true"
                     data-browser="chrome"
                   >
-                    <img class="logo" src="/images/browsers/chrome.svg" width="56" height="56" alt="" />
+                    <img
+                      class="logo"
+                      src="/images/browsers/chrome.svg"
+                      width="56"
+                      height="56"
+                      alt=""
+                    />
                     Chrome
                   </button>
                   <button
@@ -1435,7 +1459,13 @@
                     tabindex="-1"
                     data-browser="firefox"
                   >
-                    <img class="logo" src="/images/browsers/firefox.svg" width="56" height="56" alt="" />
+                    <img
+                      class="logo"
+                      src="/images/browsers/firefox.svg"
+                      width="56"
+                      height="56"
+                      alt=""
+                    />
                     Firefox
                   </button>
                   <button
@@ -1447,11 +1477,17 @@
                     tabindex="-1"
                     data-browser="safari"
                   >
-                    <img class="logo" src="/images/browsers/safari.png" width="56" height="56" alt="" />
+                    <img
+                      class="logo"
+                      src="/images/browsers/safari.png"
+                      width="56"
+                      height="56"
+                      alt=""
+                    />
                     Safari
                   </button>
                 </div>
-        
+
                 <div
                   id="panel-chrome"
                   class="browser-panel"
@@ -1461,7 +1497,8 @@
                 >
                   <div class="setup-download">
                     <p class="muted">
-                      Chrome or Edge on a computer. Keep the unzipped folder where you want it to stay.
+                      Chrome or Edge on a computer. Keep the unzipped folder where you want it to
+                      stay.
                     </p>
                     <a class="button button-accent" href="/downloads/watchsesh-chrome.zip"
                       >Download Chrome ZIP</a
@@ -1481,7 +1518,7 @@
                     </ol>
                   </details>
                 </div>
-        
+
                 <div
                   id="panel-firefox"
                   class="browser-panel"
@@ -1502,11 +1539,13 @@
                     <summary>Install the downloaded build</summary>
                     <ol>
                       <li>Open <code>about:debugging#/runtime/this-firefox</code> in Firefox.</li>
-                      <li>Choose <strong>Load Temporary Add-on</strong> and select the downloaded ZIP.</li>
+                      <li>
+                        Choose <strong>Load Temporary Add-on</strong> and select the downloaded ZIP.
+                      </li>
                     </ol>
                   </details>
                 </div>
-        
+
                 <div
                   id="panel-safari"
                   class="browser-panel"
@@ -1517,8 +1556,8 @@
                 >
                   <div class="setup-download">
                     <p class="muted">
-                      Safari 18.4 or later on a Mac. A temporary extension lasts until you quit Safari or 24
-                      hours pass.
+                      Safari 18.4 or later on a Mac. A temporary extension lasts until you quit
+                      Safari or 24 hours pass.
                     </p>
                     <a class="button button-accent" href="/downloads/watchsesh-safari.zip"
                       >Download Safari ZIP</a
@@ -1538,36 +1577,52 @@
                         directly from Downloads. You can leave it zipped.
                       </li>
                       <li>
-                        If Safari already unzipped the download, select the whole WatchSesh folder. If you
-                        see numbered icons or a file called <code>manifest.json</code>, go up one level and
-                        select their folder.
+                        If Safari already unzipped the download, select the whole WatchSesh folder.
+                        If you see numbered icons or a file called <code>manifest.json</code>, go up
+                        one level and select their folder.
                       </li>
                     </ol>
                   </details>
                 </div>
                 <button id="install-next-step" type="button" class="text-link">
                   Installed? Connect to host
-                  <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h17m-7-7 7 7-7 7"/></svg>
+                  <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+                    <path d="M3 12h17m-7-7 7 7-7 7" />
+                  </svg>
                 </button>
               </div>
               <div id="install-connect" hidden>
                 <h2 tabindex="-1">Connect to your host</h2>
-                <p class="muted">Open WatchSesh in your browser toolbar. If the address is blank, paste your invite link or this site’s address.</p>
+                <p class="muted">
+                  Open WatchSesh in your browser toolbar. If the address is blank, paste your invite
+                  link or this site’s address.
+                </p>
                 <div class="setup-address">
-                  <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 14l4-4M8 10l-3 3a4.3 4.3 0 0 0 6 6l3-3m2-2 3-3a4.3 4.3 0 0 0-6-6l-3 3"/></svg>
+                  <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+                    <path
+                      d="M10 14l4-4M8 10l-3 3a4.3 4.3 0 0 0 6 6l3-3m2-2 3-3a4.3 4.3 0 0 0-6-6l-3 3"
+                    />
+                  </svg>
                   <strong data-setup-host></strong>
                 </div>
-                <p class="muted">Check that the host matches your invite. Choose <strong>Connect to host</strong> and approve access.</p>
+                <p class="muted">
+                  Check that the host matches your invite. Choose
+                  <strong>Connect to host</strong> and approve access.
+                </p>
                 <button id="check-host" type="button" class="button button-accent">
                   Check connection
-                  <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h17m-7-7 7 7-7 7"/></svg>
+                  <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+                    <path d="M3 12h17m-7-7 7 7-7 7" />
+                  </svg>
                 </button>
                 <p id="install-status" class="muted" role="status"></p>
               </div>
               <div id="install-join" hidden>
                 <h2 tabindex="-1">You’re all set!</h2>
                 <p class="muted">WatchSesh is connected to <strong data-setup-host></strong>.</p>
-                <p class="muted" id="install-join-hint">Open your invite link or enter the room code your host sent you.</p>
+                <p class="muted" id="install-join-hint">
+                  Open your invite link or enter the room code your host sent you.
+                </p>
                 <a id="install-join-link" class="button button-accent" href="/join">Join a room</a>
                 <p class="muted">Hosting here? <a href="/owner">Open the host dashboard</a></p>
               </div>
@@ -1577,11 +1632,17 @@
             <div class="setup-drawing" aria-hidden="true">
               <div class="setup-window">
                 <div class="setup-tools">
-                  <svg class="icon" viewBox="0 0 24 24"><path d="M20 12H4m7-7-7 7 7 7"/></svg>
-                  <svg class="icon" viewBox="0 0 24 24"><path d="M4 10a8 8 0 1 1 .5 6M4 4v6h6"/></svg>
+                  <svg class="icon" viewBox="0 0 24 24"><path d="M20 12H4m7-7-7 7 7 7" /></svg>
+                  <svg class="icon" viewBox="0 0 24 24">
+                    <path d="M4 10a8 8 0 1 1 .5 6M4 4v6h6" />
+                  </svg>
                   <span></span>
                   <img src="./icons/logo-mark.svg" alt="" />
-                  <svg class="icon" viewBox="0 0 24 24"><path d="M3 4h6a3 3 0 1 1 6 0h5v6a3 3 0 1 0 0 6v5h-6a3 3 0 1 0-6 0H3v-6a3 3 0 1 0 0-6Z"/></svg>
+                  <svg class="icon" viewBox="0 0 24 24">
+                    <path
+                      d="M3 4h6a3 3 0 1 1 6 0h5v6a3 3 0 1 0 0 6v5h-6a3 3 0 1 0-6 0H3v-6a3 3 0 1 0 0-6Z"
+                    />
+                  </svg>
                 </div>
                 <div class="setup-popup">
                   <div>
@@ -1592,15 +1653,29 @@
                   <span id="setup-preview">Chrome / Edge</span>
                   <b id="setup-command">Add extension</b>
                 </div>
-                <svg class="setup-arrow" viewBox="0 0 280 155" fill="none" stroke="currentColor" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round">
-                  <path d="M6 137C76 154 126 89 89 89C69 89 69 119 106 113C174 101 118 40 224 33L273 22M255 12L273 22L263 40"/>
+                <svg
+                  class="setup-arrow"
+                  viewBox="0 0 280 155"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="4.5"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                >
+                  <path
+                    d="M6 137C76 154 126 89 89 89C69 89 69 119 106 113C174 101 118 40 224 33L273 22M255 12L273 22L263 40"
+                  />
                 </svg>
               </div>
             </div>
           </div>
         </div>
         <div id="install-chat">
-          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 18a3 3 0 0 1-2-3V6a3 3 0 0 1 3-3h12a3 3 0 0 1 3 3v9a3 3 0 0 1-3 3h-7l-6 4Z"/></svg>
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+            <path
+              d="M5 18a3 3 0 0 1-2-3V6a3 3 0 0 1 3-3h12a3 3 0 0 1 3 3v9a3 3 0 0 1-3 3h-7l-6 4Z"
+            />
+          </svg>
           <span>Just here to chat?</span>
           <a id="return-invite" hidden>Return to my room</a>
           <a id="join-chat" href="/join">Join a room</a>
@@ -1740,7 +1815,8 @@
       <h2 id="review-invite-title">Open this invite on another site?</h2>
       <p id="invite-host" class="mono" dir="ltr"></p>
       <p id="invite-warning">
-        Room codes only work on the host’s site. Check the address with your host before you continue.
+        Room codes only work on the host’s site. Check the address with your host before you
+        continue.
       </p>
       <form method="dialog">
         <button type="submit" class="button button-light">Stay here</button>
