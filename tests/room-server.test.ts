@@ -1,6 +1,12 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { CUE_LIMIT, RECONNECT_GRACE, openRoom, step, type Room } from '../packages/shared/src/index';
+import {
+  CUE_LIMIT,
+  RECONNECT_GRACE,
+  openRoom,
+  step,
+  type Room,
+} from '../packages/shared/src/index';
 import { newSeat, SOCKETS_PER_ROOM, WATCHERS_PER_ROOM } from '../apps/server/src/seat';
 import { FakeSocket, roomWith, type Inspect } from './helpers/fake-room';
 
