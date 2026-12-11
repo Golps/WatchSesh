@@ -31,6 +31,7 @@ import {
   openRoom,
   photosOf,
   readRequest,
+  reanchor,
   step,
   viewOf,
   type ArgsOf,
@@ -235,18 +236,27 @@ export class SeshRoom extends Server<Env> {
   }
 
   override async onAlarm(): Promise<void> {
-    // A fired alarm is gone, so the next plan must set one again.
-    this.#alarmAt = null;
-    // Provider I/O must not block playback/chat operations in the room queue.
-    if (this.#retireAt !== null && this.#retireAt <= Date.now()) {
-      await cleanRetiredCalls(this.ctx.storage, this.env, Date.now());
+    // Run due playback cues before provider cleanup, which can take seconds.
+    let clean = false;
+    try {
+      await this.#inOrder(async () => {
+        this.#alarmAt = null;
+        await this.#checkAccess();
+        clean = this.#retireAt !== null && this.#retireAt <= Date.now();
+        if (clean) this.#retireAt = null;
+        await this.#wake();
+      });
+      if (clean) await cleanRetiredCalls(this.ctx.storage, this.env, Date.now());
+    } finally {
+      // Other members can leave while the provider responds. Re-read the queue.
+      if (clean) {
+        await this.#inOrder(async () => {
+          const next = await nextRetirement(this.ctx.storage);
+          this.#retireAt = next === null ? null : Math.max(Date.now() + 1_000, next);
+          await this.#planAlarm();
+        });
+      }
     }
-    return this.#inOrder(async () => {
-      await this.#checkAccess();
-      const next = await nextRetirement(this.ctx.storage);
-      this.#retireAt = next === null ? null : Math.max(Date.now() + 1_000, next);
-      await this.#wake();
-    });
   }
 
   /** Voice and video signalling for members; see call.ts. */
@@ -562,6 +572,8 @@ export class SeshRoom extends Server<Env> {
     now: number,
     receivedAt: number,
   ): Promise<Answer> {
+    // A delayed alarm must not let an expired seat block or reclaim a place.
+    if (this.#room && nextDeadline(this.#room) <= now) await this.#apply({ kind: 'tick' });
     const room = this.#room;
     if (!room || args.code !== room.code) return refuse('J01');
     const tries = seat.joinTries + 1;
@@ -726,14 +738,15 @@ export class SeshRoom extends Server<Env> {
       this.#retireAt = await nextRetirement(this.ctx.storage);
       await this.#planAlarm();
     }
+    if (!announce) return;
     const now = Date.now();
     // Changes nobody sees (a cue's ready list, a round trip) aren't pushed, and
     // a playback change sends only the timeline.
     const seen = before ? shownChange(before, next, now) : 'room';
-    if (announce && seen === 'room') {
+    if (seen === 'room') {
       this.#tell({ ev: 'room', room: this.#view(next, this.#rev, now) }, sender?.id);
-    } else if (announce && seen === 'timeline') {
-      const { timeline } = viewOf(next, this.#rev, now);
+    } else if (seen === 'timeline') {
+      const timeline = reanchor(next.timeline, now);
       this.#tell({ ev: 'timeline', rev: this.#rev, timeline }, sender?.id);
     }
   }
@@ -1017,6 +1030,18 @@ export async function sha256(text: string): Promise<string> {
 
 /** What members would see change between two rooms: nothing, only playback, or more. */
 function shownChange(before: Room, next: Room, now: number): 'none' | 'timeline' | 'room' {
+  // Reducer updates share unchanged members. Avoid copying and serializing
+  // the entire roster for a press, a seek, or another viewer becoming ready.
+  if (
+    before.members === next.members &&
+    before.control === next.control &&
+    before.code === next.code &&
+    before.service === next.service &&
+    before.createdAt === next.createdAt
+  ) {
+    if (before.timeline === next.timeline) return 'none';
+    if (before.timeline.seq !== next.timeline.seq) return 'timeline';
+  }
   const { timeline: was, ...wasRest } = viewOf(before, 0, now);
   const { timeline: is, ...isRest } = viewOf(next, 0, now);
   if (JSON.stringify(wasRest) !== JSON.stringify(isRest)) return 'room';

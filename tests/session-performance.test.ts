@@ -31,7 +31,11 @@ test('the voice meter reuses one sample buffer and sleeps without tracks', () =>
     'call/speaking.ts',
     {
       performance: { now: () => now },
-      MediaStream: class {},
+      MediaStream: class {
+        constructor(tracks: unknown[]) {
+          assert.equal(tracks.length, 1);
+        }
+      },
       AudioContext: class {
         async resume() {}
         async close() {}
@@ -84,7 +88,7 @@ test('arrival checks skip unchanged HTML5 titles but keep readiness and ad guard
   let checks = 0;
   let ad = false;
   let readySamples = 0;
-  let tick: () => void = () => assert.fail('missing tick');
+  let tick!: () => void;
   const api = fixture(
     'player/watch-page.ts',
     {
