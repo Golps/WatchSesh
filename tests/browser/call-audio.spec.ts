@@ -153,7 +153,9 @@ test('Chrome can send and hear a voice inside the watch page, mute, and leave', 
       await chat.getByRole('button', { name: 'Join voice', exact: true }).click({ timeout: 40000 });
       const call = chat.frameLocator('iframe[src*="call.html"]');
       const mute = call.getByRole('button', { name: 'Mute', exact: true });
-      await expect(mute).toBeVisible();
+      await expect(mute).toHaveText('Mic on');
+      await expect(call.getByRole('button', { name: 'Turn camera on' })).toHaveText('Video off');
+      await expect(call.getByRole('button', { name: 'Leave call' })).toHaveText('Hang up');
       await expect.poll(() => published, { timeout: 15000 }).toBe(true);
       // Advertise the echo peer just as a second member's call update would.
       await helper.evaluate(async (key) => {
@@ -219,6 +221,7 @@ test('Chrome can send and hear a voice inside the watch page, mute, and leave', 
       await expect(chat.locator('.call-region')).toHaveClass(/ready/);
       await mute.click();
       await expect.poll(() => muted).toBe(true);
+      await expect(call.getByRole('button', { name: 'Unmute' })).toHaveText('Muted');
       await page.evaluate(() => document.exitFullscreen());
       await call.getByRole('button', { name: 'Unmute', exact: true }).click();
       await expect.poll(() => muted).toBe(false);

@@ -11,7 +11,7 @@
   import { trackAttachments } from '../../call/track-attachment';
   import { CallSession } from '../../call/call-session.svelte';
   import { useSesh } from '../../storage/extension-state.svelte';
-  import { postToSidebar, readSidebarCommand } from '../../call/frame-messages';
+  import { postToSidebar } from '../../call/frame-messages';
 
   interface Props {
     withVideo: boolean;
@@ -48,7 +48,7 @@
         ]
       : [],
   );
-
+  const hasVideo = $derived(tiles.some(tile => tile.video !== null));
 
   onMount(() => {
     call = new CallSession({ withVideo });
@@ -69,10 +69,6 @@
       if (!document.hidden) retry();
     }, { signal: listeners.signal });
     window.addEventListener('focus', retry);
-    const sidebarCommand = (event: MessageEvent): void => {
-      if (readSidebarCommand(event, window.parent, location.origin) === 'camera' && call?.status === 'live') void call.setCamera(!call.cameraOn);
-    };
-    window.addEventListener('message', sidebarCommand);
 
     const observer = new ResizeObserver(reportSize);
     observer.observe(document.body);
@@ -80,7 +76,6 @@
       listeners.abort();
       observer.disconnect();
       window.removeEventListener('focus', retry);
-      window.removeEventListener('message', sidebarCommand);
     };
   });
 
@@ -98,7 +93,6 @@
   onDestroy(() => call?.leave());
 
   $effect(() => {
-    postToSidebar({ type: 'media', cameraOn: call?.status === 'live' && call.cameraOn });
     if (call?.status === 'ended') postToSidebar({ type: 'ended' });
   });
 
@@ -138,14 +132,40 @@
       </div>
     </div>
   {:else if call.status === 'live'}
-      <ul class="grid" class:solo={tiles.length === 1} class:with-video={tiles.some(tile => tile.video !== null)}>
+    <div class="controls" role="group" aria-label="Call controls">
+      <button type="button" class="control quiet mic" class:muted={call.muted}
+        aria-label={call.muted ? 'Unmute' : 'Mute'} onclick={() => call?.toggleMute()}>
+        {#if call.muted}<MicOff size={16} aria-hidden="true" />Muted
+        {:else}<Mic size={16} aria-hidden="true" />Mic on{/if}
+      </button>
+      <button type="button" class="control quiet" class:camera={call.cameraOn}
+        aria-label={call.cameraOn ? 'Turn camera off' : 'Turn camera on'}
+        onclick={() => call?.setCamera(!call.cameraOn)}>
+        {#if call.cameraOn}<Video size={16} aria-hidden="true" />Video on
+        {:else}<VideoOff size={16} aria-hidden="true" />Video off{/if}
+      </button>
+      <button type="button" class="control quiet leave" aria-label="Leave call" onclick={() => call?.leave()}>
+        <Phone size={16} aria-hidden="true" class="hangup-icon" />Hang up
+      </button>
+    </div>
+    <div class="call-heading">
+      <span>{call.peers.length ? `${tiles.length} in call` : 'Waiting for others'}</span>
+      {#if call.peers.length}
+        <button type="button" class="control quiet volume-toggle" aria-expanded={volumesOpen}
+          aria-label={volumesOpen ? 'Hide volume' : 'Volume for each person'} onclick={() => volumesOpen = !volumesOpen}>
+          <Volume2 size={15} aria-hidden="true" />Volume
+        </button>
+      {/if}
+    </div>
+    {#if call.peers.length || hasVideo}
+      <ul class="grid" class:solo={tiles.length === 1} class:with-video={hasVideo}>
         {#each tiles as tile (tile.id)}
           <li class={['tile', `tone-${toneFor(tile.name)}`, !tile.muted && call.speaking.active.has(tile.id) && 'speaking']} in:rise={{ y: 4, duration: 220 }} animate:flip={{ duration: prefersReducedMotion() ? 0 : 260, easing: easeOut }}>
             {#if tile.video}
               <!-- svelte-ignore a11y_media_has_caption -->
               <video {@attach playTrack(tile.video)} class:mirror={tile.you} muted playsinline></video>
             {:else}
-              <ProfileAvatar name={tile.name} avatar={background.current.room?.members.find(member => member.id === tile.id)?.avatar} color={background.current.room?.members.find(member => member.id === tile.id)?.avatarColor} size={40} host={tile.id === background.current.room?.hostId} label={tile.you ? 'Edit your profile' : `View ${tile.name}’s profile`} onclick={() => postToSidebar({ type: 'profile', memberId: tile.id })} />
+              <ProfileAvatar name={tile.name} avatar={background.current.room?.members.find(member => member.id === tile.id)?.avatar} color={background.current.room?.members.find(member => member.id === tile.id)?.avatarColor} size={hasVideo ? 40 : 26} host={tile.id === background.current.room?.hostId} label={tile.you ? 'Edit your profile' : `View ${tile.name}’s profile`} onclick={() => postToSidebar({ type: 'profile', memberId: tile.id })} />
             {/if}
             <span class="label">
               {#if tile.muted}<MicOff size={11} strokeWidth={2} aria-label="Muted" />{/if}
@@ -154,6 +174,7 @@
           </li>
         {/each}
       </ul>
+    {/if}
     {#if call.audioBlocked}<button class="enable-audio raised marigold" type="button" onclick={() => call?.resumeAudio()}>Enable call audio</button>{/if}
     {#if volumesOpen && call.peers.length}
       <section class="voices" aria-label="What you hear" in:rise={{ y: 4, duration: 220 }}>
@@ -174,33 +195,6 @@
         <p class="status">Video paused to keep the movie smooth</p>
 
       {/if}
-    <div class="call-footer">
-      <span class="call-count"><Phone size={12} strokeWidth={2} aria-hidden="true" />{call.peers.length ? `${tiles.length} in call` : 'Waiting for others'}</span>
-    <div class="controls">
-      <button
-        type="button"
-        class={['control', 'quiet', call.muted && 'off']}
-        aria-label={call.muted ? 'Unmute' : 'Mute'}
-        onclick={() => call?.toggleMute()}
-      >
-        {#if call.muted}<MicOff size={16} strokeWidth={2} />{:else}<Mic size={16} strokeWidth={2} />{/if}
-      </button>
-      <button
-        type="button"
-        class={['control', 'quiet', !call.cameraOn && 'off']}
-        aria-label={call.cameraOn ? 'Turn camera off' : 'Turn camera on'}
-        onclick={() => call?.setCamera(!call.cameraOn)}
-      >
-        {#if call.cameraOn}<Video size={16} strokeWidth={2} />{:else}<VideoOff size={16} strokeWidth={2} />{/if}
-      </button>
-      <button type="button" class="control quiet leave" aria-label="Leave call" onclick={() => call?.leave()}>
-        <Phone size={16} strokeWidth={2} class="hangup-icon" />
-      </button>
-    </div>
-      {#if call.peers.length}
-        <button type="button" class={['control', 'quiet', 'volume-toggle', volumesOpen && 'on']} aria-expanded={volumesOpen} aria-label={volumesOpen ? 'Hide volume' : 'Volume for each person'} onclick={() => volumesOpen = !volumesOpen}><Volume2 size={16} strokeWidth={2} aria-hidden="true" /></button>
-      {:else}<span class="footer-space" aria-hidden="true"></span>{/if}
-    </div>
   {/if}
 </main>
 
@@ -215,7 +209,7 @@
 
   main {
     box-sizing: border-box;
-    padding: 10px 12px;
+    padding: 12px 16px 8px;
     font-family: var(--font-body);
     font-weight: var(--weight-reading);
     font-size: 13px;
@@ -314,8 +308,19 @@
   }
 
   .grid.with-video .tile { height: 84px; }
-  .grid:not(.with-video) .tile { height: 76px; }
-  .grid:not(.with-video) :global(.profile-avatar) { align-self: start; margin-top: 8px; }
+  .grid:not(.with-video) .tile {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    padding: 6px 8px;
+  }
+  .grid:not(.with-video) .label {
+    position: static;
+    padding: 0;
+    background: none;
+    font-size: 12px;
+    border-radius: 0;
+  }
 
   video {
     position: absolute;
@@ -348,63 +353,63 @@
     text-overflow: ellipsis;
   }
 
-  .call-footer { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: var(--call-control-size); }
-  .call-count { flex: none; display: inline-flex; align-items: center; gap: 6px; color: var(--muted); font-size: 12px; font-weight: 500; line-height: 16px; }
-  .call-count :global(svg) { color: var(--success); }
-  .volume-toggle, .footer-space { flex: none; width: var(--call-control-size); }
-
   .controls {
-    flex: none;
     display: grid;
-    grid-template-columns: repeat(3, var(--call-control-size));
-    justify-content: center;
-    align-items: center;
-    gap: 8px;
+    grid-template-columns: 1fr 1.15fr 1fr;
+    gap: 7px;
+    margin-bottom: 6px;
   }
-
   .control {
+    box-sizing: border-box;
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    width: var(--call-control-size);
+    gap: 6px;
+    min-width: 0;
+    padding: 0 4px;
     height: var(--call-control-size);
-    box-sizing: border-box;
-    border-radius: 50%;
+    border-radius: 12px;
+    font-size: 13px;
+    font-weight: 700;
+    white-space: nowrap;
+  }
+  .controls .control {
     background: var(--sunk);
-    flex: none;
+    border: 1px solid var(--line);
   }
-
-  .control:not(:disabled):hover {
-    background: var(--hover-fill);
-    color: var(--hover-text);
-  }
-
-  .control.off {
-    color: var(--danger);
-  }
-
-  .control.leave,
-  .control.leave:not(:disabled):hover {
-    background: var(--tomato);
-    color: var(--on-tomato);
-  }
-
+  .controls .mic, .controls .camera { color: var(--success); }
+  .controls .muted { color: var(--text); }
+  :global([data-theme='dark']) .controls .muted { color: var(--marigold); }
+  .controls .leave { color: var(--danger); }
+  .controls .leave:not(:disabled):hover { background: var(--tomato-deep); color: var(--on-tomato); }
   .leave :global(.hangup-icon) { transform: rotate(135deg); }
-
-  @media (max-width: 310px) {
-    .call-footer, .controls { gap: 6px; }
-    .call-count { gap: 4px; }
+  .call-heading {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    min-height: 26px;
+    color: var(--muted);
+    font-size: 12px;
+    margin-bottom: 4px;
+  }
+  .volume-toggle { height: 28px; padding: 0 8px; font-size: 12px; }
+  @media (max-width: 339px) {
+    main { padding-inline: 10px; }
+    .controls { gap: 5px; }
+    .control { font-size: 12px; gap: 4px; }
+  }
+  @media (max-width: 289px) {
+    .controls { gap: 4px; }
+    .controls .control { flex-direction: column; height: 48px; gap: 2px; }
   }
 
   .status {
     text-align: center;
-    min-width: 0;
+    margin: 4px 0;
     margin-bottom: 6px;
     font-size: 12px;
     color: var(--muted);
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
+    overflow-wrap: anywhere;
   }
 
   .status.error {
