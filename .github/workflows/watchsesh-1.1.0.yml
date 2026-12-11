@@ -1,0 +1,85 @@
+name: Publish WatchSesh 1.1.0
+on:
+  push:
+    branches: ['release-assets/v1.1.0']
+permissions:
+  contents: read
+concurrency: publish-watchsesh-1-1-0
+env:
+  TARGET: '10605420880a9219430a04011d8076f462adeb30'
+jobs:
+  build:
+    if: github.repository == 'Golps/WatchSesh' && github.run_attempt == 1
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ env.TARGET }}
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: 24
+      - run: pnpm install --frozen-lockfile
+      - name: Build the merged community sources
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$TARGET"
+          test -z "$(git status --porcelain)"
+          test "$(jq -r '.version' apps/extension/package.json)" = 1.1.0
+          pnpm build
+          d=apps/web/dist/downloads
+          jq -e --arg commit "$(git rev-parse --short HEAD)" '.edition=="community" and .commit==$commit and (.origin | not)' "$d/build.json"
+          mkdir -p "$RUNNER_TEMP/watchsesh"
+          git archive --format=zip --prefix=WatchSesh-1.1.0/ -o "$RUNNER_TEMP/watchsesh/WatchSesh-source.zip" "$TARGET"
+          for browser in chrome firefox safari; do
+            zip="$d/watchsesh-$browser.zip"
+            unzip -p "$zip" manifest.json | jq -e '.version == "1.1.0"'
+            cp "$zip" "$RUNNER_TEMP/watchsesh/"
+          done
+          cd "$RUNNER_TEMP/watchsesh"
+          for zip in *.zip; do unzip -tq "$zip"; done
+          sha256sum *.zip > SHA256SUMS.txt
+          sha256sum --check SHA256SUMS.txt
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: watchsesh-1.1.0
+          path: ${{ runner.temp }}/watchsesh/
+          if-no-files-found: error
+          retention-days: 3
+  publish:
+    needs: build
+    if: github.repository == 'Golps/WatchSesh' && github.run_attempt == 1
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: watchsesh-1.1.0
+          path: dist
+      - name: Verify assets and publish the single release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: Golps/WatchSesh
+        working-directory: dist
+        run: |
+          set -euo pipefail
+          sha256sum --check SHA256SUMS.txt
+          test "$(gh api repos/Golps/WatchSesh/git/ref/heads/main --jq '.object.sha')" = "$TARGET"
+          gh api repos/Golps/WatchSesh/git/matching-refs/tags/v1.1.0 --jq '[.[] | select(.ref=="refs/tags/v1.1.0")] | length' | grep -qx '0'
+          gh api repos/Golps/WatchSesh/releases --jq '[.[] | select(.tag_name=="v1.1.0")] | length' | grep -qx '0'
+          cat > "$RUNNER_TEMP/notes.md" <<'NOTES'
+          - The session sidebar now shows playback and ad status beside the avatars without moving chat. Invite reveals the room code, and voice and video have separate join buttons.
+          - Reopening a saved call keeps the microphone and camera off until you choose to enable them. Unsent chat edits survive a failed delivery.
+          - Scheduled starts follow clock corrections. Rapid pause and resume, ad-to-buffering transitions and late joins preserve the shared playback position. A small persistent timing difference can receive one extra speed correction without repeatedly adjusting a jittery clock.
+          - Room timers take priority over old call cleanup. The owner dashboard checks the password length before submitting it and explains how to reset it in Cloudflare.
+
+          For the full update, upgrade your self-hosted Worker, then download and reload the new extension package on each device. Community installations require a manual update. See the [installation guide](https://watchsesh.com/install) for your browser. Load the Safari ZIP directly without unpacking it.
+          NOTES
+          gh release create v1.1.0 --repo Golps/WatchSesh --target "$TARGET" \
+            --title "WatchSesh 1.1.0" --notes-file "$RUNNER_TEMP/notes.md" \
+            watchsesh-chrome.zip watchsesh-firefox.zip watchsesh-safari.zip WatchSesh-source.zip SHA256SUMS.txt
+          gh release view v1.1.0 --repo Golps/WatchSesh --json tagName,isDraft,assets,url --jq '{tagName,isDraft,url,files:[.assets[].name]}'
