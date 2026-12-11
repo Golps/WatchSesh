@@ -2,9 +2,7 @@ import type { ServicePolicy } from '@watchsesh/shared';
 import type { CallEnv } from './call';
 import type { BudgetEnv } from './realtime-budget';
 
-export interface CommunityEnv extends CallEnv, BudgetEnv {
-  WATCHSESH_EDITION?: string;
-}
+export type CommunityEnv = CallEnv & BudgetEnv;
 
 /** Media is optional. Only the instance owner's provider and metering keys may enable it. */
 export function communityCallsConfigured(env: CommunityEnv): boolean {

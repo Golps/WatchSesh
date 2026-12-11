@@ -200,6 +200,13 @@ test('owner sign-in waits for its handler before accepting clicks or Enter', asy
   }
   await expect(keyField).toBeEnabled();
   await expect(unlock).toBeEnabled();
+  for (const length of [31, 257]) {
+    await keyField.fill('x'.repeat(length));
+    await keyField.press('Enter');
+    await expect(page.locator('#owner-status')).toContainText('32–256');
+    await expect(keyField).toHaveValue('');
+    expect(requests).toBe(0);
+  }
   await keyField.fill(key);
   await keyField.press('Enter');
   await expect(page.locator('#owner-tools')).toBeVisible();

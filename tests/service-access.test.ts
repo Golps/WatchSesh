@@ -77,3 +77,14 @@ test('room grants are instance- and room-scoped, one-use, bounded and expire', a
   t.mock.timers.tick(121_000);
   await create();
 });
+
+test('the owner key length limits match the setup instructions', async () => {
+  const { adminMatches } = loadRuntime<typeof import('../apps/server/src/service-access')>(
+    new URL('../apps/server/src/service-access.ts', import.meta.url),
+    { 'cloudflare:workers': { DurableObject: Object }, '@watchsesh/shared': shared },
+  );
+  for (const length of [31, 32, 256, 257]) {
+    const key = 'x'.repeat(length);
+    assert.equal(await adminMatches(key, key), length >= 32 && length <= 256);
+  }
+});

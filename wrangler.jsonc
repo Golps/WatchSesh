@@ -14,7 +14,6 @@
     "not_found_handling": "single-page-application",
     "run_worker_first": ["/parties/*", "/api/*", "/downloads/*"],
   },
-  "vars": { "WATCHSESH_EDITION": "community" },
   "secrets": { "required": ["SERVICE_ADMIN_KEY"] },
   "ratelimits": [
     {
