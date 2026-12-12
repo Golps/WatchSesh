@@ -57,8 +57,9 @@ test.describe('small touch player', () => {
     // Scroll the frame into view before handing a real touch to the child.
     const frame = page.locator('.demo-chat');
     const hide = panel.getByRole('button', { name: 'Hide chat' });
-    await frame.scrollIntoViewIfNeeded();
-    await expect(frame).toBeInViewport({ ratio: 1 });
+    await frame.evaluate((el) => el.scrollIntoView({ block: 'center', behavior: 'instant' }));
+    // Fractional pixels round at the iframe edge. The button itself must fit.
+    await expect(frame).toBeInViewport({ ratio: 0.999 });
     await expect(hide).toBeInViewport({ ratio: 1 });
     await hide.tap();
     const open = player.getByRole('button', { name: 'Show chat' });
