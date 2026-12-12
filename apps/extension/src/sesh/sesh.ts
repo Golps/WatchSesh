@@ -68,6 +68,16 @@ const SKIP_SEC = 10;
 
 export type RemotePress = 'play' | 'pause' | 'back' | 'forward';
 
+type LobbyQueue = { tail: Promise<void> | null };
+
+type PendingPress = {
+  playing: boolean;
+  at: number;
+  source: PlaybackSource;
+  pressId: string | undefined;
+  previousSeq: number | undefined;
+};
+
 /** Picks the tab a sesh plays in, once joining has said which service it's on. */
 export type TabFor = (service: ServiceId, mediaId: string) => Promise<number>;
 
@@ -97,6 +107,7 @@ export class Sesh {
   // A reopened socket has no seat until its token has been accepted again.
   #admitted: RoomLink | null = null;
   #queue: Promise<unknown> = Promise.resolve();
+  #lobby: LobbyQueue = { tail: null };
   #wait: Wait | null = null;
   #lastSample: { wall: number; steady: number; pending?: boolean; retryAt?: number } = {
     wall: 0,
@@ -106,12 +117,7 @@ export class Sesh {
   // playback instruction as soon as its frame has arrived.
   #heardSeq = 0;
   #intentVersion = 0;
-  #unsent: {
-    playing: boolean;
-    at: number;
-    source: PlaybackSource;
-    pressId: string | undefined;
-  } | null = null;
+  #unsent: PendingPress | null = null;
   #rejoinFailures = 0;
 
   /** Pair only between sessions, including after any pending admission has finished. */
@@ -232,12 +238,13 @@ export class Sesh {
 
   async intent(
     args: ArgsOf<'intent'>,
-    via: 'tab' | 'remote' | 'replay' = 'tab',
-    pressedAt = Date.now(),
+    via: 'tab' | 'remote' | PendingPress = 'tab',
   ): Promise<void> {
+    const pressedAt = Date.now();
     const link = this.#link;
     if (!link) return;
     const version = ++this.#intentVersion;
+    if (via === 'tab' && this.#lobby.tail) this.#lobby = { tail: null };
     let source = args.source;
     if (!source) {
       // A watch tab left open during an extension update may still send old-format player events.
@@ -269,15 +276,24 @@ export class Sesh {
       version === this.#intentVersion &&
       args.afterSeq === undefined &&
       // Only a genuine reconnect retry may recheck the timeline on a later connection.
-      (args.replaySeq === undefined || via === 'replay') &&
+      (args.replaySeq === undefined || typeof via === 'object') &&
       (reply.code === 'N04' || reply.code === 'N02') &&
       source.mediaId === args.mediaId
     )
-      this.#unsent = { playing: args.playing, at: pressedAt, source, pressId: args.pressId };
+      this.#unsent =
+        typeof via === 'object'
+          ? via
+          : {
+              playing: args.playing,
+              at: pressedAt,
+              source,
+              pressId: args.pressId,
+              previousSeq: undefined,
+            };
   }
 
   /** Passes on a play or pause pressed while the link was down, from where the player is now. */
-  async #sendUnsent(link: RoomLink, previousSeq?: number): Promise<string | undefined> {
+  async #sendUnsent(link: RoomLink): Promise<string | undefined> {
     const unsent = this.#unsent;
     if (!unsent || !link.open) return undefined;
     const { tabId, room, membership } = await readSesh();
@@ -318,8 +334,8 @@ export class Sesh {
     // Another viewer sought while disconnected. Honor the press at the
     // room's new position instead of undoing the seek with the old decoder.
     const rebase =
-      previousSeq !== undefined &&
-      line.seq > previousSeq &&
+      unsent.previousSeq !== undefined &&
+      line.seq > unsent.previousSeq &&
       line.by !== null &&
       line.by !== membership.memberId;
     const at = link.clock.now();
@@ -334,8 +350,7 @@ export class Sesh {
         rolling: state.playing && !rebase,
         at,
       },
-      'replay',
-      unsent.at,
+      unsent,
     );
     return undefined;
   }
@@ -409,10 +424,25 @@ export class Sesh {
     await this.#require('control', { control });
   }
 
-  /** A remote control press: starts from where the room is, not from any player. */
+  /** Relative skips need the preceding result. Never block a join or a native press. */
   async remote(press: RemotePress, expectedCode: string): Promise<void> {
+    const lobby = this.#lobby;
+    const next = this.#remote(press, expectedCode, lobby);
+    lobby.tail = next;
+    try {
+      await next;
+    } finally {
+      if (lobby.tail === next) lobby.tail = null;
+    }
+  }
+
+  async #remote(press: RemotePress, expectedCode: string, lobby: LobbyQueue): Promise<void> {
     const link = this.#link;
-    const { room, membership } = await readSesh();
+    const previous = lobby.tail;
+    const initial = await readSesh();
+    if (previous) await previous;
+    const { room, membership } = previous ? await readSesh() : initial;
+    if (lobby !== this.#lobby) return;
     if (!room || !link?.open) throw new WatchSeshError('P03');
     if (
       link !== this.#link ||
@@ -421,6 +451,10 @@ export class Sesh {
       membership?.code !== expectedCode
     )
       throw new WatchSeshError('J09');
+    // A delayed click must not seek the next title, including a new visit to this one.
+    if (previous && (!initial.room || !matchesPlaybackSource(room, playbackSource(initial.room)))) {
+      return;
+    }
     const line = room.timeline;
     const at = link.clock.now();
     // The lobby has no rolling decoder. A pending start stays at its target.
@@ -516,6 +550,7 @@ export class Sesh {
       dropped: () => {
         generation++;
         if (this.#admitted === link) this.#admitted = null;
+        if (this.#link === link) this.#lobby = { tail: null };
         if (!firstOpen)
           enqueue(async () => {
             if (this.#admitted !== link)
@@ -596,6 +631,9 @@ export class Sesh {
     const rejoined = before.membership?.memberId === memberId && before.room?.code === room.code;
     await startChatLog(room.code);
     await mergeChatLines(room.code, reply.value.chat);
+    // Keep the timeline from before the first rejoin with this press. The new
+    // snapshot can outlive the socket even if the tab read or replay fails.
+    if (rejoined && this.#unsent) this.#unsent.previousSeq ??= before.room?.timeline.seq;
     await updateSesh((state) => ({
       ...state,
       link: 'live',
@@ -627,9 +665,7 @@ export class Sesh {
     const roundTrip = link.clock.roundTrip;
     // Applying the room timeline can immediately reverse a local press. Check
     // the player first, preserving the existing expiry, source and control guards.
-    const declinedPressId = token
-      ? await this.#sendUnsent(link, before.room?.timeline.seq)
-      : undefined;
+    const declinedPressId = token ? await this.#sendUnsent(link) : undefined;
     if (this.#admitted !== link) return;
     await this.#steer(false, undefined, false, declinedPressId);
     if (roundTrip !== null && link.open)
@@ -753,6 +789,7 @@ export class Sesh {
     this.#link = null;
     this.#admitted = null;
     this.#heardSeq = 0;
+    this.#lobby = { tail: null };
     this.#wait = null;
     void rememberWait(null);
     this.#unsent = null;

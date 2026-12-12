@@ -469,6 +469,50 @@ test('rapid lobby skips accumulate from the previous acknowledgement', async () 
   assert.equal(h.state.room?.timeline.pos, 10);
 });
 
+test('a queued lobby skip cannot follow a new title or undo a watch-tab press', async () => {
+  for (const interrupt of ['title', 'tab', 'drop']) {
+    const h = joiningSession();
+    const { code, timeline } = h.room;
+    await h.session.join(code, async () => 7);
+    const link = h.links[0]!;
+    const pending = deferred<void>();
+    const positions: number[] = [];
+    h.io.send = (op) => {
+      if (op !== 'intent') return null;
+      const sent = link.sent.at(-1)!.args as shared.Intent;
+      positions.push(sent.pos);
+      if (positions.length === 1) {
+        return pending.promise.then(() => ({ ok: true, value: h.room }));
+      }
+      return Promise.resolve({ ok: true, value: h.room });
+    };
+    const one = h.session.remote('forward', code);
+    await flush();
+    const two = h.session.remote('forward', code);
+    await flush();
+    if (interrupt === 'title') {
+      const next = { ...timeline, seq: 2, mediaSince: 2, mediaId: 'dQw4w9WgXcQ' };
+      link.events.event({ ev: 'timeline', rev: 2, timeline: next });
+    } else if (interrupt === 'tab') {
+      await h.session.intent({
+        source: shared.playbackSource(h.room),
+        mediaId: timeline.mediaId,
+        at: Date.now(),
+        pos: 4,
+        playing: false,
+        rolling: false,
+      });
+    } else {
+      link.open = false;
+      link.events.dropped();
+    }
+    await flush();
+    pending.resolve();
+    await Promise.all([one, two]);
+    assert.deepEqual(positions, interrupt === 'tab' ? [10, 4] : [10], interrupt);
+  }
+});
+
 test('lobby skips preserve a pending restart without unpausing a manual pause', async () => {
   const h = joiningSession();
   const code = h.room.code;
