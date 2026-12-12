@@ -65,6 +65,7 @@ export async function startShowcase(stage: HTMLElement): Promise<void> {
   let lineId = 0;
   let started = false;
   let frozen = false;
+  let left = false;
   let visible = false;
   let running = false;
   let closed = false;
@@ -87,7 +88,7 @@ export async function startShowcase(stage: HTMLElement): Promise<void> {
   let speaker = 0;
 
   function needsTap(): void {
-    if (closed || frozen) return;
+    if (closed || frozen || left) return;
     tap.hidden = false;
     motion.hidden = true;
     sync();
@@ -217,6 +218,7 @@ export async function startShowcase(stage: HTMLElement): Promise<void> {
         return 'See link below';
       }
     } else if (type === 'sesh:leave') {
+      left = true;
       inCall = false;
       syncFeed();
       await browser.storage.local.set({
@@ -507,6 +509,7 @@ export async function startShowcase(stage: HTMLElement): Promise<void> {
       location.reload();
       return;
     }
+    left = false;
     restart.disabled = true;
     pauseDemo(true);
     try {
@@ -692,7 +695,8 @@ export async function startShowcase(stage: HTMLElement): Promise<void> {
   }
   // The visitor may have left the room while the movie was loading.
   if (!frozen) motion.hidden = !tap.hidden;
-  restart.hidden = controls.hidden = tools.hidden = false;
+  restart.hidden = controls.hidden = false;
+  tools.hidden = left;
   started = true;
   sync();
 }

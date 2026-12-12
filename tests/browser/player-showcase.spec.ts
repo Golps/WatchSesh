@@ -80,7 +80,8 @@ test.describe('small touch player', () => {
           chat.locator('html').evaluate((root) => {
             const frames = [root, ...root.querySelectorAll('.messages, .call-region, .panel')];
             return frames.every(
-              (el) => el.scrollHeight <= el.clientHeight + 1 && el.scrollWidth <= el.clientWidth + 1,
+              (el) =>
+                el.scrollHeight <= el.clientHeight + 1 && el.scrollWidth <= el.clientWidth + 1,
             );
           }),
         )
@@ -89,8 +90,10 @@ test.describe('small touch player', () => {
         .poll(() =>
           page.evaluate(() => {
             const actions = document.querySelector('.demo-actions')!.getBoundingClientRect();
-            const picker = document.querySelector('.demo-picker')!.getBoundingClientRect();
-            return picker.height >= 44 && picker.right <= actions.left && actions.right <= innerWidth;
+            const menu = document.querySelector('.demo-picker')!.getBoundingClientRect();
+            return (
+              menu.height >= 44 && menu.right <= actions.left && actions.right <= innerWidth
+            );
           }),
         )
         .toBe(true);
@@ -100,6 +103,32 @@ test.describe('small touch player', () => {
     await expect(page.locator('.experiments')).toBeVisible();
     await expect(chat.locator('html')).not.toHaveAttribute('data-phone', '');
     await expect(chat.getByText('Ready to watch', { exact: true })).toBeVisible();
+  });
+
+  test('leaving during a download keeps restart clear of the scenario picker', async ({ page }) => {
+    const movie = '**/media/tears-of-steel-*.mp4';
+    let release!: () => void;
+    const waiting = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    await page.route(movie, async (route) => {
+      await waiting;
+      await route.continue();
+    });
+    await page.goto('/#inside', { waitUntil: 'domcontentloaded' });
+    await page.locator('.demo-player').scrollIntoViewIfNeeded();
+    const panel = page.frameLocator('.demo-chat');
+    await panel.getByRole('button', { name: 'Session settings' }).click();
+    await panel.getByRole('button', { name: 'Leave sesh' }).click();
+    const confirm = panel.getByRole('dialog', { name: 'Leave this sesh?' });
+    await confirm.getByRole('button', { name: 'Leave sesh' }).click();
+    await expect(page.locator('.demo-event')).toContainText('You left');
+    release();
+    await expect(page.locator('.demo-controls')).toHaveJSProperty('hidden', false);
+    await expect(page.locator('.demo-picker')).toBeHidden();
+    await page.getByRole('button', { name: 'Restart demo' }).tap();
+    await expect(page.locator('.demo-picker')).toBeVisible();
+    await expect(panel.getByRole('textbox', { name: 'Message' })).toBeVisible();
   });
 
   test('a tap wakes controls and the chat shortcut remains on the film after they fade', async ({
