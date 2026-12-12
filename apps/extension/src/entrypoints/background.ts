@@ -214,8 +214,8 @@ function listenToWebsite(sesh: Sesh): void {
       }
       const command = siteCommandSchema.parse(data);
       if (command.do === 'join') await joinFromWebsite(command, sender.tab.id, sesh, guard);
-      else if (command.do === 'leave') await sesh.leave();
-      else if (command.do === 'remote') await sesh.remote(command.press);
+      else if (command.do === 'leave') await sesh.leave(false, command.code);
+      else if (command.do === 'remote') await sesh.remote(command.press, command.code);
       const result = await status();
       guard();
       return { ok: true, status: result };
@@ -229,6 +229,7 @@ async function status(): Promise<ExtensionStatus> {
   const state = await readSesh();
   return {
     version: browser.runtime.getManifest().version,
+    roomControls: true,
     link: state.link,
     code: state.membership?.code ?? null,
     notice: state.notice,

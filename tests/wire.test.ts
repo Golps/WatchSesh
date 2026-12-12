@@ -130,7 +130,13 @@ test('website commands to the extension are checked', () => {
     siteCommandSchema.safeParse({ do: 'join', code: 'ABCD2345EF', tab: 'here' }).success,
     true,
   );
-  assert.equal(siteCommandSchema.safeParse({ do: 'remote', press: 'skip' }).success, false);
+  const code = 'QA234DEFGH';
+  for (const command of [{ do: 'leave' }, { do: 'remote', press: 'play' }]) {
+    assert.equal(siteCommandSchema.safeParse(command).success, false);
+    assert.equal(siteCommandSchema.safeParse({ ...command, code: 'bad' }).success, false);
+    assert.deepEqual(siteCommandSchema.parse({ ...command, code }), { ...command, code });
+  }
+  assert.equal(siteCommandSchema.safeParse({ do: 'remote', code, press: 'skip' }).success, false);
 });
 
 test('room views leave photos out, and clients put back the ones they have', () => {

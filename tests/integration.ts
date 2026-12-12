@@ -386,10 +386,8 @@ try {
   assert.equal((await replacement.ok('join', { code, name: 'Sam' })).room.members.length, 2);
   for (let i = 0; i < PLAYER_LIMIT - 2; i++)
     await (await new Client().open()).ok('join', { code, name: `Player ${i}` });
-  assert.equal(
-    await (await new Client().open()).refused('join', { code, name: 'Overflow' }),
-    'J02',
-  );
+  const overflow = await new Client().open();
+  assert.equal(await overflow.refused('join', { code, name: 'Overflow' }), 'J02');
 
   // --- a lost player reclaims its spot, even in a full room -------------------
   a.socket.close();
@@ -415,10 +413,7 @@ try {
   assert.equal(resumed.room.members.length, PLAYER_LIMIT);
   // Tokens from before the last rejoin are gone for good.
   for (const old of [joinA.token, firstBack.token])
-    assert.equal(
-      await (await new Client().open()).refused('join', { code, name: 'Alex', token: old }),
-      'J02',
-    );
+    assert.equal(await overflow.refused('join', { code, name: 'Alex', token: old }), 'J02');
 
   // Hibernation keeps each socket's seat through a quiet stretch.
   await delay(2_500);
@@ -531,8 +526,9 @@ try {
   );
 
   // --- independent YouTube room: two viewers, seek cue and local ad wait ------
-  const { code: youtubeCode, proof: youtubeProof } = await issueRoom();
-  const youtubeLobby = await new Client(youtubeCode).open();
+  // The ten-player room and its reconnects use most of the first Worker's socket quota.
+  const { code: youtubeCode, proof: youtubeProof } = await issueRoom(overlapOrigin, overlapKey);
+  const youtubeLobby = await new Client(youtubeCode, overlapOrigin).open();
   await youtubeLobby.ok('create', {
     ...sesh,
     proof: youtubeProof,
@@ -540,8 +536,8 @@ try {
     mediaId: 'aqz-KE-bpKQ',
     name: 'YouTube host',
   });
-  const youtubeA = await new Client(youtubeCode).open();
-  const youtubeB = await new Client(youtubeCode).open();
+  const youtubeA = await new Client(youtubeCode, overlapOrigin).open();
+  const youtubeB = await new Client(youtubeCode, overlapOrigin).open();
   await youtubeA.ok('join', { code: youtubeCode, name: 'First' });
   const youtubeJoined = await youtubeB.ok('join', { code: youtubeCode, name: 'Second' });
   await youtubeA.next('room'); // Consume the second viewer's join before the seek assertions.

@@ -6,6 +6,7 @@ import {
   DROP_OUT_AFTER,
   LIFETIME,
   OPEN_FOR,
+  PLAYER_LIMIT,
   RECONNECT_GRACE,
   START_LEAD,
   STOP_PAUSE_WINDOW,
@@ -50,6 +51,25 @@ function playingRoom(...ids: string[]): Room {
 function intent(wish: Partial<Intent> & Pick<Intent, 'pos' | 'playing' | 'at'>): Intent {
   return { mediaId: MOVIE, rolling: false, ...wish };
 }
+
+test('the host and nine guests share ten places, including a reconnecting guest', () => {
+  assert.equal(PLAYER_LIMIT, 10);
+  const guests = Array.from({ length: 9 }, (_, i) => `guest-${i}`);
+  const full = playingRoom('host', ...guests);
+  assert.equal(hostOf(full), 'host');
+  assert.equal(full.members.length, 10);
+  const extra = { kind: 'join', id: 'extra', name: 'Extra', key: 'new' } as const;
+  const lost = step(full, { kind: 'lost', id: 'guest-8' }, 100);
+  assert.equal(step(lost, extra, 200), lost);
+  const back = step(lost, { ...extra, id: 'guest-8', name: 'Returning' }, 300);
+  assert.equal(back.members.length, 10);
+  assert.equal(member(back, 'guest-8')?.goneSince, null);
+  assert.equal(step(back, extra, 400), back);
+  const expired = step(lost, { kind: 'tick' }, 100 + RECONNECT_GRACE);
+  const admitted = step(expired, extra, 101 + RECONNECT_GRACE);
+  assert.equal(admitted.members.length, 10);
+  assert.equal(member(admitted, 'extra')?.name, 'Extra');
+});
 
 test('a late joiner sees where the line is now, counted once', () => {
   const room = playingRoom();

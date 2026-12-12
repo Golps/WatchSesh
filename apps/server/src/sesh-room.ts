@@ -639,7 +639,17 @@ export class SeshRoom extends Server<Env> {
 
   async #hangUp(connection: Connection<Seat>): Promise<void> {
     const id = connection.state?.memberId;
-    if (id && this.#room) await this.#apply({ kind: 'lost', id });
+    if (id && this.#room) {
+      // A closing socket can vanish from getConnections before a queued rejoin
+      // clears its seat. Its late close or error must not drop the new owner.
+      const replaced = [...this.getConnections<Seat>()].some(
+        (other) =>
+          other !== connection &&
+          other.readyState === WebSocket.OPEN &&
+          other.state?.memberId === id,
+      );
+      if (!replaced) await this.#apply({ kind: 'lost', id });
+    }
     await this.#planAlarm();
   }
 

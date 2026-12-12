@@ -254,3 +254,20 @@ test('homepage robots share one reply, change TV scenes and pause', async ({ pag
   await button('Resume robots').click();
   await expect(button('Pause robots')).toBeVisible();
 });
+
+test('a failed film download offers a working way back to the demo', async ({ page }) => {
+  await page.route('**/media/tears-of-steel-*.mp4', (route) => route.abort(), { times: 1 });
+  await page.goto('/#inside');
+  const film = page.locator('.demo-show');
+  await film.scrollIntoViewIfNeeded();
+  await expect(page.locator('.demo-status')).toContainText('Playback unavailable');
+  await Promise.all([
+    page.waitForEvent('domcontentloaded'),
+    page.getByRole('button', { name: 'Reload page' }).click(),
+  ]);
+  await film.scrollIntoViewIfNeeded();
+  await expect
+    .poll(() => film.evaluate((v: HTMLVideoElement) => v.currentTime), { timeout: 20_000 })
+    .toBeGreaterThan(0);
+  await expect(page.locator('.demo-status')).toBeHidden();
+});

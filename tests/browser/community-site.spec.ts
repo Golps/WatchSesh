@@ -237,6 +237,86 @@ test('invalid invite addresses stay put and a local link keeps the normal join f
   await expect(page.locator('#join-fields')).toBeHidden();
 });
 
+for (const timing of ['early', 'late'] as const) {
+  test('direct room submission uses the ' + timing + ' bridge exactly once', async ({ page }) => {
+    let sockets = 0;
+    page.on('websocket', () => sockets++);
+    // Simulate a document_start marker or a bridge that missed the first status request.
+    await page.addInitScript((timing) => {
+      const marker = 'data-watchsesh-extension';
+      if (timing === 'early') {
+        const mark = () => {
+          if (!document.documentElement) return;
+          document.documentElement.setAttribute(marker, '');
+          observer.disconnect();
+        };
+        const observer = new MutationObserver(mark);
+        observer.observe(document, { childList: true });
+        mark();
+      }
+      const joins: string[] = [];
+      window.addEventListener('message', (event) => {
+        if (event.source !== window || event.data?.source !== 'watchsesh:site') return;
+        const { command, id } = event.data;
+        const root = document.documentElement;
+        if (command.do === 'status' && !root.hasAttribute(marker)) {
+          root.setAttribute(marker, '');
+          return;
+        }
+        const status = { link: 'off', version: 'test', code: null, name: null, notice: null };
+        if (command.do === 'join') {
+          joins.push([command.code, command.name, command.tab].join('/'));
+          root.dataset['joins'] = joins.join(' ');
+        }
+        const answer = command.do === 'status' ? { ok: true, status } : { ok: false, code: 'J15' };
+        window.postMessage({ source: 'watchsesh:extension', id, answer }, location.origin);
+      });
+    }, timing);
+    if (timing === 'early') {
+      await page.goto('/install');
+      await page.locator('#install-join-link').click();
+      await expect(page).toHaveURL(new URL('/join', base).href);
+    } else await page.goto('/join');
+    await page.locator('#invite-code').fill('ABC234DEFG');
+    await page.locator('#member-name').fill('Guest');
+    await page.locator('#room-form').evaluate((form: HTMLFormElement) => {
+      form.requestSubmit();
+      form.requestSubmit();
+    });
+    await expect(page.locator('#sesh-password')).toBeVisible();
+    await expect(page.locator('#submit-room')).toBeEnabled();
+    await expect(page.locator('html')).toHaveAttribute('data-joins', 'ABC234DEFG/Guest/here');
+    expect(sockets).toBe(0);
+  });
+}
+
+test('a changed room supersedes the pending status check and both install links', async ({
+  page,
+}) => {
+  await page.goto('/install#room=ABC234DEFG');
+  await page.evaluate(() => {
+    location.hash = 'room=ABC234DEFH';
+  });
+  for (const id of ['return-invite', 'install-join-link'])
+    await expect(page.locator('#' + id)).toHaveAttribute('href', /\/join#room=ABC234DEFH$/);
+  await page.evaluate(() => {
+    location.hash = '';
+  });
+  await expect(page.locator('#return-invite')).toBeHidden();
+  await expect(page.locator('#install-join-link')).toHaveAttribute('href', '/join');
+
+  await page.addInitScript(() => {
+    window.addEventListener('message', (event) => {
+      if (event.source !== window || event.data?.source !== 'watchsesh:site') return;
+      if (event.data.command.do === 'status' && location.hash === '#room=ABC234DEFG')
+        location.hash = 'room=ABC234DEFH';
+    });
+  });
+  await page.goto('/join#room=ABC234DEFG');
+  await expect(page.locator('#member-name')).toBeVisible();
+  await expect(page.locator('#invite-code')).toHaveValue('ABC234DEFH');
+});
+
 test('owner sign-in waits for its handler before accepting clicks or Enter', async ({ page }) => {
   if (!key) throw new Error('Use the local community server.');
   const ownerModule = /\/assets\/owner-[^/]+\.js$/;

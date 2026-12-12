@@ -103,12 +103,11 @@ function joiningSession() {
   class Link {
     open = true;
     closed = false;
-    code = room.code;
     clock = { roundTrip: 1, offset: 0, now: Date.now };
     restarts = 0;
     readonly sent: Array<{ op: string; args: unknown }> = [];
     constructor(
-      _code: string,
+      readonly code: string,
       readonly events: LinkEvents,
     ) {
       links.push(this);
@@ -128,7 +127,13 @@ function joiningSession() {
       if (op === 'leave') return io.leave();
       return {
         ok: true,
-        value: { memberId: 'viewer', token: 'synthetic', room, photos: {}, chat: [] },
+        value: {
+          memberId: 'viewer',
+          token: 'synthetic',
+          room: { ...room, code: this.code },
+          photos: {},
+          chat: [],
+        },
       };
     }
     close() {
@@ -409,4 +414,28 @@ test('a socket reopened during tab selection uses the newly saved token once', a
   assert.equal(joins.length, 2);
   assert.equal((joins[1]!.args as shared.ArgsOf<'join'>).token, 'synthetic');
   assert.equal(h.state.link, 'live');
+});
+
+test('an old lobby cannot control or leave a new room, even across a queued join', async () => {
+  const h = joiningSession();
+  const first = h.room.code;
+  const next = 'QB234DEFGH';
+  await h.session.join(first, async () => 7);
+  const leaving = h.session.leave();
+  const joining = h.session.join(next, async () => 8);
+  const stale = h.session.leave(false, first);
+  await Promise.all([leaving, joining, stale]);
+
+  const link = h.links[1]!;
+  assert.equal(h.state.membership?.code, next);
+  await assert.rejects(h.session.remote('play', first), { code: 'J09' });
+  assert.equal(link.sent.some(({ op }) => op === 'leave' || op === 'intent'), false);
+  assert.equal(link.closed, false);
+
+  h.io.send = (op) => (op === 'intent' ? Promise.resolve({ ok: true, value: h.state.room }) : null);
+  await h.session.remote('play', next);
+  assert.equal(link.sent.at(-1)?.op, 'intent');
+  await h.session.leave(false, next);
+  assert.equal(link.sent.at(-1)?.op, 'leave');
+  assert.equal(h.state.membership, null);
 });

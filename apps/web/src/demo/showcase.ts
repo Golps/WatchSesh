@@ -110,6 +110,7 @@ export async function startShowcase(stage: HTMLElement): Promise<void> {
     if (filmUrl) URL.revokeObjectURL(filmUrl);
     motion.hidden = tap.hidden = controls.hidden = tools.hidden = true;
     restart.hidden = false;
+    restart.textContent = 'Reload page';
     status.textContent = 'Playback unavailable · Room preview';
     status.hidden = false;
   }
@@ -501,6 +502,10 @@ export async function startShowcase(stage: HTMLElement): Promise<void> {
   }
   motion.addEventListener('click', () => pauseDemo(!frozen));
   restart.addEventListener('click', async () => {
+    if (closed) {
+      location.reload();
+      return;
+    }
     restart.disabled = true;
     pauseDemo(true);
     try {

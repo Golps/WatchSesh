@@ -10,8 +10,8 @@ import type { CallTrack, Control, MemberCall, RoomView, Wait } from './wire';
 // therefore a plain function of (room, input, time) and is tested as one.
 // ---------------------------------------------------------------------------
 
-/** A sesh holds this many players (the website lobby doesn't count). */
-export const PLAYER_LIMIT = 4;
+/** Includes the host. Website lobby viewers have their own connection limit. */
+export const PLAYER_LIMIT = 10;
 
 /** How long rooms stay open. No room outlives LIFETIME, however busy. */
 export const OPEN_FOR = {
@@ -380,6 +380,7 @@ function join(
   // whose time limit has already passed.
   room = expireWaits(room, now);
   const known = member(room, id);
+  if (!known && room.members.length >= PLAYER_LIMIT) return room;
   const fresh: Member = {
     id,
     name: cleanName(name),
