@@ -147,8 +147,8 @@ test('fallback profiles do not require WebGL, media capture, or camera permissio
       cam.avatar.startsWith('data:image/jpeg;base64,'),
       'Fallback retains the same participant identity',
     );
-    cam.feel('happy', 1);
-    cam.wave(1);
+    cam.react('amused');
+    cam.reset();
   }
 });
 
