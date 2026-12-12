@@ -310,3 +310,97 @@ test('explicit Pause does not override control, seeks, holds or normal playback'
   assert.equal(p.intents[0]!.replaySeq, undefined);
   p.sync.stop();
 });
+
+test('ad exit positions only a stopped decoder and never publishes the returning clock', (t) => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: 0 });
+  for (const order of ['held', 'scheduled', 'missing pause event', 'scrub']) {
+    const video: VideoState = { currentTime: 1, paused: false, muted: false, volume: 1 };
+    let ad = true;
+    const calls: string[] = [];
+    const intents: number[] = [];
+    const sync = new PlayerSync(
+      () => (ad ? null : video),
+      {
+        pause: () => calls.push('pause'),
+        play: () => {
+          calls.push('play');
+          video.paused = false;
+        },
+        seek: (pos) => {
+          assert.ok(video.paused, 'positioning must not rewind a running decoder');
+          calls.push('seek');
+          video.currentTime = pos;
+        },
+        setRate() {},
+      },
+      { ready: () => calls.push('ready'), intent: ({ pos }) => intents.push(pos) },
+      () => false,
+      () => false,
+    );
+    const held: Parameters<PlayerSync['follow']>[0] = {
+      line: {
+        seq: 2,
+        mediaId: '81234567',
+        title: '',
+        pos: 46.9,
+        at: Date.now(),
+        rate: 0,
+        hold: true,
+        by: 'peer',
+      },
+      source: { code: 'QA234DEFGH', mediaId: '81234567', since: 0 },
+      offset: 0,
+      alone: false,
+      mayControl: true,
+    };
+    const start = {
+      ...held,
+      line: { ...held.line, seq: 3, at: Date.now() + 800, rate: 1 as const, hold: false },
+    };
+    sync.follow(held);
+    // A seek shortcut during the ad cannot claim the first content timestamp.
+    if (order === 'missing pause event') sync.userSeeking();
+    sync.noticed('seeked');
+    assert.equal(calls.length, 0);
+    ad = false;
+    video.currentTime = 48.224;
+    sync.noticed('play');
+    assert.deepEqual(calls, ['pause']);
+    t.mock.timers.tick(200);
+    if (order === 'scheduled') sync.follow(start);
+    video.currentTime = 48.424;
+    sync.noticed('seeked'); // A queued provider event, before Pause took effect.
+    assert.deepEqual(intents, []);
+    assert.ok(calls.every((call) => call === 'pause'));
+    if (order === 'scrub') {
+      sync.userSeeking();
+      video.currentTime = 12;
+      sync.noticed('seeked');
+      video.paused = true;
+      sync.noticed('pause');
+      assert.deepEqual(intents, [12]);
+      assert.equal(video.currentTime, 12);
+      sync.stop();
+      continue;
+    }
+    t.mock.timers.tick(125);
+    video.paused = true;
+    if (order === 'missing pause event') sync.tick();
+    else sync.noticed('pause');
+    assert.equal(video.currentTime, 46.9);
+    assert.equal(calls.at(-1), 'seek');
+    t.mock.timers.tick(300);
+    sync.noticed('seeked');
+    if (order !== 'scheduled') {
+      assert.equal(calls.at(-1), 'ready');
+      sync.follow(start);
+    }
+    assert.ok(video.paused);
+    t.mock.timers.tick(175);
+    sync.noticed('play');
+    assert.equal(video.paused, false);
+    assert.deepEqual(calls.filter((call) => call === 'play' || call === 'seek'), ['seek', 'play']);
+    assert.deepEqual(intents, []);
+    sync.stop();
+  }
+});

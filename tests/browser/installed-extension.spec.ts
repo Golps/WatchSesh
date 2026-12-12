@@ -326,25 +326,62 @@ test('three installed viewers create, join, seek and recover from an ad', async 
         )
         .toBeGreaterThanOrEqual(19);
     }
+    await checkSpread('before ad', 400, 15_000);
+    const otherAd = viewers[1]!.video.locator('#movie_player');
+    const returning = viewers[2]!.video.locator('video');
+    const waits = async () => (await room(0))!.members.map((m) => m.wait ?? '').sort();
+    await otherAd.evaluate((el) => el.classList.add('ad-showing'));
     await viewers[2]!.video.locator('#movie_player').evaluate((p) => p.classList.add('ad-showing'));
-    await expect.poll(async () => (await room(0))?.timeline.hold, { timeout: 10_000 }).toBe(true);
-    await viewers[2]!.video.locator('video').evaluate((v) => {
+    await expect.poll(waits, { timeout: 10_000 }).toEqual(['', 'ad', 'ad']);
+    const held = (await room(0))!.timeline;
+    expect(held.hold).toBe(true);
+    expect(held.pos).toBeGreaterThanOrEqual(19);
+    // The ad marker disappears before the old clock does. The second ad
+    // keeps the room held through both the stale clock and movie autoplay.
+    await returning.evaluate(async (v: HTMLVideoElement) => {
+      v.pause();
+      const landed = new Promise<void>((resolveSeek) => {
+        v.addEventListener('seeked', () => resolveSeek(), { once: true });
+      });
+      v.currentTime = 1;
+      await landed;
       document.querySelector('#movie_player')!.classList.remove('ad-showing');
-      (v as HTMLVideoElement).src = '/content-return.mp4';
     });
+    await expect.poll(waits, { timeout: 10_000 }).toEqual(['', 'ad', 'buffering']);
+    expect((await room(0))!.timeline).toEqual(held);
+    await returning.evaluate((v: HTMLVideoElement) => {
+      v.addEventListener(
+        'canplay',
+        () => {
+          void v.play().catch(() => undefined);
+        },
+        { once: true },
+      );
+      v.addEventListener(
+        'play',
+        () => {
+          v.dataset['autoplayed'] = 'yes';
+        },
+        { once: true },
+      );
+      v.src = '/content-return.mp4';
+    });
+    await expect(returning).toHaveAttribute('data-autoplayed', 'yes');
     await expect
       .poll(() =>
-        viewers[2]!.video.locator('video').evaluate((v) => (v as HTMLVideoElement).readyState),
+        returning.evaluate(
+          (v: HTMLVideoElement, pos) =>
+            v.paused && !v.seeking && v.readyState >= 3 && Math.abs(v.currentTime - pos) <= 0.1,
+          held.pos,
+        ),
       )
-      .toBeGreaterThanOrEqual(3);
-    await viewers[2]!.video
-      .locator('#movie_player')
-      .evaluate((p) => p.classList.remove('ad-showing'));
-    await viewers[2]!.video.locator('video').evaluate((v) => {
-      v.dispatchEvent(new Event('loadedmetadata'));
-      v.dispatchEvent(new Event('canplay'));
-    });
+      .toBe(true);
+    await expect.poll(waits).toEqual(['', '', 'ad']);
+    expect((await room(0))!.timeline).toEqual(held);
+    await otherAd.evaluate((el) => el.classList.remove('ad-showing'));
     await expect.poll(async () => (await room(0))?.timeline.hold, { timeout: 15_000 }).toBe(false);
+    await checkSpread('ad recovery', 400, 15_000);
+    expect((await room(0))!.timeline).toMatchObject({ seq: held.seq + 1, rate: 1 });
     // A marker-only ad can reuse the already decoded content and its duration.
     const summary = typingChat.locator('header .summary');
     const chatPosition = () =>
