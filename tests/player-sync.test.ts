@@ -70,7 +70,7 @@ function player(playing = true) {
   };
 }
 
-test('ad exit positions only a stopped decoder and never publishes the returning clock', (t) => {
+test('ad exit pauses before seeking and keeps the provider clock local', (t) => {
   t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: 0 });
   for (const order of ['held', 'scheduled', 'missing pause event', 'scrub']) {
     const video: VideoState = { currentTime: 1, paused: false, muted: false, volume: 1 };
@@ -92,7 +92,10 @@ test('ad exit positions only a stopped decoder and never publishes the returning
         },
         setRate() {},
       },
-      { ready: () => calls.push('ready'), intent: ({ pos }) => intents.push(pos) },
+      {
+        ready: () => calls.push('ready'),
+        intent: ({ pos }) => intents.push(pos),
+      },
       () => false,
       () => false,
     );
@@ -112,9 +115,9 @@ test('ad exit positions only a stopped decoder and never publishes the returning
       alone: false,
       mayControl: true,
     };
-    const start = {
+    const start: typeof held = {
       ...held,
-      line: { ...held.line, seq: 3, at: Date.now() + 800, rate: 1 as const, hold: false },
+      line: { ...held.line, seq: 3, at: Date.now() + 800, rate: 1, hold: false },
     };
     sync.follow(held);
     // A seek shortcut during the ad cannot claim the first content timestamp.
@@ -130,7 +133,7 @@ test('ad exit positions only a stopped decoder and never publishes the returning
     video.currentTime = 48.424;
     sync.noticed('seeked'); // A queued provider event, before Pause took effect.
     assert.deepEqual(intents, []);
-    assert.ok(calls.every((call) => call === 'pause'));
+    assert.equal(calls.some((call) => call !== 'pause'), false);
     if (order === 'scrub') {
       sync.userSeeking();
       video.currentTime = 12;
@@ -158,7 +161,8 @@ test('ad exit positions only a stopped decoder and never publishes the returning
     t.mock.timers.tick(175);
     sync.noticed('play');
     assert.equal(video.paused, false);
-    assert.deepEqual(calls.filter((call) => call === 'play' || call === 'seek'), ['seek', 'play']);
+    const motion = calls.filter((call) => call === 'play' || call === 'seek');
+    assert.deepEqual(motion, ['seek', 'play']);
     assert.deepEqual(intents, []);
     sync.stop();
   }
