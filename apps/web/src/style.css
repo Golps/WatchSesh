@@ -1370,7 +1370,11 @@ body[data-view='home'] {
   inset: auto 0 0;
   padding: 30px clamp(12px, 2vw, 26px) 12px;
   color: var(--cream);
-  background: linear-gradient(transparent, var(--scrim) 50%, color-mix(in srgb, var(--ink) 90%, transparent));
+  background: linear-gradient(
+    transparent,
+    var(--scrim) 50%,
+    color-mix(in srgb, var(--ink) 90%, transparent)
+  );
   transition: opacity var(--enter) var(--ease-out);
 }
 .demo-player:has(.demo-tap:not([hidden])) .demo-controls {
@@ -1403,7 +1407,8 @@ body[data-view='home'] {
   margin: 0;
   padding: 0;
   border: 0;
-  background: linear-gradient(to right, var(--tomato) var(--elapsed), var(--rail) var(--elapsed)) center / 100% 4px no-repeat;
+  background: linear-gradient(to right, var(--tomato) var(--elapsed), var(--rail) var(--elapsed))
+    center / 100% 4px no-repeat;
   cursor: pointer;
   touch-action: pan-y;
 }
@@ -3545,7 +3550,8 @@ body[data-view='home'] {
   margin-block: 5px 0;
 }
 .host-guide summary:hover {
-  color: var(--danger);
+  text-decoration: underline var(--marigold) 0.14em;
+  text-underline-offset: 0.2em;
 }
 .host-guide :is(ol, details > div) {
   max-width: 68ch;
@@ -3558,7 +3564,7 @@ body[data-view='home'] {
   padding-inline-start: 1.4em;
 }
 .host-guide li::marker {
-  color: var(--danger);
+  color: var(--text);
   font-weight: 750;
 }
 .host-guide p + p {

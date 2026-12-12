@@ -5,12 +5,16 @@ async function playClip(page: Page): Promise<void> {
   await page.goto('/#inside');
   const film = page.locator('.demo-show');
   await film.scrollIntoViewIfNeeded();
-  await expect.poll(() => film.evaluate((v: HTMLVideoElement) => v.currentTime), {
-    timeout: 20_000,
-  }).toBeGreaterThan(0.2);
+  await expect
+    .poll(() => film.evaluate((v: HTMLVideoElement) => v.currentTime), {
+      timeout: 20_000,
+    })
+    .toBeGreaterThan(0.2);
 }
 
-test('movie controls fade, wake for keyboard focus and preserve a deliberate pause when seeking', async ({ page }) => {
+test('movie controls fade, wake for keyboard focus and preserve a deliberate pause when seeking', async ({
+  page,
+}) => {
   await playClip(page);
   const controls = page.locator('.demo-controls');
   const film = page.locator('.demo-show');
@@ -43,7 +47,9 @@ test('movie controls fade, wake for keyboard focus and preserve a deliberate pau
 test.describe('small touch player', () => {
   test.use({ hasTouch: true, viewport: { width: 320, height: 640 } });
 
-  test('a tap wakes controls and the chat shortcut remains on the film after they fade', async ({ page }) => {
+  test('a tap wakes controls and the chat shortcut remains on the film after they fade', async ({
+    page,
+  }) => {
     await playClip(page);
     const player = page.locator('.demo-player');
     const panel = page.frameLocator('.demo-chat');
@@ -67,7 +73,9 @@ test('the chat shortcut still works without a playable movie', async ({ page }) 
   await page.route('**/media/tears-of-steel-*.mp4', (route) => route.abort());
   await page.goto('/#inside');
   const panel = page.frameLocator('.demo-chat');
-  await expect(page.locator('.demo-status')).toContainText('Playback unavailable', { timeout: 20_000 });
+  await expect(page.locator('.demo-status')).toContainText('Playback unavailable', {
+    timeout: 20_000,
+  });
   await panel.getByRole('button', { name: 'Hide chat' }).press('Enter');
   const open = page.locator('.demo-player').getByRole('button', { name: 'Show chat' });
   await expect(open).toBeFocused();

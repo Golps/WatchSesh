@@ -74,6 +74,36 @@ for (const width of [390, 1280]) {
   );
 }
 
+test('host setup stays usable at 320px with JavaScript off', async ({ browser }) => {
+  const context = await browser.newContext({
+    javaScriptEnabled: false,
+    viewport: { width: 320, height: 740 },
+    colorScheme: 'dark',
+    reducedMotion: 'reduce',
+  });
+  try {
+    const page = await context.newPage();
+    await page.goto(new URL('/host', base).href);
+    const host = page.locator('#host');
+    await expect(host).toBeVisible();
+    const setup = host.getByRole('link', { name: 'Set up with Cloudflare' });
+    if (await setup.count()) {
+      await expect(setup).toBeInViewport();
+      await expect(setup).toHaveAttribute('href', /^https:\/\/deploy\.workers\.cloudflare\.com\//);
+      const steps = host.locator('[data-template-copy]');
+      await steps.locator('summary').press('Enter');
+      await expect(steps.getByText('SERVICE_ADMIN_KEY', { exact: true })).toBeVisible();
+    } else {
+      await expect(host.getByRole('link', { name: 'manual deployment guide' })).toBeVisible();
+    }
+    await host.getByText('What will it cost?').click();
+    await expect(host.getByRole('link', { name: 'plan limits' })).toBeVisible();
+    expect(await host.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+  } finally {
+    await context.close();
+  }
+});
+
 test('public pages and extension downloads work without a room or personal credential', async ({
   page,
 }) => {

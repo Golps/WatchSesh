@@ -136,12 +136,16 @@ export function movieControls(video: HTMLVideoElement, actions: Actions) {
   });
   player.addEventListener('keydown', (event) => {
     if (controls.hidden || controls.inert || !tap.hidden || event.target === reveal) return;
-    if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || event.defaultPrevented) return;
+    if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || event.defaultPrevented)
+      return;
     if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
       event.preventDefault();
       const step = event.target === scrub ? 1 : 5;
       seek(video.currentTime + (event.key === 'ArrowLeft' ? -step : step));
-    } else if (event.key.toLowerCase() === 'k' || (event.key === ' ' && !(event.target instanceof HTMLButtonElement))) {
+    } else if (
+      event.key.toLowerCase() === 'k' ||
+      (event.key === ' ' && !(event.target instanceof HTMLButtonElement))
+    ) {
       event.preventDefault();
       if (!event.repeat) actions.toggle();
     } else return;

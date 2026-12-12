@@ -210,7 +210,9 @@
                   hidden
                 >
                   <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
-                    <path d="M20.5 13.5a5 5 0 0 1-5 5H11L5.5 22v-4.1a5 5 0 0 1-2.5-4.4v-6a5 5 0 0 1 5-5h7.5a5 5 0 0 1 5 5z" />
+                    <path
+                      d="M20.5 13.5a5 5 0 0 1-5 5H11L5.5 22v-4.1a5 5 0 0 1-2.5-4.4v-6a5 5 0 0 1 5-5h7.5a5 5 0 0 1 5 5z"
+                    />
                     <path d="M7.5 8.5H16m-8.5 4h5" />
                   </svg>
                 </button>
@@ -225,7 +227,12 @@
                     value="0"
                   />
                   <div class="demo-transport">
-                    <button type="button" class="demo-play quiet" aria-label="Pause movie" aria-keyshortcuts="K">
+                    <button
+                      type="button"
+                      class="demo-play quiet"
+                      aria-label="Pause movie"
+                      aria-keyshortcuts="K"
+                    >
                       <svg class="icon-fill demo-icon-pause" viewBox="0 0 24 24" aria-hidden="true">
                         <rect x="5" y="3" width="5" height="18" rx="1" />
                         <rect x="14" y="3" width="5" height="18" rx="1" />
@@ -234,16 +241,26 @@
                         <path d="M5 3.6Q5 2 6.5 2.8l14 8.3q1.5.9 0 1.8l-14 8.3Q5 22 5 20.4Z" />
                       </svg>
                     </button>
-                    <button type="button" class="demo-back quiet" aria-label="Rewind 5 seconds" title="Rewind 5 seconds">
+                    <button
+                      type="button"
+                      class="demo-back quiet"
+                      aria-label="Rewind 5 seconds"
+                      title="Rewind 5 seconds"
+                    >
                       <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
-                        <path d="M4 8a9 9 0 1 1-.5 7M4 3v5h5"/>
-                        <path d="M14 9.5h-4v3h2.2a2 2 0 1 1-1.9 3" stroke-width="1.5"/>
+                        <path d="M4 8a9 9 0 1 1-.5 7M4 3v5h5" />
+                        <path d="M14 9.5h-4v3h2.2a2 2 0 1 1-1.9 3" stroke-width="1.5" />
                       </svg>
                     </button>
-                    <button type="button" class="demo-forward quiet" aria-label="Forward 5 seconds" title="Forward 5 seconds">
+                    <button
+                      type="button"
+                      class="demo-forward quiet"
+                      aria-label="Forward 5 seconds"
+                      title="Forward 5 seconds"
+                    >
                       <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
-                        <path d="M20 8a9 9 0 1 0 .5 7M20 3v5h-5"/>
-                        <path d="M14 9.5h-4v3h2.2a2 2 0 1 1-1.9 3" stroke-width="1.5"/>
+                        <path d="M20 8a9 9 0 1 0 .5 7M20 3v5h-5" />
+                        <path d="M14 9.5h-4v3h2.2a2 2 0 1 1-1.9 3" stroke-width="1.5" />
                       </svg>
                     </button>
                     <span class="demo-clock">
@@ -786,7 +803,7 @@
               Set up with Cloudflare <span aria-hidden="true">↗</span>
             </a>
             <span class="sr-only" id="host-new-tab">Opens in a new tab</span>
-            <p>You’ll need Cloudflare and either GitHub or GitLab. Your friends won’t.</p>
+            <p>Only you need Cloudflare and a GitHub or GitLab account.</p>
           </div>
         </header>
 
@@ -800,8 +817,8 @@
                 Choose a name for your site and leave the project directory at the default.
               </li>
               <li>
-                Use a password manager to generate and save a new password of 32 random letters
-                and numbers. Paste it into <code>SERVICE_ADMIN_KEY</code>. This is your private
+                Have your password manager generate and save 32 random letters and numbers.
+                Paste the password into <code>SERVICE_ADMIN_KEY</code>. This is your private
                 dashboard password. Never share it with guests.
               </li>
               <li>
@@ -814,9 +831,9 @@
             <summary>How do I invite my friends?</summary>
             <div>
               <p>
-                On your new site, open <strong>Host dashboard</strong> and paste your saved
-                password into <strong>Owner key</strong>. Choose <strong>Create a room</strong>
-                and pick a video. Connect your video first to be the host.
+                On your new site, open <strong>Host dashboard</strong> and paste your saved password
+                into <strong>Owner key</strong>. Choose <strong>Create a room</strong> and pick a
+                video. Connect your video first to be the host.
               </p>
               <p>
                 Send friends the invite link. If you send just the room code, include your site
@@ -829,7 +846,9 @@
             <div>
               <p>
                 Playback and chat use your Cloudflare plan. Check your
-                <a href="https://developers.cloudflare.com/workers/platform/pricing/" rel="noreferrer"
+                <a
+                  href="https://developers.cloudflare.com/workers/platform/pricing/"
+                  rel="noreferrer"
                   >plan limits</a
                 >
                 before you start. Everyone needs their own access to the video.
