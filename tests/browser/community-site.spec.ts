@@ -716,20 +716,38 @@ test('mobile setup keeps the invitation and the chosen step through resizing', a
 test('host-only lobby controls follow the paired video tab and handle a change of host', async ({
   page,
 }) => {
-  if (!key) throw new Error('Use the local community server.');
-  await page.goto('/owner');
-  await page.getByLabel('Owner key').fill(key);
-  await page.getByRole('button', { name: 'Unlock' }).click();
-  await page.getByRole('button', { name: 'Create a room', exact: true }).click();
+  // Exercise role changes in an existing room. Owner authentication and
+  // room creation have independent end-to-end tests on the local Worker.
+  const room = openRoom(
+    'ABC234DEFG',
+    {
+      service: 'youtube',
+      mediaId: 'aqz-KE-bpKQ',
+      title: 'Film',
+      playing: false,
+      pos: 0,
+      control: 'host',
+    },
+    0,
+  );
+  const joined = step(room, { kind: 'join', id: 'host', name: 'Alex', key: 'host' }, 0);
+  const active = step(joined, { kind: 'join', id: 'guest', name: 'Viewer', key: 'guest' }, 0);
+  await page.routeWebSocket('**/*', (socket) => {
+    socket.onMessage((message) => {
+      const { id, op } = JSON.parse(String(message));
+      if (op === 'watch')
+        socket.send(JSON.stringify({ re: id, ok: true, value: viewOf(active, 2, 0) }));
+    });
+  });
+  await page.goto('/join#room=' + room.code);
   await page.locator('#member-name').fill('Viewer');
-  await page.locator('#video-url').fill('https://www.youtube.com/watch?v=aqz-KE-bpKQ');
-  await page.locator('#host-only').check();
   // The extension can report the old host until its next status refresh.
   await page.evaluate(() => {
     const data = document.documentElement.dataset;
     data['role'] = 'guest';
     window.addEventListener('message', (event) => {
       if (event.source !== window || event.data?.source !== 'watchsesh:site') return;
+      if (document.body.dataset['view'] !== 'room') return;
       const { command, id } = event.data;
       const code = new URLSearchParams(location.hash.slice(1)).get('room');
       const status = {
