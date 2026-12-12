@@ -173,6 +173,34 @@ test('overlapping interruptions respect the last deliberate movie pause', async 
   await expect.poll(paused).toBe(false);
 });
 
+test('the demo loop preserves chat without reporting a viewer rewind', async ({ page }) => {
+  await page.goto('/#inside');
+  await page.locator('.demo').scrollIntoViewIfNeeded();
+  const film = page.locator('.demo-show');
+  const chat = page.frameLocator('.demo-chat');
+  const activity = chat.locator('body');
+  const draft = chat.getByRole('textbox', { name: 'Message', exact: true });
+  const position = () => film.evaluate((video: HTMLVideoElement) => video.currentTime);
+  await expect.poll(position, { timeout: 20_000 }).toBeGreaterThan(1);
+  await draft.fill('Still here');
+  const scrub = (seconds: number) =>
+    page.locator('.demo-track').evaluate((track: HTMLInputElement, target) => {
+      track.valueAsNumber = target;
+      track.dispatchEvent(new Event('change'));
+    }, seconds);
+  const end = await film.evaluate((video: HTMLVideoElement) => video.duration);
+  await scrub(end - 1.5);
+  await expect(activity).toContainText('You skipped ahead');
+  await expect.poll(position, { timeout: 10_000 }).toBeLessThan(5);
+  await expect.poll(position).toBeGreaterThan(0.3);
+  await expect(activity).not.toContainText('You went back');
+  await expect(draft).toHaveValue('Still here');
+  await scrub(10);
+  await expect(activity).toContainText('You skipped ahead to 0:10');
+  await scrub(1);
+  await expect(activity).toContainText('You went back to 0:01');
+});
+
 test('a disconnect preserves the seat before dropping and rejoining', async ({ page }) => {
   test.setTimeout(55_000);
   await page.goto('/#inside');
