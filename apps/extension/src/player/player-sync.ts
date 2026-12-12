@@ -691,7 +691,10 @@ export class PlayerSync {
     // Alone, the room follows this player, so there is nothing to catch up to.
     const tracking = reachable && !(follow.alone && follow.mayControl);
     const fine = this.#steadyDrift(tracking ? drift : 0, clock);
-    const rate = tracking ? nudgeRate(drift, this.#nudging || fine) : 1;
+    // A coarse media clock can jump from slightly ahead to slightly behind.
+    // Reversing direction is a fresh correction, so require the start threshold.
+    const continuing = this.#nudging && drift * (this.#rate - 1) <= 0;
+    const rate = tracking ? nudgeRate(drift, continuing || fine) : 1;
     if (rate === 1) this.#release();
     else {
       this.#nudging = true;
