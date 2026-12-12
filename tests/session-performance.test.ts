@@ -90,6 +90,7 @@ test('arrival checks skip unchanged HTML5 titles but keep readiness and ad guard
   let checks = 0;
   let ad = false;
   let readySamples = 0;
+  let decoderChanges = 0;
   let tick!: () => void;
   const api = fixture(
     'player/watch-page.ts',
@@ -117,6 +118,9 @@ test('arrival checks skip unchanged HTML5 titles but keep readiness and ad guard
       './player-sync': {
         PlayerSync: class {
           follow() {}
+          decoderChanged() {
+            decoderChanges++;
+          }
           tick() {}
         },
       },
@@ -151,7 +155,10 @@ test('arrival checks skip unchanged HTML5 titles but keep readiness and ad guard
   tick();
   assert.equal(arrived.length, 0);
   ad = true;
+  video.dispatchEvent(new Event('durationchange'));
+  assert.equal(decoderChanges, 0);
   video.dispatchEvent(new Event('loadedmetadata'));
+  assert.equal(decoderChanges, 1);
   assert.equal(arrived.length, 0);
   ad = false;
   tick();
