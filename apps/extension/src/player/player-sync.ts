@@ -211,7 +211,10 @@ export class PlayerSync {
       if (
         video &&
         !video.seeking &&
-        (readyHere || !video.paused) &&
+        // A running decoder may not pause before the start. It must also
+        // stay within nudging range if it keeps advancing until then.
+        (readyHere ||
+          (!video.paused && video.currentTime - positionAt(next.line, now) <= SEEK_SEC)) &&
         Math.abs(video.currentTime - next.line.pos) <= SEEK_SEC
       ) {
         this.#seekedFor = next.line.seq;

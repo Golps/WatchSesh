@@ -25,6 +25,8 @@ test('delayed decoders follow a real scrub through buffering, an ad and a reconn
 test('a short scrub after a stall settles even when a seek would miss the start', (t) => {
   t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: 0 });
   for (const distance of [-0.3, 0.3]) exercise(t, 332, distance);
+  // A peer already ahead keeps moving while the decoder processes Pause.
+  exercise(t, 3_023_388, -0.3);
 });
 
 function exercise(t: TestContext, seed: number, distance?: number) {
