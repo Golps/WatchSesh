@@ -791,52 +791,60 @@
       <section id="host" class="view container hosting" aria-labelledby="host-title" hidden>
         <header class="host-welcome">
           <h1 id="host-title" tabindex="-1">Host your <span>own.</span></h1>
-          <p class="lede">
-            Set up your own WatchSesh site once. Then pick a video and invite up to nine friends
-            whenever you like.
-          </p>
+          <p class="lede">Only the host needs a Cloudflare account. Guests join with your link.</p>
           <div class="host-art" aria-hidden="true"></div>
-          <div class="host-start" data-host-start hidden>
-            <a
-              class="button button-accent"
-              data-deploy
-              target="_blank"
-              rel="noopener noreferrer"
-              aria-describedby="host-new-tab"
-            >
-              Set up with Cloudflare <span aria-hidden="true">↗</span>
-            </a>
-            <span class="sr-only" id="host-new-tab">Opens in a new tab</span>
-            <div class="host-actions">
-              <button
-                id="copy-host-prompt"
-                type="button"
-                class="button button-outline"
-                aria-describedby="host-prompt-help"
-                hidden
+          <div class="host-start">
+            <p>
+              Set up once, then open <strong>Host dashboard</strong> on your own WatchSesh site
+              to pick a video and invite up to nine friends.
+            </p>
+            <details id="host-advanced" data-host-start hidden>
+              <summary>Advanced setup with GitHub or GitLab</summary>
+              <p>
+                Cloudflare copies WatchSesh to your GitHub or GitLab account and uses that copy
+                to build and update your site. Guests don’t need either account.
+              </p>
+              <a
+                class="button button-accent"
+                data-deploy
+                target="_blank"
+                rel="noopener noreferrer"
+                aria-describedby="host-new-tab"
               >
-                <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
-                  <rect x="8" y="8" width="13" height="13" rx="3" />
-                  <path d="M4 16a2 2 0 0 1-1-2V6a3 3 0 0 1 3-3h8a2 2 0 0 1 2 1" />
-                </svg>
-                Copy AI setup prompt
-              </button>
-              <details id="host-prompt-preview">
-                <summary>Read the prompt</summary>
-                <label id="host-prompt-help" for="host-prompt">
-                  Paste this into your AI assistant. Keep passwords and sign-in codes private.
-                </label>
-                <textarea id="host-prompt" class="input" rows="8" readonly></textarea>
-              </details>
-            </div>
-            <p>Only you need Cloudflare and a GitHub or GitLab account.</p>
+                Set up with Cloudflare <span aria-hidden="true">↗</span>
+              </a>
+              <span class="sr-only" id="host-new-tab">Opens in a new tab</span>
+              <div class="host-actions">
+                <button
+                  id="copy-host-prompt"
+                  type="button"
+                  class="button button-outline"
+                  aria-describedby="host-prompt-help"
+                  hidden
+                >
+                  <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+                    <rect x="8" y="8" width="13" height="13" rx="3" />
+                    <path d="M4 16a2 2 0 0 1-1-2V6a3 3 0 0 1 3-3h8a2 2 0 0 1 2 1" />
+                  </svg>
+                  Copy AI setup prompt
+                </button>
+                <details id="host-prompt-preview">
+                  <summary>Read the prompt</summary>
+                  <label id="host-prompt-help" for="host-prompt">
+                    This prompt walks you through the same setup with GitHub or GitLab. Keep
+                    passwords and sign-in codes private.
+                  </label>
+                  <textarea id="host-prompt" class="input" rows="8" readonly></textarea>
+                </details>
+              </div>
+            </details>
           </div>
         </header>
 
         <div class="host-guide">
           <h2>Need a hand?</h2>
           <details id="host-walkthrough" data-template-copy hidden>
-            <summary>What do I fill in on Cloudflare?</summary>
+            <summary>What does Cloudflare ask for during advanced setup?</summary>
             <ol>
               <li>
                 Sign in to Cloudflare. Connect GitHub or GitLab to save your copy of WatchSesh.
@@ -892,10 +900,12 @@
             </div>
           </details>
           <details id="host-local" open>
-            <summary>Other ways to set up</summary>
+            <summary>Can I set up from the command line?</summary>
             <div>
               <p>
-                Prefer the command line? Follow the
+                You’ll need the WatchSesh source, Node.js 24, the version of pnpm listed in
+                <code>package.json</code> and a Cloudflare account. Build the site and sign in with
+                Wrangler as shown in the
                 <a
                   href="https://github.com/Golps/WatchSesh/blob/main/docs/self-hosting.md#manual-deployment-and-local-development"
                   rel="noreferrer"

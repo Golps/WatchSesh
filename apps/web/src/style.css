@@ -3524,7 +3524,25 @@ body[data-view='home'] {
 .host-start {
   grid-area: start;
   align-self: start;
-  margin-top: 8px;
+  min-width: 0;
+}
+#host-advanced {
+  margin-top: 16px;
+}
+#host-advanced > summary {
+  cursor: pointer;
+  font-weight: 700;
+  font-size: 17px;
+  min-height: 44px;
+  padding-block: 10px;
+  text-wrap: balance;
+}
+#host-advanced > summary:hover {
+  text-decoration: underline var(--marigold) 0.14em;
+  text-underline-offset: 0.2em;
+}
+#host-advanced > p {
+  margin-bottom: 18px;
 }
 .host-start .button {
   min-height: 54px;
@@ -3569,9 +3587,8 @@ body[data-view='home'] {
   resize: vertical;
 }
 .host-start p {
-  margin-top: 4px;
-  font-size: 15px;
-  max-width: 38ch;
+  font-size: 16px;
+  max-width: 42ch;
   color: var(--muted);
   text-wrap: pretty;
 }
