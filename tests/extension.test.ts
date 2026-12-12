@@ -7,6 +7,7 @@ import {
   step,
   viewOf,
   type Room,
+  type RoomInput,
   type Timeline,
 } from '../packages/shared/src/index';
 import { initialQuality, stepQuality } from '../apps/extension/src/call/quality';
@@ -1342,4 +1343,84 @@ test('coarse clock readings and a suspended tab never qualify as sustained drift
     p.sync.tick();
   }
   assert.deepEqual(p.taken(), []);
+});
+
+test('ten players start and recover together across an ad, buffering and a rejoin', (t) => {
+  const players = Array.from({ length: 10 }, (_, i) => ({
+    id: `player-${i}`,
+    ...fakePlayer(t, { currentTime: i }),
+  }));
+  t.after(() => {
+    for (const player of players) player.sync.stop();
+  });
+  let room = openRoom(
+    'QA234DEFGH',
+    { service: 'netflix', mediaId: MOVIE, title: '', control: 'everyone', playing: false, pos: 0 },
+    Date.now(),
+  );
+  const dispatch = (input: RoomInput) => {
+    room = step(room, input, Date.now());
+  };
+  const check = (paused: boolean, pos: number) => {
+    for (const { video, id, intents } of players) {
+      assert.equal(video.paused, paused, id);
+      assert.equal(video.currentTime, pos, id);
+      assert.equal(intents.length, 0, id);
+    }
+  };
+  const startTogether = (pos: number) => {
+    const { timeline } = viewOf(room, 1, Date.now());
+    assert.equal(timeline.rate, 1);
+    assert.equal(timeline.at - Date.now(), 900);
+    // Different arrival times, one deadline. All players share the test clock.
+    for (const player of players) {
+      t.mock.timers.tick(10);
+      player.follow(timeline);
+    }
+    t.mock.timers.tick(timeline.at - Date.now() - 1);
+    check(true, pos);
+    t.mock.timers.tick(1);
+    check(false, pos);
+  };
+
+  for (const { id } of players) {
+    dispatch({ kind: 'join', id, name: id, key: id });
+    dispatch({ kind: 'measure', id, roundTrip: id === 'player-9' ? 1_200 : 100 });
+  }
+  assert.equal(room.members.length, 10);
+  dispatch({
+    kind: 'intent',
+    id: 'player-0',
+    intent: { mediaId: MOVIE, pos: 80, playing: true, rolling: false, at: Date.now() },
+  });
+  const cue = room.timeline;
+  for (const player of players) player.follow(cue);
+  for (const player of players) {
+    t.mock.timers.tick(5);
+    assert.deepEqual(player.taken(), [{ kind: 'seek', sec: 80 }]);
+    player.sync.noticed('seeked');
+    player.sync.tick();
+    assert.deepEqual(player.taken(), [{ kind: 'ready', seq: cue.seq }]);
+    assert.equal(room.timeline.hold, true);
+    dispatch({ kind: 'ready', id: player.id, seq: cue.seq });
+  }
+  startTogether(80);
+
+  t.mock.timers.tick(1_000);
+  for (const player of players) player.video.currentTime += 1;
+  dispatch({ kind: 'wait', id: 'player-1', wait: 'ad' });
+  for (const player of players) player.follow(room.timeline);
+  check(true, 81);
+  dispatch({ kind: 'wait', id: 'player-9', wait: 'buffering' });
+  players[4]!.sync.stop();
+  dispatch({ kind: 'lost', id: 'player-4' });
+  t.mock.timers.tick(2_000);
+  dispatch({ kind: 'join', id: 'player-4', name: 'Returning', key: 'new-key' });
+  assert.equal(room.members.length, 10);
+  dispatch({ kind: 'wait', id: 'player-1', wait: null });
+  for (const player of players) player.follow(room.timeline);
+  t.mock.timers.tick(1_000);
+  check(true, 81);
+  dispatch({ kind: 'wait', id: 'player-9', wait: null });
+  startTogether(81);
 });

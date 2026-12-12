@@ -365,7 +365,9 @@ function describeChanges(previous: RoomView, next: RoomView): void {
       const holding = next.members.filter((member) => member.wait !== null || member.dropped);
       if (holding.length) {
         const group =
-          holding.length > 2 ? `${holding.length} people` : holding.map((m) => m.name).join(' and ');
+          holding.length > 2
+            ? `${holding.length} people`
+            : holding.map((m) => m.name).join(' and ');
         addEvent(`Waiting for ${group}`, 'pause');
       }
       return;
@@ -392,7 +394,7 @@ function renderRoom(next: RoomView): void {
   element('watching-service').textContent = `Watching on ${SERVICES[next.service].name}`;
   element('empty-members').textContent =
     `Nobody has connected ${SERVICES[next.service].name} yet. Open your video with the extension to start.`;
-  element('member-count').textContent = `${next.members.length} / ${PLAYER_LIMIT}`;
+  element('member-count').textContent = `${next.members.length} / ${next.playerLimit ?? PLAYER_LIMIT}`;
   element('empty-members').hidden = next.members.length !== 0;
   const members = element('members');
   members.replaceChildren();
@@ -417,8 +419,10 @@ function renderRoom(next: RoomView): void {
   const status = element('playback-status');
   if (!next.members.length)
     status.textContent = `Nobody is watching on ${SERVICES[next.service].name} yet. Connect your video to start.`;
-  else if (holding.length > 2) status.textContent = `Waiting for ${holding.length} people to catch up.`;
-  else if (holding.length) status.textContent = `Waiting for ${holding.map(describeWait).join(' and ')}.`;
+  else if (holding.length > 2)
+    status.textContent = `Waiting for ${holding.length} people to catch up.`;
+  else if (holding.length)
+    status.textContent = `Waiting for ${holding.map(describeWait).join(' and ')}.`;
   else if (waiting) status.textContent = 'Syncing playback…';
   else
     status.textContent = who

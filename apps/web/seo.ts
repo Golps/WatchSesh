@@ -18,7 +18,7 @@ const PAGES = {
     view: 'home',
     title: 'WatchSesh — Movie night. From anywhere.',
     description:
-      'Watch in sync with up to three friends. Host your own watch party on Cloudflare, or join a friend’s room to chat and watch together.',
+      'Watch in sync with up to nine friends. Host your own watch party on Cloudflare, or join a friend’s room to chat and watch together.',
   },
   '/install': {
     view: 'install',

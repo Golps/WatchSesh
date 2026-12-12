@@ -6,7 +6,7 @@
     <meta name="theme-color" content="#faf3e6" />
     <meta
       name="description"
-      content="Watch in sync with up to three friends. Host your own watch party on Cloudflare, or join a friend’s room to chat and watch together."
+      content="Watch in sync with up to nine friends. Host your own watch party on Cloudflare, or join a friend’s room to chat and watch together."
     />
     <script src="/theme.js"></script>
     <link rel="stylesheet" href="/src/style.css" />
@@ -88,7 +88,7 @@
               <span>From anywhere.</span>
             </h1>
             <p class="lede">
-              Watch in sync with up to three friends. Pause, rewind and chat together, wherever you
+              Watch in sync with up to nine friends. Pause, rewind and chat together, wherever you
               are.
             </p>
             <div class="hero-links">
@@ -346,7 +346,11 @@
               <details>
                 <summary>How many people can join?</summary>
                 <div class="faq-answer">
-                  <p>Up to four people can watch together in one room.</p>
+                  <p>
+                    Up to 10 people can watch together, including the host. If calls are enabled,
+                    you can hear everyone and see up to four cameras per page. Friends who only
+                    use the website chat don’t take a viewing spot.
+                  </p>
                 </div>
               </details>
               <details>
@@ -941,8 +945,8 @@
           </div>
           <label id="control-field" class="switch-field" for="host-only">
             <span class="switch-text">
-              <span class="switch-title">Only I can play, pause, and skip</span>
-              <span class="help">You can change this anytime from the chat.</span>
+              <span class="switch-title">Only the host can play, pause, and skip</span>
+              <span class="help">The first person to connect a video becomes the host.</span>
             </span>
             <input id="host-only" class="switch" type="checkbox" role="switch" />
           </label>
@@ -1250,7 +1254,7 @@
                   <rect class="tv-glint" x="4.4" y="4.8" width="3.6" height="1.3" rx="0.65" />
                 </svg>
                 <span id="watching-service">Watching together</span>
-                <span id="member-count" class="muted">0 / 8</span>
+                <span id="member-count" class="muted">0 / 10</span>
               </h2>
               <ul id="members" class="member-list"></ul>
               <p id="empty-members" class="muted">

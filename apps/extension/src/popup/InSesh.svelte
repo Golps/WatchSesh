@@ -18,6 +18,7 @@
   const { sesh }: { sesh: SeshState } = $props();
 
   const room = $derived(sesh.link === 'live' ? sesh.room : null);
+  const playerLimit = $derived(room?.playerLimit ?? 4);
   const me = $derived(sesh.membership?.memberId ?? null);
   // Someone who dropped out keeps their spot for a while but isn't watching.
   const watching = $derived(room ? room.members.filter((member) => !member.dropped).length : 0);
@@ -92,19 +93,23 @@
             <Copy size={14} strokeWidth={1.75} aria-hidden="true" /> <span aria-live="polite">Copy invite link</span>
           {/if}
         </button>
+        {#if room.members.length >= playerLimit}
+          <p class="full" role="status">All {playerLimit} spots are taken. The link still opens the website chat.</p>
+        {/if}
         {#if copyError}
           <p class="error rise" role="alert">{ERRORS.E03.message} <ErrorCode code="E03" /></p>
         {/if}
       </section>
       <section aria-labelledby="members">
         <p id="members" class="label">
-          {room.members.length === 1 ? 'Just you so far' : watching <= 1 ? 'Just you right now' : `${watching} watching`}
+          <span>{room.members.length === 1 ? 'Just you so far' : watching <= 1 ? 'Just you right now' : `${watching} watching`}</span>
+          <span>{room.members.length} / {playerLimit} spots</span>
         </p>
-        <ul>
+        <ul class:crowded={room.members.length > 4}>
           {#each room.members as person (person.id)}
             <li class:dropped={person.dropped}>
               <ProfileAvatar name={person.name} avatar={person.avatar} color={person.avatarColor} size={32} host={person.id === room.hostId} dropped={person.dropped} label={person.id === me ? 'Edit your profile' : `View ${person.name}’s profile`} onclick={() => { if (person.id === me) editingProfile = true; else viewingProfile = person.id; }} />
-              <span class="member-name">{person.name}</span>{#if person.id === me}<span class="you">you</span>{:else if person.dropped}<span class="you">away</span>{/if}
+              <span class="member-name" title={person.name}>{person.name}</span>{#if person.id === me}<span class="you">you</span>{:else if person.dropped}<span class="you">away</span>{/if}
             </li>
           {/each}
         </ul>
@@ -263,9 +268,11 @@
     font-weight: 500;
     letter-spacing: 0.12em;
   }
+  .full { margin-top: 10px; color: var(--muted); font-size: 13px; }
   .invite .error {
     margin-top: 8px;
   }
+  #members { display: flex; justify-content: space-between; font-variant-numeric: tabular-nums; }
   ul {
     display: flex;
     flex-direction: column;
@@ -274,7 +281,15 @@
     padding: 0;
     list-style: none;
   }
+  .crowded {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px 14px;
+  }
+  .crowded li { gap: 8px; }
+  .crowded .you { margin-left: 0; font-size: 12px; }
   li {
+    min-width: 0;
     display: flex;
     align-items: center;
     gap: 12px;

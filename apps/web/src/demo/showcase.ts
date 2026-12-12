@@ -1,6 +1,6 @@
 // Local watch party. The real extension frames consume real room views, with
 // an in-memory browser and prerecorded camera tracks instead of a server.
-import { DROP_OUT_AFTER, type ChatLine, type RoomView } from '@watchsesh/shared';
+import { DROP_OUT_AFTER, PLAYER_LIMIT, type ChatLine, type RoomView } from '@watchsesh/shared';
 import type { BotName } from '../bot-kit';
 import { dockWidthFor } from '../../../extension/src/overlay/geometry';
 import {
@@ -400,6 +400,7 @@ export async function startShowcase(stage: HTMLElement): Promise<void> {
       createdAt: now,
       control: 'everyone',
       hostId: 'bun',
+      playerLimit: PLAYER_LIMIT,
       members: PEOPLE.map((id) => ({
         id,
         name: NAMES[id],

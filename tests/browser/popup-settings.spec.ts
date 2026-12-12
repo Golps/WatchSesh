@@ -98,5 +98,55 @@ test('only the host sees sesh settings in the popup', async () => {
     const page = await context.newPage();
     await openPopup(page, id);
     await expect(page.getByRole('button', { name: 'Sesh settings' })).toHaveCount(0);
+    // Older hosts don’t report their four-person limit.
+    await expect(page.locator('#members')).toContainText('2 / 4 spots');
+  });
+});
+
+test('a full room keeps chat usable and every profile reachable', async () => {
+  await withExtension(async (context, id) => {
+    const fixture = sesh('m1');
+    const members = Array.from({ length: 10 }, (_, i) => ({
+      ...member(`m${i + 1}`, `Viewer ${i + 1} with a long name`),
+      dropped: i === 4,
+    }));
+    const room = { ...fixture.room, members, playerLimit: 10 };
+    await saveSettings(context, id, { sesh: { ...fixture, room } });
+    const page = await context.newPage();
+    await openPopup(page, id);
+    await expect(page.locator('#members')).toContainText('9 watching');
+    await expect(page.locator('#members')).toContainText('10 / 10 spots');
+    await expect(page.getByText(/All 10 spots are taken/)).toBeVisible();
+    await expect(page.getByRole('listitem')).toHaveCount(10);
+    await expect(page.getByRole('button', { name: /Open chat/ })).toBeInViewport();
+    const fits = await page.locator('main').evaluate((el) => el.scrollWidth <= el.clientWidth);
+    expect(fits).toBe(true);
+
+    // Drive the packaged chat with a watch page's presentation flags, without a live room.
+    await page.setViewportSize({ width: 270, height: 420 });
+    await page.goto(`chrome-extension://${id}/chat.html`);
+    await page.evaluate(() => {
+      window.postMessage(
+        { source: 'watchsesh-page', controlled: true, docked: true, watchPage: true },
+        '*',
+      );
+    });
+    const input = page.getByRole('textbox', { name: 'Message' });
+    await input.fill('Keep my draft');
+    const everyone = page.getByRole('button', { name: /Show everyone in this sesh/ });
+    await expect(everyone).toHaveText('+9');
+    await everyone.click();
+    const people = page.getByRole('dialog', { name: 'People in this sesh' });
+    await expect(people.getByRole('listitem')).toHaveCount(10);
+    await expect(people.getByText('Away · spot held')).toBeVisible();
+    const last = people.getByRole('button', { name: /Viewer 10/ });
+    await last.scrollIntoViewIfNeeded();
+    await expect(last).toBeInViewport();
+    const close = people.getByRole('button', { name: 'Close' });
+    await expect(close).toBeInViewport();
+    await close.click();
+    await expect(people).toHaveCount(0);
+    await expect(input).toHaveValue('Keep my draft');
+    await expect(input).toBeInViewport();
   });
 });

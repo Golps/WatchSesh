@@ -429,7 +429,10 @@ test('an old lobby cannot control or leave a new room, even across a queued join
   const link = h.links[1]!;
   assert.equal(h.state.membership?.code, next);
   await assert.rejects(h.session.remote('play', first), { code: 'J09' });
-  assert.equal(link.sent.some(({ op }) => op === 'leave' || op === 'intent'), false);
+  assert.equal(
+    link.sent.some(({ op }) => op === 'leave' || op === 'intent'),
+    false,
+  );
   assert.equal(link.closed, false);
 
   h.io.send = (op) => (op === 'intent' ? Promise.resolve({ ok: true, value: h.state.room }) : null);

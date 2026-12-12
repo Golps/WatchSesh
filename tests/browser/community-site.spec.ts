@@ -242,9 +242,9 @@ for (const timing of ['early', 'late'] as const) {
     let sockets = 0;
     page.on('websocket', () => sockets++);
     // Simulate a document_start marker or a bridge that missed the first status request.
-    await page.addInitScript((timing) => {
+    await page.addInitScript((markerTiming) => {
       const marker = 'data-watchsesh-extension';
-      if (timing === 'early') {
+      if (markerTiming === 'early') {
         const mark = () => {
           if (!document.documentElement) return;
           document.documentElement.setAttribute(marker, '');

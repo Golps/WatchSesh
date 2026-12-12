@@ -313,6 +313,7 @@ export function viewOf(room: Room, rev: number, now: number): RoomView {
     createdAt: room.createdAt,
     control: room.control,
     hostId: hostOf(room),
+    playerLimit: PLAYER_LIMIT,
     members: room.members.map((each) => ({
       id: each.id,
       name: each.name,

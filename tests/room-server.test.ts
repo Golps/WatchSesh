@@ -157,7 +157,10 @@ test('a full room reserves the tenth seat and keeps all ten players on one clock
     const event = peer.sent.findLast((frame) => frame['ev'] === 'room');
     assert.deepEqual((event?.['room'] as RoomView | undefined)?.timeline, resumed);
   }
-  assert.equal(extra.sent.some((frame) => frame['ev']), false);
+  assert.equal(
+    extra.sent.some((frame) => frame['ev']),
+    false,
+  );
 });
 
 test('a join that cannot be saved leaves the connection as it was', async () => {
