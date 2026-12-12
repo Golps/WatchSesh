@@ -184,3 +184,68 @@ test('lost deployment receipt and delayed startup never trigger a second deploym
   assert.equal(writes().length, count);
   assert.equal(state.versions.length, 1);
 });
+
+test('a reserved Worker appearing at confirmation prevents even an address change', async () => {
+  const { flow, signIn, state, writes } = fixture();
+  await signIn();
+  flow.choose('movies');
+  state.worker = { id: 'other' };
+  flow.proceed();
+  await flow.settled();
+  assert.equal(flow.view().stage, 'blocked');
+  assert.equal(writes().length, 0);
+});
+
+test('a rejected upload and a lost reply have different retry rules', async () => {
+  const { flow, signIn, state } = fixture();
+  let rejected = false;
+  state.intercept = (r) => {
+    if (r.path.endsWith('?deploy=true') && !rejected) {
+      rejected = true;
+      return Response.json({ success: false, errors: [{ code: 1015 }] }, { status: 429 });
+    }
+  };
+  await signIn();
+  flow.choose('screening');
+  flow.proceed();
+  await flow.settled();
+  assert.equal(flow.view().stage, 'retry');
+  flow.proceed();
+  await flow.settled();
+  assert.equal(flow.view().stage, 'ready');
+  assert.equal(state.versions.length, 1);
+});
+
+test('a failed revocation is visible without returning any grant or the password', async () => {
+  const { flow, signIn, state } = fixture();
+  state.intercept = (r) => {
+    if (r.path === '/oauth2/revoke') throw new Error('No response');
+  };
+  await signIn();
+  flow.choose('boxoffice');
+  await flow.cancel();
+  assert.equal(flow.view().warning, true);
+  assert.ok(!page(flow.view()).includes(state.grant));
+  assert.equal(flow.view().password, undefined);
+});
+
+test('cancelling in flight stops before deployment and reclaims temporary access', async () => {
+  const { flow, signIn, state } = fixture();
+  const waiting = Promise.withResolvers();
+  state.intercept = async (r) => {
+    if (!r.path.includes('base64=true')) return;
+    waiting.resolve();
+    await new Promise((resolve) => r.init.signal.addEventListener('abort', resolve));
+    throw new Error('Aborted');
+  };
+  await signIn();
+  flow.choose('club');
+  flow.proceed();
+  await waiting.promise;
+  await flow.cancel();
+  await flow.settled();
+  assert.equal(flow.view().stage, 'cancelled');
+  assert.equal(flow.view().url, undefined);
+  assert.equal(state.versions.length, 0);
+  assert.equal(state.requests.filter((r) => r.path === '/oauth2/revoke').length, 1);
+});

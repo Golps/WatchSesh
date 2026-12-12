@@ -70,11 +70,12 @@ export function pack(directory, module) {
   return JSON.stringify({ commit, assets, contents, headers, module: module.toString('base64') });
 }
 
+const git = (...args) => execFileSync('git', args, { encoding: 'utf8' }).trim();
+
 if (import.meta.main) {
   const env = { ...process.env, WATCHSESH_INDEXABLE: 'false', WRANGLER_SEND_METRICS: 'false' };
   delete env.WATCHSESH_PUBLIC_SITE_URL;
   const run = (cmd, ...args) => execFileSync(cmd, args, { env, stdio: 'inherit' });
-  const git = (...args) => execFileSync('git', args, { encoding: 'utf8' }).trim();
   if (git('rev-parse', 'HEAD') !== commit || git('status', '--porcelain', '--ignored')) {
     throw new Error('Use a fresh, empty checkout of ' + commit);
   }

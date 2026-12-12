@@ -77,6 +77,7 @@ export async function exchange(send, client, verifier, code) {
 }
 
 export class Conflict extends Error {}
+class RateLimited extends Error {}
 
 export function connection(send, account, token) {
   return async (signal, path = '', method = 'GET', body, jwt) => {
@@ -92,6 +93,7 @@ export function connection(send, account, token) {
     });
     if (response.status === 409) throw new Conflict();
     const data = await response.json();
+    if (response.status === 429 && data.success === false) throw new RateLimited();
     if (!response.ok || data.success !== true) {
       if (
         method === 'GET' &&
@@ -225,6 +227,8 @@ export async function install(api, signal, plan, release, show) {
   const call = (...args) => api(signal, ...args);
   const workers = '/workers/workers';
   show('Checking your address');
+  let worker = await call(workers + '/' + (plan.id || name));
+  if (worker || plan.id) owned(plan, worker);
   let address = await call('/workers/subdomain');
   if (!address && plan.createAddress && !plan.id) {
     plan.started = true;
@@ -232,7 +236,6 @@ export async function install(api, signal, plan, release, show) {
   }
   if (address?.subdomain !== plan.subdomain) throw new Conflict();
   show('Reserving your WatchSesh site');
-  let worker = await call(workers + '/' + (plan.id || name));
   if (!worker && !plan.id) {
     plan.started = true;
     worker = await call(workers, 'POST', {
@@ -264,11 +267,17 @@ export async function install(api, signal, plan, release, show) {
     throw new Conflict();
   }
   if ((await call('/workers/subdomain'))?.subdomain !== plan.subdomain) throw new Conflict();
-  // A lost response may hide an accepted write. From here, retries only reconcile and verify.
+  // A lost response may hide an accepted write. Only an explicit rate-limit rejection
+  // permits another submission, still subject to the same identity and history checks.
   signal.throwIfAborted();
   plan.submitted = true;
-  const created = await call(versions + '?deploy=true', 'POST', version(plan, release, jwt));
-  if (!created.id) throw new Error('Unconfirmed version');
+  try {
+    const created = await call(versions + '?deploy=true', 'POST', version(plan, release, jwt));
+    if (!created.id) throw new Error('Unconfirmed version');
+  } catch (error) {
+    if (error instanceof RateLimited) plan.submitted = false;
+    throw error;
+  }
 }
 
 export async function verify(send, signal, host) {
