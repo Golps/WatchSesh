@@ -19,8 +19,6 @@ const CODE = 'DEMO';
 const ME = 'pip';
 const NAMES: Record<BotName, string> = { pip: 'Maya', bun: 'Alex', mo: 'Emma', dot: 'Ravi' };
 const PEOPLE = ['pip', 'bun', 'mo', 'dot'] as const;
-// The excerpt starts at 7:57 in Tears of Steel (CC BY 3.0, Blender Foundation).
-const OFFSET = 477;
 
 export async function startShowcase(stage: HTMLElement): Promise<void> {
   const find = <T extends HTMLElement = HTMLElement>(selector: string) =>
@@ -104,7 +102,9 @@ export async function startShowcase(stage: HTMLElement): Promise<void> {
   }
   const cameras = made ?? stillCams();
   const { cams } = cameras;
-  const playback = new DemoPlayback(video, OFFSET, unavailable, needsTap);
+  // The excerpt begins at 7:57 in Tears of Steel (CC BY 3.0, Blender Foundation).
+  // In the demo, chat and the movie controls both start at 0:00.
+  const playback = new DemoPlayback(video, 0, unavailable, needsTap);
   const { paintClock, setPlayback, stopDragging } = movieControls(video, {
     toggle() {
       void command(!desiredPlay);
@@ -232,18 +232,18 @@ export async function startShowcase(stage: HTMLElement): Promise<void> {
       note.textContent = 'You left the preview. Restart the demo to join again.';
     }
   }
-  function commit(next: RoomView): void {
+  function commit(next: RoomView, replay = false): void {
     if (next === room) return;
     // Commit synchronously before queuing UI writes. A second gesture in the
     // same frame must see the first one, even while the chat log is updating.
     const old = room;
     room = next;
-    void chatLog.appendActivity(CODE, describeRoomChange(old, next, ME));
+    if (!replay) void chatLog.appendActivity(CODE, describeRoomChange(old, next, ME));
     void updateSesh((state) => ({ ...state, room: next }));
     syncFeed();
   }
-  function apply(action: DemoAction): void {
-    commit(scenarios.apply(room, action, now, playback.position));
+  function apply(action: DemoAction, replay = false): void {
+    commit(scenarios.apply(room, action, now, playback.position), replay);
     align();
   }
   function align(): void {
@@ -260,7 +260,7 @@ export async function startShowcase(stage: HTMLElement): Promise<void> {
     if (playing && video.ended && target === undefined) target = 0;
     const pos = target ?? video.currentTime;
     seeking = target !== undefined || video.seeking;
-    apply({ kind: 'intent', id: ME, playing, pos: OFFSET + pos });
+    apply({ kind: 'intent', id: ME, playing, pos }, video.ended && target === 0);
     const seq = room.timeline.seq;
     if (seeking) {
       try {
@@ -423,7 +423,7 @@ export async function startShowcase(stage: HTMLElement): Promise<void> {
         seq: 1,
         mediaId: 'tears-of-steel',
         title: 'Tears of Steel',
-        pos: OFFSET,
+        pos: 0,
         at: now,
         rate: 1,
         hold: false,
