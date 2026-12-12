@@ -8,9 +8,12 @@ import type { PlayerControls } from './player-sync';
  */
 export function videoElementControls(content: () => HTMLVideoElement | null): PlayerControls {
   return {
-    play: () => {
+    play: (onBlocked) => {
       const current = content();
-      if (current?.paused) void current.play().catch(() => undefined);
+      if (!current?.paused) return;
+      void current.play().catch((error: unknown) => {
+        if (error instanceof DOMException && error.name === 'NotAllowedError') onBlocked?.();
+      });
     },
     pause: () => content()?.pause(),
     seek: (sec) => {

@@ -72,7 +72,6 @@ export class RoomLink {
     });
     this.#socket.addEventListener('close', (event: CloseEvent) => {
       this.#heard();
-      this.#requests.failAll('N02');
       if (this.#closed) return;
       // Refusals carry their reason; a client too old to talk to the room
       // can't fix that by retrying.
@@ -86,7 +85,10 @@ export class RoomLink {
         this.#openFailure = refusal;
         this.close();
         events.refused(refusal);
-      } else events.dropped();
+      } else {
+        this.#requests.failAll('N02');
+        events.dropped();
+      }
     });
   }
 
@@ -95,7 +97,7 @@ export class RoomLink {
   }
 
   send<Name extends OpName>(op: Name, args?: ArgsOf<Name>): Promise<Outcome<ReplyOf<Name>>> {
-    if (!this.open) return Promise.resolve({ ok: false, code: 'N04' });
+    if (!this.open) return Promise.resolve({ ok: false, code: this.#openFailure ?? 'N04' });
     return this.#requests.send(op, args);
   }
 
@@ -156,6 +158,7 @@ export class RoomLink {
     this.#heard();
     for (const finish of this.#opening) finish({ ok: false, code: this.#openFailure ?? 'N02' });
     this.#socket.close();
-    this.#requests.failAll('N02');
+    // A server refusal can race admission after the WebSocket has already opened.
+    this.#requests.failAll(this.#openFailure ?? 'N02');
   }
 }

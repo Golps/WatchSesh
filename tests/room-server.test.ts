@@ -2,8 +2,10 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   CUE_LIMIT,
+  DROP_OUT_AFTER,
   PLAYER_LIMIT,
   RECONNECT_GRACE,
+  WAIT_LIMIT,
   openRoom,
   step,
   type Room,
@@ -354,3 +356,142 @@ test('a late alarm cannot extend an expired reconnect slot', async (t) => {
   assert.equal(stale?.['code'], 'J09');
   assert.equal((await send(server, next, 'join', join))?.['ok'], true);
 });
+
+async function playbackRoom(
+  stored = new Map<string, unknown>(),
+  env: Record<string, unknown> = {},
+) {
+  const { server, socket: host, sockets } = await roomWith({ now: allowed }, stored, env);
+  const peer = new FakeSocket(newSeat(Date.now()), 'peer');
+  sockets.push(peer);
+  const joined = await send(server, peer, 'join', { code: 'QA234DEFGH', name: 'Guest' });
+  assert.equal(joined?.['ok'], true);
+  const room = () => (stored.get('sesh') as { room: Room }).room;
+  const press = (who: FakeSocket, playing: boolean, pos = room().timeline.pos) =>
+    send(server, who, 'intent', { mediaId: '1', pos, playing, rolling: false, at: Date.now() });
+  return { server, host, peer, sockets, room, press };
+}
+
+test('a wait cannot switch reasons to renew an expired hold before the alarm runs', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: 100_000 });
+  const { server, host, peer, room, press } = await playbackRoom();
+  await press(host, true);
+  await send(server, peer, 'wait', { wait: 'buffering' });
+  assert.equal(room().timeline.hold, true);
+  t.mock.timers.tick(WAIT_LIMIT.buffering);
+  await send(server, peer, 'wait', { wait: 'ad' });
+  await server.onAlarm();
+  assert.equal(room().timeline.rate, 1);
+  assert.equal(room().members[1]?.waitSpent, true);
+  await send(server, peer, 'wait', { wait: null });
+  await send(server, peer, 'wait', { wait: 'ad' });
+  assert.equal(room().timeline.hold, true);
+});
+
+test('a new host can pause after the dropout deadline even before the alarm', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: 100_000 });
+  const { server, host, peer, room, press } = await playbackRoom();
+  await send(server, host, 'control', { control: 'host' });
+  await press(host, true);
+  host.readyState = 3;
+  await server.onClose(host as never);
+  assert.equal((await press(peer, false))?.['code'], 'J12');
+  t.mock.timers.tick(DROP_OUT_AFTER);
+  assert.equal((await press(peer, false, 8))?.['ok'], true);
+  await server.onAlarm();
+  assert.equal(room().timeline.hold, false);
+  assert.equal(room().timeline.rate, 0);
+  assert.equal(room().timeline.pos, 8);
+});
+
+test('play after a dropped seat expires survives a delayed alarm', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: 100_000 });
+  const { server, host, peer, room, press } = await playbackRoom();
+  await press(host, true);
+  peer.readyState = 3;
+  await server.onClose(peer as never);
+  t.mock.timers.tick(DROP_OUT_AFTER);
+  await server.onAlarm();
+  assert.equal(room().timeline.hold, true);
+  t.mock.timers.tick(RECONNECT_GRACE - DROP_OUT_AFTER);
+  assert.equal((await press(host, true))?.['ok'], true);
+  await server.onAlarm();
+  assert.equal(room().members.length, 1);
+  assert.equal(room().timeline.rate, 1);
+});
+
+test('a due seek resumes before waiting on the call usage report', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: 400_000 });
+  const stored = callRoom(0);
+  let rateAtReport: number | undefined;
+  const { server, host, room, press } = await playbackRoom(stored, {
+    REALTIME_BUDGET: {
+      idFromName: () => 'budget',
+      get: () => ({
+        record: async () => {
+          rateAtReport = (stored.get('sesh') as { room: Room }).room.timeline.rate;
+          return 'video';
+        },
+      }),
+    },
+  });
+  await press(host, true, 90);
+  assert.equal(room().timeline.hold, true);
+  t.mock.timers.tick(CUE_LIMIT.seek);
+  await server.onAlarm();
+  assert.equal(rateAtReport, 1);
+  assert.equal(room().timeline.pos, 90);
+});
+
+for (const gone of ['close', 'restart'] as const) {
+  test(`a fresh ${gone} cannot revive an expired dropout`, async (t) => {
+    t.mock.timers.enable({ apis: ['Date'], now: 100_000 });
+    const stored = new Map<string, unknown>();
+    const { server, host, peer, sockets, room, press } = await playbackRoom(stored);
+    const third = new FakeSocket(newSeat(Date.now()), 'third');
+    sockets.push(third);
+    const join = await send(server, third, 'join', { code: 'QA234DEFGH', name: 'Third' });
+    const { token } = join?.['value'] as { token: string };
+    await press(host, true);
+    peer.readyState = 3;
+    await server.onClose(peer as never);
+    t.mock.timers.tick(DROP_OUT_AFTER);
+    await server.onAlarm();
+    assert.equal(room().timeline.rate, 1);
+
+    // The old seat expires just before the third viewer briefly disappears.
+    t.mock.timers.tick(RECONNECT_GRACE - DROP_OUT_AFTER);
+    third.readyState = 3;
+    if (gone === 'close') await server.onClose(third as never);
+    const active =
+      gone === 'restart' ? await roomWith({ now: allowed }, stored) : { server, sockets };
+    await active.server.onAlarm();
+    const back = new FakeSocket(newSeat(Date.now()), 'back');
+    active.sockets.push(back);
+    const reply = await send(active.server, back, 'join', {
+      code: 'QA234DEFGH',
+      name: 'Third',
+      token,
+    });
+    assert.equal(reply?.['ok'], true);
+    assert.equal(room().timeline.rate, 1);
+  });
+}
+
+for (const event of ['close', 'leave'] as const) {
+  test(`a cue timeout at the final ${event} never starts playback for nobody`, async (t) => {
+    t.mock.timers.enable({ apis: ['Date'], now: 100_000 });
+    const { server, host, peer, room, press } = await playbackRoom();
+    await press(host, true, 90);
+    host.readyState = 3;
+    await server.onClose(host as never);
+    t.mock.timers.tick(CUE_LIMIT.seek);
+    if (event === 'close') {
+      peer.readyState = 3;
+      await server.onClose(peer as never);
+    } else await send(server, peer, 'leave');
+    await server.onAlarm();
+    assert.equal(room().timeline.rate, 0);
+    assert.equal(room().timeline.pos, 90);
+  });
+}

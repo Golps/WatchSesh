@@ -25,6 +25,7 @@ import {
   type VideoState,
 } from '../apps/extension/src/player/player-sync';
 import { isSeekGesture } from '../apps/extension/src/player/seek-gesture';
+import { videoElementControls } from '../apps/extension/src/player/video-element';
 import { checkWait, loadingShow, notWaiting, watchWaits } from '../apps/extension/src/player/waits';
 import { RoomClock } from '../apps/extension/src/sesh/clock';
 import { describeRoomChange, describeStreamStop } from '../apps/extension/src/sesh/room-activity';
@@ -545,6 +546,106 @@ test('a long trusted scrub retains its user intention when its native seek lands
   player.video.seeking = false;
   player.sync.noticed('seeked');
   assert.deepEqual(player.taken(), [{ kind: 'intent', pos: 80, playing: true, rolling: false }]);
+});
+
+test('a throttled tab still owns the seeked event queued after its first settled tick', (t) => {
+  const player = fakePlayer(t, { currentTime: 10, paused: false, seeking: false });
+  player.follow(line({ pos: 60, rate: 1 }));
+  assert.deepEqual(player.taken(), [{ kind: 'seek', sec: 60.8 }]);
+  player.hide();
+  player.video.seeking = true;
+  t.mock.timers.tick(5_000);
+  player.sync.tick();
+  // The first tick after the decoder settles may be a second later in a hidden tab.
+  t.mock.timers.tick(1_000);
+  player.video.seeking = false;
+  player.sync.tick();
+  player.sync.noticed('seeked');
+  assert.deepEqual(player.taken(), [], 'a local catch-up must not rewind the group');
+  player.sync.stop();
+});
+
+test('a native scrub publishes only the landing, never its temporary pause', (t) => {
+  const player = fakePlayer(t, { currentTime: 10, paused: false, seeking: false });
+  player.follow(line({ pos: 10, rate: 1 }));
+  player.sync.userSeeking();
+  player.video.seeking = true;
+  player.video.paused = true;
+  player.sync.noticed('pause');
+  player.video.currentTime = 85;
+  player.video.seeking = false;
+  player.sync.noticed('seeked');
+  assert.deepEqual(player.taken(), [{ kind: 'intent', pos: 85, playing: true, rolling: false }]);
+  player.sync.stop();
+});
+
+test('a queued seeked cannot finish a newer scrub while the decoder is still seeking', (t) => {
+  const player = fakePlayer(t, { currentTime: 10, paused: false, seeking: false });
+  player.follow(line({ pos: 60, rate: 1 }));
+  player.taken();
+  player.sync.userSeeking();
+  player.video.seeking = true;
+  player.sync.noticed('seeked'); // The previous catch-up's queued completion.
+  player.video.currentTime = 85;
+  player.video.seeking = false;
+  player.sync.noticed('seeked');
+  assert.deepEqual(player.taken(), [{ kind: 'intent', pos: 85, playing: true, rolling: true }]);
+  player.sync.stop();
+});
+
+test('rejected autoplay cannot consume a real play after the room pauses', async (t) => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: 0 });
+  const video = {
+    currentTime: 0,
+    paused: true,
+    muted: false,
+    volume: 1,
+    play: async (): Promise<void> => {
+      throw new DOMException('Autoplay blocked', 'NotAllowedError');
+    },
+  };
+  const intents: boolean[] = [];
+  const sync = new PlayerSync(
+    () => video,
+    videoElementControls(() => video as HTMLVideoElement),
+    { intent: (intent) => intents.push(intent.playing), ready: () => undefined },
+    () => false,
+    () => true,
+  );
+  sync.follow({ line: line({ rate: 1 }), offset: 0, mayControl: true, alone: false });
+  await Promise.resolve();
+  sync.follow({ line: line({ seq: 2 }), offset: 0, mayControl: true, alone: false });
+  video.paused = false;
+  sync.noticed('play');
+  assert.deepEqual(intents, [true]);
+  sync.stop();
+});
+
+test('a late resume from a keyframe never waits for an earlier playback retry', (t) => {
+  const player = fakePlayer(t, { currentTime: 10, paused: false }, -1.4);
+  player.follow(line({ pos: 60, rate: 1 }));
+  player.sync.noticed('seeked');
+  // Four running catch-ups put this decoder on a 30-second retry interval.
+  for (const gap of [4_000, 8_000, 16_000]) {
+    player.advance(gap);
+    player.video.currentTime -= 6;
+    player.sync.tick();
+    player.sync.noticed('seeked');
+  }
+  assert.equal(player.taken().filter((call) => call.kind === 'seek').length, 4);
+  player.follow(line({ seq: 2, pos: 90, hold: true }));
+  player.sync.noticed('pause');
+  player.sync.noticed('seeked');
+  assert.equal(player.video.currentTime, 88.6);
+  player.taken();
+
+  const at = Date.now();
+  player.advance(250); // The new start reached this decoder a tick late.
+  player.follow(line({ seq: 3, pos: 90, at, rate: 1 }));
+  assert.deepEqual(player.taken().map((call) => call.kind), ['seek']);
+  player.sync.noticed('seeked');
+  assert.deepEqual(player.taken(), [{ kind: 'play' }]);
+  player.sync.stop();
 });
 
 test('a paused seek that lands a little off is accepted, not retried', (t) => {

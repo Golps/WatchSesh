@@ -191,13 +191,14 @@ export class SeshRoom extends Server<Env> {
     const here = new Set(
       [...this.getConnections<Seat>()].map((connection) => connection.state?.memberId),
     );
+    const connected = room.members.filter((each) => each.goneSince === null);
+    const missing = connected.filter((each) => !here.has(each.id));
+    if (!missing.length) return;
     const now = Date.now();
     let next = room;
-    for (const each of room.members) {
-      if (each.goneSince === null && !here.has(each.id))
-        next = step(next, { kind: 'lost', id: each.id }, now);
-    }
-    if (next === room) return;
+    if (missing.length < connected.length && nextDeadline(room) <= now)
+      next = step(room, { kind: 'tick' }, now);
+    for (const each of missing) next = step(next, { kind: 'lost', id: each.id }, now);
     log('members_vanished');
     await this.#commit(next);
   }
@@ -385,6 +386,7 @@ export class SeshRoom extends Server<Env> {
     receivedAt: number,
   ): Promise<Answer> {
     const seat = connection.state ?? newSeat(now);
+    await this.#tickIfDue(now, request.op === 'leave' ? seat.memberId : null);
     const room = this.#room;
     const me = seat.memberId && room ? member(room, seat.memberId) : undefined;
 
@@ -572,8 +574,6 @@ export class SeshRoom extends Server<Env> {
     now: number,
     receivedAt: number,
   ): Promise<Answer> {
-    // A delayed alarm must not let an expired seat block or reclaim a place.
-    if (this.#room && nextDeadline(this.#room) <= now) await this.#apply({ kind: 'tick' });
     const room = this.#room;
     if (!room || args.code !== room.code) return refuse('J01');
     const tries = seat.joinTries + 1;
@@ -637,6 +637,16 @@ export class SeshRoom extends Server<Env> {
 
   // --- lifecycle --------------------------------------------------------------
 
+  // Frames and disconnects can beat a due alarm. Resolve expired waits, seats
+  // and host changes before deciding what the next event is allowed to do.
+  async #tickIfDue(now: number, departing?: string | null): Promise<void> {
+    const room = this.#room;
+    if (!room || nextDeadline(room) > now) return;
+    // Remove the last watcher first so a due cue cannot start playback for nobody.
+    if (departing && !room.members.some((m) => m.id !== departing && m.goneSince === null)) return;
+    await this.#apply({ kind: 'tick' });
+  }
+
   async #hangUp(connection: Connection<Seat>): Promise<void> {
     const id = connection.state?.memberId;
     if (id && this.#room) {
@@ -648,7 +658,10 @@ export class SeshRoom extends Server<Env> {
           other.readyState === WebSocket.OPEN &&
           other.state?.memberId === id,
       );
-      if (!replaced) await this.#apply({ kind: 'lost', id });
+      if (!replaced) {
+        await this.#tickIfDue(Date.now(), id);
+        await this.#apply({ kind: 'lost', id });
+      }
     }
     await this.#planAlarm();
   }
@@ -663,12 +676,13 @@ export class SeshRoom extends Server<Env> {
       const seat = connection.state;
       if (awaitsAdmission(seat) && seat.admitBy <= now) connection.close(1008, 'N05');
     }
+    // A delayed usage report must not stall an already due playback cue.
+    await this.#missVanished();
+    await this.#tickIfDue(now);
     if (this.#room && this.#callSince !== null && this.#callSince + USAGE_REPORT_EVERY <= now) {
       await this.#adoptAllowance(await this.#reportCallUsage(this.#room, now));
     }
     if (this.#room) await this.#expireQuietCalls(now);
-    await this.#missVanished();
-    if (this.#room) await this.#apply({ kind: 'tick' });
     await this.#planAlarm();
   }
 

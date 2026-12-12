@@ -17,6 +17,8 @@ export class WatchTab {
   /** The room media this tab was last steered to. */
   #steeredTo: string | null = null;
   #generation = 0;
+  #session = 0;
+  #route: { tabId: number; mediaId: string; result: Promise<boolean> } | null = null;
   #seen: { code: string; rev: number } | null = null;
   #delivery: Promise<unknown> = Promise.resolve();
   #navigating: { to: string; since: number } | null = null;
@@ -38,6 +40,8 @@ export class WatchTab {
   /** Forgets the room's media, e.g. for a new sesh. */
   reset(): void {
     this.#generation++;
+    this.#session++;
+    this.#route = null;
     this.#seen = null;
     this.#steeredTo = null;
     this.#navigating = null;
@@ -51,32 +55,35 @@ export class WatchTab {
     if (this.#seen?.code === room.code && room.rev < this.#seen.rev) return;
     this.#seen = { code: room.code, rev: room.rev };
     const generation = ++this.#generation;
+    const mediaId = room.timeline.mediaId;
+    if (this.#route?.mediaId !== mediaId) this.#route = null;
     const tabId = await this.find(room, generation);
     if (tabId === null || generation !== this.#generation) return;
-    const mediaId = room.timeline.mediaId;
     if (mediaId !== this.#steeredTo) {
       const tab = await browser.tabs.get(tabId).catch(() => null);
       if (generation !== this.#generation) return;
-      this.#steeredTo = mediaId;
       const page = servicePage(tab?.url);
       if (page?.service.id !== room.service || page.mediaId !== mediaId) {
+        this.#steeredTo = null;
         this.#navigating = { to: mediaId, since: Date.now() };
+        let routed = false;
         if (room.service === 'youtube' && page?.service.id === 'youtube') {
-          const routed = await sendMessage(
-            'sync:navigate',
-            { service: room.service, mediaId },
-            { tabId },
-          ).catch(() => false);
-          if (generation !== this.#generation) return;
-          if (routed) {
-            await this.#deliver(async () => {
-              if (generation === this.#generation)
-                await sendMessage('sync:follow', follow, { tabId }).catch(() => undefined);
-            });
-            return;
+          // A newer timeline for this video must await the same SPA navigation.
+          // Only its latest caller may deliver the timeline or fall back to a page load.
+          if (this.#route?.tabId !== tabId) {
+            const result = sendMessage(
+              'sync:navigate',
+              { service: room.service, mediaId },
+              { tabId },
+            ).catch(() => false);
+            this.#route = { tabId, mediaId, result };
           }
+          routed = await this.#route.result;
+          if (generation !== this.#generation) return;
         }
-        if (generation === this.#generation) {
+        if (!routed) {
+          this.#route = null;
+          this.#steeredTo = mediaId;
           try {
             await browser.tabs.update(tabId, { url: SERVICES[room.service].watchUrl(mediaId) });
           } catch {
@@ -86,9 +93,11 @@ export class WatchTab {
             }
             throw new WatchSeshError('P04');
           }
+          return;
         }
-        return;
       }
+      this.#route = null;
+      this.#steeredTo = mediaId;
     }
     if (openOnly) return;
     await this.#deliver(async () => {
@@ -161,14 +170,18 @@ export class WatchTab {
   }
 
   async #navigated(tabId: number, url: string): Promise<void> {
+    const session = this.#session;
     const state = await readSesh();
-    if (tabId !== state.tabId || !state.room) return;
+    if (session !== this.#session || tabId !== state.tabId || !state.room) return;
     const page = servicePage(url);
     if (page?.mediaId && page.mediaId === this.#navigating?.to) this.#navigating = null;
     // Off the service entirely, the sesh can't play here until they come back;
     // once they do, the notice has done its job.
     const away = page?.service.id !== state.room.service;
-    await updateSesh((now) => (away ? withNotice(now, 'P05') : withoutNotice(now, 'P05')));
+    await updateSesh((now) => {
+      if (session !== this.#session || now.tabId !== tabId) return now;
+      return away ? withNotice(now, 'P05') : withoutNotice(now, 'P05');
+    });
   }
 
   async #replaced(added: number, removed: number): Promise<void> {
@@ -183,7 +196,8 @@ export class WatchTab {
   }
 
   async #removed(tabId: number): Promise<void> {
-    if ((await readSesh()).tabId !== tabId) return;
+    const session = this.#session;
+    if ((await readSesh()).tabId !== tabId || session !== this.#session) return;
     this.reset();
     this.closed();
   }

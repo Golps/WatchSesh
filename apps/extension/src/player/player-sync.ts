@@ -4,7 +4,8 @@ import { MOVED_SEC, STALL_AFTER } from './waits';
 
 /** The player controls a service offers. */
 export type PlayerControls = {
-  play(): void;
+  /** A blocked autoplay will never send its expected play event. */
+  play(onBlocked?: () => void): void;
   pause(): void;
   /** Seeks without changing whether the player is playing. */
   seek(sec: number): void;
@@ -122,7 +123,7 @@ export class PlayerSync {
   /** Playback command still awaiting its matching native event. */
   #asked: { playing: boolean; staleEvent: boolean } | null = null;
   #seekingSince: number | null = null;
-  #lastNativeSeekAt = -Infinity;
+  #settledSince: number | null = null;
   /** How long this player's seeks take, learned as they happen. */
   #seekMs = 800;
   #lastPlayTry = -Infinity;
@@ -273,6 +274,8 @@ export class PlayerSync {
       this.#unavailable = true;
       return;
     }
+    // A queued completion from the previous seek cannot finish a newer one.
+    if (event === 'seeked' && video.seeking) return;
     const playing = !video.paused;
     if (event !== 'seeked') {
       const eventPlaying = event === 'play';
@@ -292,6 +295,8 @@ export class PlayerSync {
         // A later return to the requested state belongs to a new action.
         this.#asked = null;
       }
+      // Some services pause while scrubbing. Publish only the final landing.
+      if (video.seeking && this.#viewerSeekUntil > Date.now()) return;
     }
     if (this.#unavailable) {
       // The first event after an ad/loading interval belongs to the service,
@@ -406,9 +411,14 @@ export class PlayerSync {
     if (this.#seekingSince !== null) {
       // A slow native seek still belongs to this client. Do not restart its network
       // request or turn its late completion into a seek for the entire room.
-      if (video.seeking) this.#lastNativeSeekAt = clock;
-      if (clock - this.#seekingSince < SEEK_GIVE_UP_MS || clock - this.#lastNativeSeekAt < 500)
+      if (video.seeking) {
+        this.#settledSince = null;
         return;
+      }
+      // Give the queued seeked event time from the first settled observation.
+      // In a hidden tab the previous tick alone can be seconds old.
+      this.#settledSince ??= clock;
+      if (clock - this.#seekingSince < SEEK_GIVE_UP_MS || clock - this.#settledSince < 500) return;
       this.#seekingSince = null;
     }
 
@@ -466,7 +476,7 @@ export class PlayerSync {
       if (reachable) {
         // Hidden players catch up when visible. If the room position is outside a
         // moving window, keep playing locally and recheck the window next tick.
-        if (this.hidden() || !this.#mayCatchUp(clock)) return;
+        if (this.hidden() || !this.#mayCatchUp(clock, video.paused)) return;
         this.#seekedFor = line.seq;
         const lead = containsTime(video.buffered, want.pos)
           ? 0
@@ -532,10 +542,13 @@ export class PlayerSync {
   }
 
   #command(playing: boolean): void {
-    this.#asked = { playing, staleEvent: false };
+    const asked = { playing, staleEvent: false };
+    this.#asked = asked;
     if (playing) {
       this.#lastPlayTry = Date.now();
-      this.controls.play();
+      this.controls.play(() => {
+        if (this.#asked === asked) this.#asked = null;
+      });
     } else this.controls.pause();
   }
 
@@ -548,9 +561,11 @@ export class PlayerSync {
     return !video.paused && last !== null && clock - this.#moved!.at >= STALL_AFTER;
   }
 
-  #mayCatchUp(clock: number): boolean {
+  #mayCatchUp(clock: number, starting: boolean): boolean {
     const { last } = this.#catchUps;
-    const count = clock - last > RESEEK_BACKOFF.forgetMs ? 0 : this.#catchUps.count;
+    // A paused decoder gets one positioning seek for this start. Backoff from
+    // a previous run must not leave it paused while everyone else plays.
+    const count = starting || clock - last > RESEEK_BACKOFF.forgetMs ? 0 : this.#catchUps.count;
     const wait =
       count === 0 ? 0 : Math.min(RESEEK_BACKOFF.firstMs * 2 ** (count - 1), RESEEK_BACKOFF.maxMs);
     if (clock - last < wait) return false;
@@ -561,7 +576,7 @@ export class PlayerSync {
   #seek(pos: number): void {
     this.#moved = null;
     this.#seekingSince = Date.now();
-    this.#lastNativeSeekAt = -Infinity;
+    this.#settledSince = null;
     this.controls.seek(pos);
   }
 
