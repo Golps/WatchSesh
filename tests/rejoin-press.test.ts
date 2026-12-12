@@ -24,10 +24,23 @@ const room = shared.viewOf(
 );
 
 const empty = async () => null;
+const pressId = '3105ef86-7be4-45b1-90fd-a8063ea186ba';
 
-async function reconnect(when: 'offline' | 'opening' | 'changed') {
+type Scenario =
+  | 'offline'
+  | 'opening'
+  | 'changed'
+  | 'replace'
+  | 'remote'
+  | 'reopen'
+  | 'expire'
+  | 'restoring';
+
+async function reconnect(when: Scenario, advance: () => void = () => {}) {
   const name = deferred<string>();
   const actions: string[] = [];
+  const reading = deferred<void>();
+  const chat = deferred<void>();
   let rejoining = false;
   let playing = false;
   let state: SeshState = {
@@ -54,7 +67,7 @@ async function reconnect(when: 'offline' | 'opening' | 'changed') {
       this.events.opened();
       return { ok: true };
     }
-    async send(op: string, args: { token?: string; playing?: boolean }) {
+    async send(op: string, args: { token?: string; playing?: boolean; pressId?: string }) {
       if (!this.open) return { ok: false, code: 'N04' };
       if (op === 'join') {
         actions.push(args.token ? 'rejoin' : 'join');
@@ -72,8 +85,18 @@ async function reconnect(when: 'offline' | 'opening' | 'changed') {
         };
       }
       if (op === 'intent') {
+        if (args.playing && args.pressId !== pressId) actions.push('lost receipt');
         actions.push(this.admitted ? (args.playing ? 'play' : 'pause') : 'not admitted');
         if (!this.admitted) return { ok: false, code: 'J09' };
+        if (when === 'restoring')
+          return {
+            ok: true,
+            value: {
+              ...room,
+              rev: room.rev + 1,
+              timeline: { ...room.timeline, rate: 1, seq: 2 },
+            },
+          };
       }
       return { ok: true, value: room };
     }
@@ -81,7 +104,9 @@ async function reconnect(when: 'offline' | 'opening' | 'changed') {
   class Tab {
     reset() {}
     async read() {
-      return { mediaId: room.timeline.mediaId, playing, pos: 0 };
+      const page = { mediaId: room.timeline.mediaId, playing, pos: 0 };
+      await reading.promise;
+      return page;
     }
     async follow(_room: unknown, _follow: unknown, openOnly: boolean) {
       if (!openOnly) playing = false;
@@ -97,7 +122,13 @@ async function reconnect(when: 'offline' | 'opening' | 'changed') {
         savedAvatarColor: { getValue: empty },
       },
       '../utils/service-access': { requireServiceAccess: empty },
-      './chat-log': { startChatLog: empty, mergeChatLines: empty, appendActivity: empty },
+      './chat-log': {
+        startChatLog: empty,
+        mergeChatLines: async () => {
+          if (rejoining && when === 'restoring') await chat.promise;
+        },
+        appendActivity: empty,
+      },
       './room-activity': { describeRoomChange: () => [] },
       './room-link': { RoomLink: Link },
       './watch-tab': { WatchTab: Tab },
@@ -122,20 +153,40 @@ async function reconnect(when: 'offline' | 'opening' | 'changed') {
     link.events.opened();
     await flush();
   };
-  if (when === 'opening') await reopen();
+  if (when === 'opening' || when === 'restoring') await reopen();
+  if (when === 'restoring') {
+    name.resolve('Guest');
+    await flush();
+  }
   playing = true;
   await session.intent({
     mediaId: room.timeline.mediaId,
     source: shared.playbackSource(room),
+    pressId,
     pos: 0,
     playing,
     rolling: true,
     at: Date.now(),
   });
   if (when === 'changed') playing = false;
-  if (when !== 'opening') await reopen();
+  if (when !== 'opening' && when !== 'restoring') await reopen();
+  if (when === 'reopen') {
+    link.events.dropped();
+    await reopen();
+  }
   name.resolve('Guest');
   await flush();
+  if (when === 'replace') state = { ...state, tabId: 8 };
+  if (when === 'remote') await session.remote('pause', room.code);
+  if (when === 'expire') advance();
+  reading.resolve();
+  chat.resolve();
+  await flush();
+  assert.equal(state.link, 'live');
+  if (when === 'restoring') {
+    assert.equal(state.room?.rev, room.rev + 1);
+    assert.equal(state.room?.timeline.rate, 1);
+  }
   return actions;
 }
 
@@ -146,4 +197,23 @@ test('a press during token admission waits for the room before it is sent', asyn
 test('rejoin checks the offline press before applying a corrective pause', async () => {
   assert.deepEqual(await reconnect('offline'), ['join', 'rejoin', 'play']);
   assert.deepEqual(await reconnect('changed'), ['join', 'rejoin']);
+});
+
+test('a delayed player read respects a new website pause or a tab replacement', async () => {
+  assert.deepEqual(await reconnect('remote'), ['join', 'rejoin', 'pause']);
+  assert.deepEqual(await reconnect('replace'), ['join', 'rejoin']);
+});
+
+test('a press that expires during the player read stays local', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'] });
+  const actions = await reconnect('expire', () => t.mock.timers.tick(15_001));
+  assert.deepEqual(actions, ['join', 'rejoin']);
+});
+
+test('a second reopen during profile lookup admits the latest socket once', async () => {
+  assert.deepEqual(await reconnect('reopen'), ['join', 'rejoin', 'play']);
+});
+
+test('a play accepted during chat restore survives the older admission snapshot', async () => {
+  assert.deepEqual(await reconnect('restoring'), ['join', 'rejoin', 'play']);
 });

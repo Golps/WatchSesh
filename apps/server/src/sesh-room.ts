@@ -196,7 +196,7 @@ export class SeshRoom extends Server<Env> {
     if (!missing.length) return;
     const now = Date.now();
     let next = room;
-    if (missing.length < connected.length && nextDeadline(room) <= now)
+    if (missing.length < connected.length && nextDeadline(room) <= now && !isOver(room, now))
       next = step(room, { kind: 'tick' }, now);
     for (const each of missing) next = step(next, { kind: 'lost', id: each.id }, now);
     log('members_vanished');
@@ -562,6 +562,7 @@ export class SeshRoom extends Server<Env> {
     if (denied) return refuse(denied);
     const room = openRoom(this.name, { ...args, title: args.title ?? '' }, now);
     await this.#store(room, args.password ? await protectSession(args.password) : null);
+    await this.#planAlarm();
     await this.#checkAccess(true);
     connection.setState({ ...seat, lobbyName: cleanName(args.name) });
     return done(this.#view(room, this.#rev, now));
@@ -629,7 +630,7 @@ export class SeshRoom extends Server<Env> {
       timing: { received: receivedAt, sent: Date.now() },
       memberId: id,
       token,
-      room: this.#view(next, this.#rev, now),
+      room: this.#view(this.#room!, this.#rev, now),
       chat: this.#chat,
       photos: photosOf(next),
     });
@@ -641,9 +642,21 @@ export class SeshRoom extends Server<Env> {
   // and host changes before deciding what the next event is allowed to do.
   async #tickIfDue(now: number, departing?: string | null): Promise<void> {
     const room = this.#room;
-    if (!room || nextDeadline(room) > now) return;
-    // Remove the last watcher first so a due cue cannot start playback for nobody.
-    if (departing && !room.members.some((m) => m.id !== departing && m.goneSince === null)) return;
+    if (!room || nextDeadline(room) > now || isOver(room, now)) return;
+    // Other close callbacks can still be queued. A cue needs a live player,
+    // not just a member in the roster or someone watching the website lobby.
+    if (departing) {
+      const anotherPlayer = [...this.getConnections<Seat>()].some((socket) => {
+        const id = socket.state?.memberId;
+        return (
+          socket.readyState === WebSocket.OPEN &&
+          id &&
+          id !== departing &&
+          member(room, id)?.goneSince === null
+        );
+      });
+      if (!anotherPlayer) return;
+    }
     await this.#apply({ kind: 'tick' });
   }
 
@@ -757,12 +770,22 @@ export class SeshRoom extends Server<Env> {
         ...retiring,
       };
     }
-    await this.#store(next, undefined, retiring);
-    if (retiring !== extra) {
-      this.#retireAt = await nextRetirement(this.ctx.storage);
+    const usage = await this.#store(next, undefined, retiring);
+    try {
+      if (retiring !== extra) this.#retireAt = await nextRetirement(this.ctx.storage);
       await this.#planAlarm();
+      if (announce) this.#announce(before, next, sender);
+    } finally {
+      // An expiring seat can change the rate just as a report is due. Send
+      // playback first, then enforce that report without asking a second time.
+      if (usage) {
+        const allowance = await this.#askBudget((budget) => budget.record(usage.bytes));
+        if (usage.due) await this.#adoptAllowance(allowance);
+      }
     }
-    if (!announce) return;
+  }
+
+  #announce(before: Room | null, next: Room, sender?: Connection<Seat>): void {
     const now = Date.now();
     // Changes nobody sees (a cue's ready list, a round trip) aren't pushed, and
     // a playback change sends only the timeline.
@@ -779,27 +802,27 @@ export class SeshRoom extends Server<Env> {
     next: Room,
     password?: PasswordVerifier | null,
     extra: Record<string, unknown> = {},
-  ): Promise<void> {
+  ): Promise<{ bytes: number; due: boolean } | null> {
     const now = Date.now();
-    const before = this.#room;
+    const since = this.#callSince;
+    const previousRate = this.#room ? callBytesPerSecond(this.#room.members) : 0;
     const rate = callBytesPerSecond(next.members);
-    if (before && callBytesPerSecond(before.members) !== rate) {
-      await this.#reportCallUsage(before, now);
-    }
-    if (rate > 0 !== (this.#callSince !== null)) {
-      this.#callSince = rate > 0 ? now : null;
-      await this.ctx.storage.put(CALL_SINCE, this.#callSince);
-    }
+    const changed = previousRate !== rate;
+    // Save the new interval with the room so a failed write cannot lose usage.
+    const start = rate === 0 ? null : changed ? now : (since ?? now);
     const rev = this.#rev + 1;
     await this.ctx.storage.put({
       ...extra,
       [SAVED_ROOM]: { room: next, rev } satisfies Saved,
+      ...(start !== since ? { [CALL_SINCE]: start } : {}),
       ...(password !== undefined ? { password } : {}),
     });
     this.#rev = rev;
     this.#room = next;
+    this.#callSince = start;
     if (password !== undefined) this.#password = password;
-    await this.#planAlarm();
+    if (!changed || since === null || now <= since) return null;
+    return { bytes: (previousRate * (now - since)) / 1000, due: since + USAGE_REPORT_EVERY <= now };
   }
 
   async #planAlarm(): Promise<void> {

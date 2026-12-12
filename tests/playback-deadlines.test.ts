@@ -18,7 +18,12 @@ import { playbackSeeds } from './helpers/playback-seeds';
 const code = 'QA234DEFGH';
 
 async function fixture() {
-  const { server, socket: lobby, sockets, stored } = await roomWith({
+  const {
+    server,
+    socket: lobby,
+    sockets,
+    stored,
+  } = await roomWith({
     now: async () => ({ mode: 'private', callsEnabled: true }),
   });
   let request = 0;

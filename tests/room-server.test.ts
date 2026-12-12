@@ -3,6 +3,7 @@ import test from 'node:test';
 import {
   CUE_LIMIT,
   DROP_OUT_AFTER,
+  LIFETIME,
   PLAYER_LIMIT,
   RECONNECT_GRACE,
   WAIT_LIMIT,
@@ -11,6 +12,7 @@ import {
   type Room,
   type RoomView,
 } from '../packages/shared/src/index';
+import { callBytesPerSecond, USAGE_REPORT_EVERY } from '../apps/server/src/call-usage';
 import { newSeat, SOCKETS_PER_ROOM, WATCHERS_PER_ROOM } from '../apps/server/src/seat';
 import { FakeSocket, roomWith, type Inspect } from './helpers/fake-room';
 
@@ -206,8 +208,8 @@ test('a rejoin whose answer was lost can be made again with the same token', asy
   assert.equal(socket.closed, null);
 });
 
-/** A stored room with two members in a voice call, last reported `ago` ms back. */
-function callRoom(budgetHeardAgo: number): Map<string, unknown> {
+/** A stored call with two members and a cached budget decision. */
+function callRoom(budgetHeardAgo: number, camera = false): Map<string, unknown> {
   const now = Date.now();
   let room = openRoom(
     'QA234DEFGH',
@@ -221,7 +223,11 @@ function callRoom(budgetHeardAgo: number): Map<string, unknown> {
       {
         kind: 'call',
         id,
-        call: { audio: { sessionId: `s-${id}`, trackName: 'mic' }, video: null, muted: false },
+        call: {
+          audio: { sessionId: `s-${id}`, trackName: 'mic' },
+          video: camera ? { sessionId: `s-${id}`, trackName: 'cam' } : null,
+          muted: false,
+        },
       },
       now,
     );
@@ -443,6 +449,48 @@ test('a due seek resumes before waiting on the call usage report', async (t) => 
   assert.equal(room().timeline.pos, 90);
 });
 
+for (const allowance of ['none', 'voice'] as const) {
+  test(`a seat expiring on a due seek applies the ${allowance} budget once`, async (t) => {
+    t.mock.timers.enable({ apis: ['Date'], now: 400_000 });
+    const stored = callRoom(0, true);
+    const due = Date.now() + RECONNECT_GRACE;
+    stored.set('call-since', due - USAGE_REPORT_EVERY);
+    stored.set('call-session:s-sam', 'sam');
+    stored.set('call-session:s-alex', 'alex');
+    const reports: number[] = [];
+    const rates: number[] = [];
+    const { server, host, room, press } = await playbackRoom(stored, {
+      REALTIME_BUDGET: {
+        idFromName: () => 'budget',
+        get: () => ({
+          record: async (bytes: number) => {
+            reports.push(bytes);
+            rates.push((stored.get('sesh') as { room: Room }).room.timeline.rate);
+            return allowance;
+          },
+        }),
+      },
+    });
+    // Alex's socket vanished on wake. Sam and the new guest seek together.
+    const rate = callBytesPerSecond(room().members);
+    t.mock.timers.tick(RECONNECT_GRACE - CUE_LIMIT.seek);
+    await press(host, true, 90);
+    assert.equal(room().timeline.hold, true);
+    t.mock.timers.tick(CUE_LIMIT.seek);
+    await server.onAlarm();
+    assert.deepEqual(reports, [(rate * USAGE_REPORT_EVERY) / 1000]);
+    assert.deepEqual(rates, [1]);
+    assert.equal(room().timeline.pos, 90);
+    assert.equal(room().members.some((member) => member.id === 'alex'), false);
+    const sam = room().members.find((member) => member.id === 'sam');
+    assert.ok(sam);
+    assert.equal(!!sam.call?.audio, allowance === 'voice');
+    assert.equal(!!sam.call?.video, false);
+    assert.ok(stored.has('retired-call:s-alex'));
+    assert.equal(stored.has('retired-call:s-sam'), allowance === 'none');
+  });
+}
+
 for (const gone of ['close', 'restart'] as const) {
   test(`a fresh ${gone} cannot revive an expired dropout`, async (t) => {
     t.mock.timers.enable({ apis: ['Date'], now: 100_000 });
@@ -494,5 +542,40 @@ for (const event of ['close', 'leave'] as const) {
     await server.onAlarm();
     assert.equal(room().timeline.rate, 0);
     assert.equal(room().timeline.pos, 90);
+  });
+}
+
+test('queued closes at a cue deadline leave a lobby viewer with no playing stream', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: 100_000 });
+  const { server, host, peer, sockets, room, press } = await playbackRoom();
+  const viewer = new FakeSocket({ ...newSeat(Date.now()), lobbyName: 'Viewer' }, 'viewer');
+  sockets.push(viewer);
+  await press(host, true, 90);
+  t.mock.timers.tick(CUE_LIMIT.seek);
+  host.readyState = 3;
+  peer.readyState = 3;
+  await Promise.all([server.onClose(host as never), server.onClose(peer as never)]);
+  await server.onAlarm();
+  assert.equal(room().timeline.rate, 0);
+  assert.equal(room().timeline.pos, 90);
+  assert.equal(viewer.closed, null);
+});
+
+for (const event of ['close', 'restart'] as const) {
+  test(`a ${event} at the room lifetime cannot start a due seek`, async (t) => {
+    t.mock.timers.enable({ apis: ['Date'], now: 100_000 });
+    const stored = new Map<string, unknown>();
+    const { server, host, peer, room, press } = await playbackRoom(stored);
+    // Keep both viewers active through the idle deadline.
+    t.mock.timers.tick(LIFETIME - CUE_LIMIT.seek);
+    await press(host, true, 90);
+    assert.equal(room().timeline.hold, true);
+    t.mock.timers.tick(CUE_LIMIT.seek);
+    peer.readyState = 3;
+    if (event === 'close') await server.onClose(peer as never);
+    const active = event === 'restart' ? await roomWith({ now: allowed }, stored) : { server };
+    assert.equal(room().timeline.rate, 0);
+    await active.server.onAlarm();
+    assert.equal(stored.has('sesh'), false);
   });
 }
