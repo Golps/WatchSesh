@@ -653,7 +653,10 @@ test('a no-op seek does not hide controls when local and room clocks differ', (t
     else player.advance(1_800);
     player.video.paused = true;
     player.sync.noticed('pause');
-    assert.deepEqual(player.intents.map((intent) => intent.playing), [false]);
+    assert.deepEqual(
+      player.intents.map((intent) => intent.playing),
+      [false],
+    );
     player.sync.stop();
   }
 });
