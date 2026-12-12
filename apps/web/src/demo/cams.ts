@@ -17,7 +17,12 @@ type Take = Record<Gesture, Shot> & { quiet: Shot[]; pace: number };
 const takes: Record<BotName, Take> = {
   pip: {
     // Maya watches quietly. Save the long head tilt for a missing friend.
-    quiet: [[178, 205], [196, 214], [182, 202], [193, 208]],
+    quiet: [
+      [178, 205],
+      [196, 214],
+      [182, 202],
+      [193, 208],
+    ],
     notice: [19, 100],
     listen: [162, 187],
     amused: [106, 180],
@@ -26,7 +31,12 @@ const takes: Record<BotName, Take> = {
   },
   bun: {
     // Alex leans in and follows the action. His is the big, late laugh.
-    quiet: [[27, 62], [42, 89], [55, 101], [13, 57]],
+    quiet: [
+      [27, 62],
+      [42, 89],
+      [55, 101],
+      [13, 57],
+    ],
     notice: [48, 96],
     listen: [4, 48],
     amused: [97, 201],
@@ -35,7 +45,12 @@ const takes: Record<BotName, Take> = {
   },
   mo: {
     // Emma straightens, raises an eyebrow and sometimes gives a wry half-smile.
-    quiet: [[51, 94], [91, 117], [78, 113], [39, 73]],
+    quiet: [
+      [51, 94],
+      [91, 117],
+      [78, 113],
+      [39, 73],
+    ],
     notice: [26, 83],
     listen: [58, 114],
     amused: [109, 146],
@@ -44,7 +59,12 @@ const takes: Record<BotName, Take> = {
   },
   dot: {
     // Ravi looks off to the side. His speaking take includes a hand gesture.
-    quiet: [[65, 100], [82, 106], [60, 91], [73, 104]],
+    quiet: [
+      [65, 100],
+      [82, 106],
+      [60, 91],
+      [73, 104],
+    ],
     notice: [16, 79],
     listen: [29, 94],
     amused: [100, 186],
@@ -77,7 +97,8 @@ export function reactions(name: BotName, video: HTMLVideoElement, random = Math.
     // Pick a different length and point of entry each time. Keep blinks
     // intact and avoid synchronizing the four starts even on a fresh visit.
     const options = take.quiet.length;
-    const index = (previous + 1 + Math.floor(random() * (options - (previous < 0 ? 0 : 1)))) % options;
+    const index =
+      (previous + 1 + Math.floor(random() * (options - (previous < 0 ? 0 : 1)))) % options;
     previous = index;
     cut(take.quiet[index]!, take.pace * (0.86 + random() * 0.24));
   }

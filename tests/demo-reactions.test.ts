@@ -24,7 +24,9 @@ function fixture(id: 'pip' | 'bun' | 'mo' | 'dot', seed = 1) {
   };
   const cam = reactions(id, video as HTMLVideoElement, random(seed));
   function frame() {
-    const opacity = cam.frame(1 / 24, () => { video.paused = false; });
+    const opacity = cam.frame(1 / 24, () => {
+      video.paused = false;
+    });
     if (!video.paused) video.currentTime += video.playbackRate / 24;
     return opacity;
   }

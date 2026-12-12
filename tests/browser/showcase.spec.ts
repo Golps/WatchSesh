@@ -66,6 +66,10 @@ test('the showcase waits for a tap when the browser refuses to autoplay', async 
   await page.locator('.demo').scrollIntoViewIfNeeded();
   const tap = page.getByRole('button', { name: 'Play the demo' });
   await expect(tap).toBeVisible({ timeout: 20_000 });
+  const restart = page.getByRole('button', { name: 'Restart demo' });
+  await restart.click();
+  await expect(restart).toBeEnabled();
+  await expect(tap).toBeVisible();
   await expect(page.locator('.demo-status')).toBeHidden();
   await tap.click();
   await expect(tap).toBeHidden();
@@ -94,9 +98,17 @@ test('pause and resume control the film, cameras and chat script together', asyn
   const position = () => film.evaluate((v: HTMLVideoElement) => v.currentTime);
   await expect.poll(position, { timeout: 20000 }).toBeGreaterThan(0.2);
   // The decoders stay asleep until the call is on screen.
-  await expect.poll(() => page.evaluate(() =>
-    (window as Window & { demoCameraElements: Set<HTMLMediaElement> }).demoCameraElements.size,
-  ), { timeout: 20_000 }).toBe(4);
+  await expect
+    .poll(
+      () =>
+        page.evaluate(
+          () =>
+            (window as Window & { demoCameraElements: Set<HTMLMediaElement> }).demoCameraElements
+              .size,
+        ),
+      { timeout: 20_000 },
+    )
+    .toBe(4);
   const pause = page.getByRole('button', { name: 'Pause demo' });
   await pause.focus();
   await pause.press('Space');
@@ -120,12 +132,17 @@ test('pause and resume control the film, cameras and chat script together', asyn
   await expect.poll(position).toBeGreaterThan(stoppedAt + 0.2);
   // Deliberate, independent rests mean the four cameras needn't move at once.
   const resumed = new Set<number>();
-  await expect.poll(async () => {
-    (await cameraStates()).forEach((paused, index) => {
-      if (!paused) resumed.add(index);
-    });
-    return resumed.size;
-  }, { timeout: 10_000, intervals: [100, 200] }).toBe(4);
+  await expect
+    .poll(
+      async () => {
+        (await cameraStates()).forEach((paused, index) => {
+          if (!paused) resumed.add(index);
+        });
+        return resumed.size;
+      },
+      { timeout: 10_000, intervals: [100, 200] },
+    )
+    .toBe(4);
 });
 
 test('overlapping interruptions respect the last deliberate movie pause', async ({ page }) => {

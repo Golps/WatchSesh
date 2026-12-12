@@ -63,9 +63,17 @@ const replies = {
   welcome: ['Hey! Just getting settled.', 'You made it!', 'Hey, save me the corner seat.'],
   video: ['Cameras on?', 'I’ll turn my camera on.', 'Anyone up for video?', 'Video tonight?'],
   paused: ['Take your time.', 'Good time for a refill.', 'I’ll wait here.'],
-  lost: ['Made it back.', 'My Wi-Fi picked quite a moment.', 'There you are. I lost you for a second.'],
+  lost: [
+    'Made it back.',
+    'My Wi-Fi picked quite a moment.',
+    'There you are. I lost you for a second.',
+  ],
   ad: ['Ad on my end.', 'Got a commercial here.', 'Mine cut to an ad.'],
-  buffering: ['Mine froze for a second.', 'Still loading over here.', 'Hang on, my picture stopped.'],
+  buffering: [
+    'Mine froze for a second.',
+    'Still loading over here.',
+    'Hang on, my picture stopped.',
+  ],
   back: ['There it goes.', 'Picture’s back.', 'Caught up now.'],
   clear: ['Ad’s done.', 'Back to the movie.', 'That was the last one.'],
   laugh: ['I was trying to keep a straight face.', 'You started it 😂', 'Okay, that got me too.'],
@@ -118,7 +126,8 @@ export function ensemble(random = Math.random) {
     const who = draw<Friend>('speaker', ['bun', 'mo', 'dot']);
     if (/\b(lol|haha+|lmao)\b|😂|🤣/i.test(text)) return { who, line: line('laugh') };
     if (/\b(hi|hello|hey|yo)\b/i.test(text)) return { who, line: line('welcome') };
-    if (/\b(movie|title|film)\b/i.test(text) && text.includes('?')) return { who: 'mo', line: line('title') };
+    if (/\b(movie|title|film)\b/i.test(text) && text.includes('?'))
+      return { who: 'mo', line: line('title') };
     if (/\b(again|rewind|back up)\b/i.test(text)) return { who, line: line('again') };
     if (/\b(thanks|thank you|ty)\b/i.test(text)) return { who, line: line('thanks') };
     if (!playing) return { who, line: line('paused') };
@@ -127,5 +136,12 @@ export function ensemble(random = Math.random) {
     return { who, gesture: 'listen' };
   }
 
-  return { line, scene, reply, quietUntil: (until: number) => { nextLine = until; } };
+  return {
+    line,
+    scene,
+    reply,
+    quietUntil: (until: number) => {
+      nextLine = until;
+    },
+  };
 }

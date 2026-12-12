@@ -118,6 +118,7 @@ export async function startShowcase(stage: HTMLElement): Promise<void> {
     cameras.dispose();
     if (filmUrl) URL.revokeObjectURL(filmUrl);
     motion.hidden = tap.hidden = controls.hidden = tools.hidden = true;
+    chat.inert = reveal.disabled = false;
     restart.hidden = false;
     restart.textContent = 'Reload page';
     status.textContent = 'Playback unavailable · Room preview';
@@ -224,6 +225,7 @@ export async function startShowcase(stage: HTMLElement): Promise<void> {
       pauseDemo(true);
       motion.hidden = tap.hidden = true;
       restart.hidden = false;
+      restart.focus();
       note.textContent = 'You left the preview. Restart the demo to join again.';
     }
   }
@@ -491,7 +493,7 @@ export async function startShowcase(stage: HTMLElement): Promise<void> {
   function pauseDemo(paused: boolean): void {
     frozen = paused;
     motion.textContent = paused ? 'Resume demo' : 'Pause demo';
-    controls.inert = tools.inert = chat.inert = paused;
+    controls.inert = tools.inert = chat.inert = reveal.disabled = paused;
     sync();
   }
   motion.addEventListener('click', () => pauseDemo(!frozen));
@@ -506,8 +508,9 @@ export async function startShowcase(stage: HTMLElement): Promise<void> {
       await reset();
       if (started && !closed) await playback.seek(0);
       if (!closed) {
-        motion.hidden = !started;
-        tap.hidden = started;
+        // Restart does not clear the browser’s need for a play gesture.
+        if (!started || playback.refused) tap.hidden = false;
+        motion.hidden = !tap.hidden;
       }
       place();
       align();
@@ -621,7 +624,7 @@ export async function startShowcase(stage: HTMLElement): Promise<void> {
     observer.observe(stage);
   });
   calm.addEventListener('change', () => {
-    if (calm.matches && started) pauseDemo(true);
+    if (!closed && calm.matches && started && tap.hidden) pauseDemo(true);
   });
   if (calm.matches) {
     restart.hidden = false;
@@ -643,7 +646,9 @@ export async function startShowcase(stage: HTMLElement): Promise<void> {
   } catch {
     return unavailable();
   }
-  motion.hidden = restart.hidden = controls.hidden = tools.hidden = false;
+  // The visitor may have left the room while the movie was loading.
+  if (!frozen) motion.hidden = !tap.hidden;
+  restart.hidden = controls.hidden = tools.hidden = false;
   started = true;
   sync();
 }

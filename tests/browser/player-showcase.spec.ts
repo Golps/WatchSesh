@@ -76,6 +76,20 @@ test.describe('small touch player', () => {
   });
 });
 
+test('the chat shortcut follows the paused demo while the panel is hidden', async ({ page }) => {
+  await playClip(page);
+  await page.frameLocator('.demo-chat').getByRole('button', { name: 'Hide chat' }).press('Enter');
+  const open = page.getByRole('button', { name: 'Show chat' });
+  await expect(open).toBeFocused();
+  await page.getByRole('button', { name: 'Pause demo' }).press('Enter');
+  await expect(open).toBeDisabled();
+  await page.getByRole('button', { name: 'Resume demo' }).press('Enter');
+  await expect(open).toBeEnabled();
+  await open.press('Enter');
+  const panel = page.frameLocator('.demo-chat');
+  await expect(panel.getByRole('textbox', { name: 'Message', exact: true })).toBeVisible();
+});
+
 test('the chat shortcut still works without a playable movie', async ({ page }) => {
   await page.route('**/media/tears-of-steel-*.mp4', (route) => route.abort());
   await page.goto('/#inside');

@@ -1357,7 +1357,11 @@ body[data-view='home'] {
   width: 24px;
   height: 24px;
 }
-.demo-player .quiet:hover {
+.demo-player .demo-open:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.demo-player .quiet:not(:disabled):hover {
   color: var(--ink);
   background-color: var(--cream);
 }
@@ -1513,6 +1517,10 @@ body[data-view='home'] {
   min-height: 44px;
 }
 @media (max-width: 799px) {
+  /* The section's 44px top padding counts toward the 86px header offset. */
+  #inside {
+    scroll-margin-top: calc(42px + env(safe-area-inset-top));
+  }
   /* Keep the scenario controls next to the film and the room status.
      The live iframe stays mounted across rotation and display changes. */
   .showcase {
