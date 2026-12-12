@@ -259,8 +259,7 @@ test('an owner creates a room and a guest joins with its code and chats', async 
       field.value = 'One message';
       form.requestSubmit();
       form.requestSubmit();
-      // Keep typing at the caret while the first message is still in flight.
-      field.setRangeText('Next draft', field.value.length, field.value.length, 'end');
+      field.value = 'Next draft';
       return form.querySelector('button')!.disabled;
     });
     expect(busy).toBe(true);
