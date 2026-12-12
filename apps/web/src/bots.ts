@@ -49,7 +49,7 @@ import {
   type Spring,
 } from './bot-kit';
 import { AGAIN, HELLO, MOMENTS, NAMES, NOTICE, type Exchange } from './bot-lines';
-import { bag, FrameClock, program } from './bot-program';
+import { bag, FrameClock, MotionBudget, program } from './bot-program';
 import { drawDrive, DRIVE_HEIGHT, type Screen, type Sighting } from './drive';
 
 type Expression = 'normal' | 'happy' | 'wow' | 'sleepy' | 'asleep';
@@ -336,6 +336,7 @@ export function startBots(stage: HTMLElement): void {
     part(earTipGeo, earTipMat, arm, [0, 0.73, 0], 0.016);
     return arm;
   });
+  kit.batchStatic(tvGroup);
   blobShadow(tvGroup, 1.9, 1.3);
 
   const TV_SCREEN: Screen = { width: SW, glass: true, pauseCard: '41:07' };
@@ -1121,8 +1122,8 @@ export function startBots(stage: HTMLElement): void {
     }
   }
 
-  // Paint more often for a tap, but avoid tracking a 120 Hz display at idle.
   const clock = new FrameClock();
+  const motion = new MotionBudget();
   const constrained = navigator.hardwareConcurrency <= 4;
   let running = false;
   let playing = true;
@@ -1164,8 +1165,21 @@ export function startBots(stage: HTMLElement): void {
 
   function tick(stamp: number): void {
     if (!running) return;
-    const busy = time < activeUntil || kernelState.live || bots.some((bot) => bot.hopY > 0);
-    const dt = clock.take(stamp, busy ? (constrained ? 30 : 48) : constrained ? 20 : 24);
+    const moving =
+      time < activeUntil ||
+      stamp - pointer.at < 450 ||
+      kernelState.live ||
+      bots.some(
+        (bot) =>
+          bot.hopY > 0 ||
+          bot.hopV > 0 ||
+          bot.talkUntil > time ||
+          bot.waveUntil > time ||
+          bot.laughUntil > time ||
+          Math.abs(bot.yaw.v) > 0.3,
+      );
+    const fps = motion.target(stamp, moving);
+    const dt = clock.take(stamp, fps);
     if (dt) {
       if (sizing) resize();
       if (dirtyRect) {
@@ -1179,7 +1193,8 @@ export function startBots(stage: HTMLElement): void {
       // Substep springs after a late frame, but only render and upload once.
       const steps = Math.ceil(dt / 0.034);
       for (let i = 0; i < steps; i++) update(dt / steps);
-      const period = 1 / (constrained ? 12 : 18);
+      // The TV is a separate canvas texture. Keep uploads below the scene rate.
+      const period = 1 / (fps === 60 && !constrained ? 30 : 15);
       tv.acc += dt;
       if (tv.paused !== lastPause || (!tv.paused && tv.acc >= period)) {
         tv.acc %= period;
@@ -1207,6 +1222,7 @@ export function startBots(stage: HTMLElement): void {
     running = want;
     if (want) {
       dirtyRect = true;
+      motion.reset();
       clock.reset(performance.now());
       animation = requestAnimationFrame(tick);
     } else {

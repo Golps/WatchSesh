@@ -62,16 +62,55 @@ export function program(random = Math.random) {
   };
 }
 
-/** Advance by whole display periods so a 60 Hz screen can show 24 fps
- * without losing the fractional frame budget on every paint. */
+/** Keep a 60 Hz display on every refresh during movement and every other
+ * refresh between lines. Scale back after sustained slow frames. A single
+ * shader compile, tab switch or window resize shouldn't lock a device to 30. */
+export class MotionBudget {
+  #slow = 0;
+  #limited = false;
+  #last = 0;
+  #recover = 0;
+  #lastMotion = 0;
+
+  reset(): void {
+    this.#last = this.#slow = this.#recover = this.#lastMotion = 0;
+    this.#limited = false;
+  }
+
+  target(now: number, moving: boolean): number {
+    const gap = now - this.#last;
+    this.#last = now;
+    // Observe every animation callback, including frames we choose not to draw.
+    if (gap > 0 && gap < 200) {
+      if (gap > 23) {
+        this.#slow = Math.min(12, this.#slow + 2);
+        this.#recover = 0;
+        if (this.#slow === 12) this.#limited = true;
+      } else {
+        this.#slow = Math.max(0, this.#slow - 1);
+        this.#recover += gap;
+        if (this.#recover >= 2000) this.#limited = false;
+      }
+    }
+    if (moving) this.#lastMotion = now + 350;
+    return !this.#limited && now < this.#lastMotion ? 60 : 30;
+  }
+}
+
+/** Preserve fractional time on high-refresh displays. */
 export class FrameClock {
   #last = 0;
   #next = 0;
+  #fps = 0;
   reset(now: number) {
     this.#last = this.#next = now;
+    this.#fps = 0;
   }
   take(now: number, fps: number): number {
-    if (this.#next - now > 0.1) return 0;
+    // Do not wait out the old idle interval after a tap.
+    if (fps > this.#fps) this.#next = now;
+    this.#fps = fps;
+    if (this.#next - now > 0.7) return 0;
     const period = 1000 / fps;
     const elapsed = now - this.#last;
     this.#last = now;

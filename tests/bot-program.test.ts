@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { CHANNELS, FrameClock, program } from '../apps/web/src/bot-program';
+import { CHANNELS, FrameClock, MotionBudget, program } from '../apps/web/src/bot-program';
 import { EXCHANGES, SIGHTINGS } from '../apps/web/src/bot-lines';
 
 test('every sighting gets a turn and all its lines play before an encore', () => {
@@ -45,7 +45,7 @@ test('TV events and games have breathing room, even at the extremes of the shuff
 
 test('idle rendering stays capped on high refresh displays and resumes without a burst', () => {
   for (const hz of [60, 90, 120, 144]) {
-    for (const fps of [20, 24, 30, 48]) {
+    for (const fps of [20, 24, 30, 48, 60]) {
       const clock = new FrameClock();
       let rendered = 0;
       for (let i = 0; i < hz * 10; i++) {
@@ -57,4 +57,21 @@ test('idle rendering stays capped on high refresh displays and resumes without a
       assert.equal(clock.take(60_011, fps), 0);
     }
   }
+});
+
+test('talk, hops and taps get smooth frames with a sustained-load fallback', () => {
+  const motion = new MotionBudget();
+  const clock = new FrameClock();
+  const paint = (ms: number, active: boolean) => clock.take(ms, motion.target(ms, active));
+  assert.ok(paint(0, false));
+  assert.ok(paint(16.7, true), 'a tap does not wait for the idle deadline');
+  for (let i = 2; i <= 120; i++) assert.ok(paint((1000 * i) / 60, true));
+  assert.equal(motion.target(2034, true), 60, 'one late frame is harmless');
+  for (let i = 1; i <= 10; i++) motion.target(2034 + 33 * i, true);
+  assert.equal(motion.target(2400, true), 30);
+  for (let i = 1; i <= 130; i++) motion.target(2400 + 16 * i, true);
+  assert.equal(motion.target(4496, false), 60, 'let the last spring settle');
+  assert.equal(motion.target(4900, false), 30);
+  motion.reset();
+  assert.equal(motion.target(60_000, false), 30);
 });

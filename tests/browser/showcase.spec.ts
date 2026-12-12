@@ -267,6 +267,22 @@ test('reduced motion keeps the homepage robots on their still poster', async ({ 
 
 test('homepage robots share one reply, change TV scenes and pause', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await page.addInitScript(() => {
+    if (window !== window.top || !window.WebGL2RenderingContext) return;
+    const gl = WebGL2RenderingContext.prototype;
+    const draw = gl.drawElements;
+    const samples: { at: number; draws: number }[] = [];
+    Object.defineProperty(window, 'robotFrames', { value: samples });
+    gl.drawElements = function (...args) {
+      if (this.canvas instanceof HTMLCanvasElement && this.canvas.closest('.bots')) {
+        const at = Number(document.timeline.currentTime);
+        const last = samples.at(-1);
+        if (last && last.at === at) last.draws++;
+        else samples.push({ at, draws: 1 });
+      }
+      return draw.apply(this, args);
+    };
+  });
   await page.goto('/');
   const bots = page.locator('.bots');
   await bots.scrollIntoViewIfNeeded();
@@ -278,8 +294,23 @@ test('homepage robots share one reply, change TV scenes and pause', async ({ pag
   await expect(bots.locator('.bot-bubble.is-on')).toHaveCount(1);
   await button('Change TV scene').click();
   await expect(bots).toHaveAttribute('data-sighting', /\S/);
+  const samples = () => page.evaluate(() =>
+    (window as Window & { robotFrames: { at: number; draws: number }[] }).robotFrames,
+  );
+  await expect.poll(async () => (await samples()).length).toBeGreaterThan(6);
   await button('Pause robots').click();
+  const frames = await samples();
+  const recent = frames.slice(2);
+  const calls = recent.map((frame) => frame.draws).sort((a, b) => a - b);
+  const typical = calls[Math.floor(calls.length / 2)]!;
+  const duration = recent.at(-1)!.at - recent[0]!.at;
+  console.log('Robot scene', { typical, frames: recent.length, duration });
+  expect(typical).toBeLessThan(100);
+  expect(typical).toBeGreaterThan(20);
+  await page.waitForTimeout(250);
+  expect(await samples()).toHaveLength(frames.length);
   await button('Resume robots').click();
+  await expect.poll(async () => (await samples()).length).toBeGreaterThan(frames.length);
   await expect(button('Pause robots')).toBeVisible();
 });
 
