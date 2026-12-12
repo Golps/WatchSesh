@@ -29,7 +29,7 @@ function player(playing = true) {
       },
     },
     {
-      intent: ({ pos, playing }) => intents.push({ pos, playing }),
+      intent: ({ pos, playing: play }) => intents.push({ pos, playing: play }),
       ready: () => undefined,
     },
     () => hidden,
