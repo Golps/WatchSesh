@@ -26,6 +26,9 @@ test('a short scrub after a stall settles even when a seek would miss the start'
   for (const distance of [-0.3, 0.3]) exercise(t, 332, distance);
   // A peer already ahead keeps moving while the decoder processes Pause.
   exercise(t, 3_023_388, -0.3);
+  // The stalled peer learned a long seek time before the short forward scrub.
+  exercise(t, 97_423_922, 1.485);
+  exercise(t, 92_455_259, 1.499);
 });
 
 function exercise(t: TestContext, seed: number, distance?: number) {

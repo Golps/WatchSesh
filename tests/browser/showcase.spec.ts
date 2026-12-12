@@ -407,10 +407,23 @@ test('the mobile preview saves avatar choices locally and discards cancelled edi
   await page.locator('.demo-chat').scrollIntoViewIfNeeded();
   await edit.click();
   const profile = chat.getByRole('dialog', { name: 'Your profile' });
+  const fits = () =>
+    profile.evaluate((dialog) => {
+      const height = dialog.ownerDocument.documentElement.clientHeight;
+      const fields = dialog.querySelector('.profile-fields')!;
+      return {
+        visible: dialog.getBoundingClientRect().bottom <= height,
+        fits: fields.scrollHeight <= fields.clientHeight + 1,
+        height,
+        bottom: dialog.getBoundingClientRect().bottom,
+      };
+    });
+  await expect.poll(fits).toMatchObject({ visible: true, fits: true });
   const name = profile.getByLabel('Display name');
   await name.fill('Taylor');
   await profile.getByRole('button', { name: 'Your initial' }).click();
   await profile.getByRole('button', { name: 'Choose color' }).click();
+  await expect.poll(fits).toMatchObject({ visible: true, fits: true });
   const color = profile.getByLabel('Hex color');
   await color.fill('#00f000');
   const initial = profile.locator('.preview .art');

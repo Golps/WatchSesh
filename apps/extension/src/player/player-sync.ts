@@ -38,6 +38,7 @@ const JOIN_ALIGNMENT_SEC = 0.25;
 // Seeks aim ahead by the time they take, but never so far that an overshoot
 // needs another seek: anything under SEEK_SEC is left to speed nudging.
 const MAX_AIM_MS = 1_000;
+const INITIAL_SEEK_MS = 800;
 // Speed nudging starts past START and stops under STOP, so it doesn't flicker,
 // and closes the gap over about two seconds at no more than 10% off normal speed.
 // Browsers keep the pitch at these rates.
@@ -146,7 +147,8 @@ export class PlayerSync {
   #seekingSince: number | null = null;
   #settledSince: number | null = null;
   /** How long this player's seeks take, learned as they happen. */
-  #seekMs = 800;
+  #seekMs = INITIAL_SEEK_MS;
+  #movingStartUntil = -Infinity;
   #lastPlayTry = -Infinity;
   /** Since when the player has stayed paused while the room plays. */
   #refusedSince: number | null = null;
@@ -210,6 +212,7 @@ export class PlayerSync {
     // A ready player already positioned. During playback, let speed correction
     // handle a nearby start when a positioning seek would likely miss it.
     const now = Date.now() + next.offset;
+    if (changed || !sameRoom) this.#movingStartUntil = -Infinity;
     const readyHere =
       previous?.line.hold &&
       previous.line.seq === this.#readySent &&
@@ -224,6 +227,7 @@ export class PlayerSync {
       previous.line.mediaSince === next.line.mediaSince &&
       waitsForStart(next.line, now)
     ) {
+      if (shortLead) this.#movingStartUntil = next.line.at + RESEEK_BACKOFF.firstMs;
       // A service can replace its paused decoder between ready and start.
       const video = this.video();
       if (
@@ -663,10 +667,14 @@ export class PlayerSync {
           return;
         }
         this.#release();
+        // An earlier buffering wait can inflate our estimated seek time. On
+        // the first catch-up after a short running start, keep the usual
+        // initial lead so a late keyframe is less likely to force another seek.
+        const settling = drift < 0 && this.#seekedFor === line.seq && now < this.#movingStartUntil;
         this.#seekedFor = line.seq;
         const lead = containsTime(video.buffered, want.pos)
           ? 0
-          : Math.min(this.#seekMs, MAX_AIM_MS) / 1000;
+          : Math.min(this.#seekMs, settling ? INITIAL_SEEK_MS : MAX_AIM_MS) / 1000;
         const aim = want.pos + lead;
         this.#seek(seekableAt(ranges, aim) ? aim : want.pos);
         return;
@@ -683,7 +691,10 @@ export class PlayerSync {
     // Alone, the room follows this player, so there is nothing to catch up to.
     const tracking = reachable && !(follow.alone && follow.mayControl);
     const fine = this.#steadyDrift(tracking ? drift : 0, clock);
-    const rate = tracking ? nudgeRate(drift, this.#nudging || fine) : 1;
+    // A coarse media clock can jump from slightly ahead to slightly behind.
+    // Reversing direction is a fresh correction, so require the start threshold.
+    const continuing = this.#nudging && drift * (this.#rate - 1) <= 0;
+    const rate = tracking ? nudgeRate(drift, continuing || fine) : 1;
     if (rate === 1) this.#release();
     else {
       this.#nudging = true;

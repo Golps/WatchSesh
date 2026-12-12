@@ -614,27 +614,38 @@ export async function startShowcase(stage: HTMLElement): Promise<void> {
   const app = doc.getElementById('app')!;
   const fitChat = () => {
     if (!compact.matches) return;
-    const dialog = app.querySelector('dialog[open]');
-    const height = Math.max(app.offsetHeight, dialog ? dialog.clientHeight + 40 : 0);
+    const dialog = doc.querySelector('dialog[open]');
+    const sheet = dialog ? Math.max(dialog.scrollHeight, dialog.clientHeight) + 40 : 0;
+    const height = Math.max(app.offsetHeight, sheet);
     if (height) chat.style.setProperty('--room-height', height + 4 + 'px');
   };
   const contentSize = new ResizeObserver(fitChat);
+  let observed: Element | null = null;
   const watchDialog = () => {
-    contentSize.disconnect();
-    if (!compact.matches) return;
-    contentSize.observe(app);
-    const dialog = app.querySelector('dialog[open]');
+    const dialog = doc.querySelector('dialog[open]');
+    if (dialog === observed) return;
+    if (observed) contentSize.unobserve(observed);
     if (dialog) contentSize.observe(dialog);
+    observed = dialog;
     fitChat();
   };
   const dialogs = new MutationObserver(watchDialog);
   const fitMode = () => {
     doc.documentElement.toggleAttribute('data-phone', compact.matches);
     dialogs.disconnect();
+    contentSize.disconnect();
+    observed = null;
     if (compact.matches) {
-      dialogs.observe(app, { subtree: true, attributes: true, attributeFilter: ['open'] });
+      contentSize.observe(app);
+      dialogs.observe(doc.body, {
+        subtree: true,
+        childList: true,
+        attributes: true,
+        attributeFilter: ['open'],
+      });
+      watchDialog();
+      fitChat();
     }
-    watchDialog();
   };
   compact.addEventListener('change', fitMode);
   fitMode();

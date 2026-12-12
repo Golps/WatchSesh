@@ -37,6 +37,8 @@ html[data-phone] .composer .send {
 /* Give open sheets their natural height and include them in the measured
    preview. A phone swipe should continue down the page, even over a form. */
 html[data-phone] #app dialog[open] {
+  position: absolute;
+  inset: 0 0 auto;
   margin: 14px auto auto;
   max-height: none;
   height: max-content;
@@ -44,6 +46,7 @@ html[data-phone] #app dialog[open] {
   overscroll-behavior: auto;
 }
 html[data-phone] #app dialog[open] :is(form, .profile-fields, .settings-body) {
+  flex: none;
   max-height: none;
   overflow: visible;
   overscroll-behavior: auto;

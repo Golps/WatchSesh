@@ -104,24 +104,29 @@ test.describe('small touch player', () => {
   });
 
   test('leaving during a download keeps restart clear of the scenario picker', async ({ page }) => {
-    const movie = '**/media/tears-of-steel-*.mp4';
-    let release!: () => void;
-    const waiting = new Promise<void>((resolve) => {
-      release = resolve;
-    });
-    await page.route(movie, async (route) => {
-      await waiting;
-      await route.continue();
+    await page.addInitScript(() => {
+      const original = window.fetch;
+      const waiting = new Promise<void>((resolve) => {
+        window.addEventListener('continue-film', () => resolve(), { once: true });
+      });
+      window.fetch = async (...args) => {
+        if (String(args[0]).includes('/media/tears-of-steel-')) {
+          document.documentElement.dataset['waiting'] = 'true';
+          await waiting;
+        }
+        return original(...args);
+      };
     });
     await page.goto('/#inside', { waitUntil: 'domcontentloaded' });
     await page.locator('.demo-player').scrollIntoViewIfNeeded();
+    await expect(page.locator('html')).toHaveAttribute('data-waiting', 'true', { timeout: 20_000 });
     const panel = page.frameLocator('.demo-chat');
-    await panel.getByRole('button', { name: 'Session settings' }).click();
-    await panel.getByRole('button', { name: 'Leave sesh' }).click();
+    await panel.getByRole('button', { name: 'Session settings' }).tap();
+    await panel.getByRole('button', { name: 'Leave sesh' }).tap();
     const confirm = panel.getByRole('dialog', { name: 'Leave this sesh?' });
     await confirm.getByRole('button', { name: 'Leave sesh' }).click();
     await expect(page.locator('.demo-event')).toContainText('You left');
-    release();
+    await page.evaluate(() => window.dispatchEvent(new Event('continue-film')));
     await expect(page.locator('.demo-controls')).toHaveJSProperty('hidden', false);
     await expect(page.locator('.demo-picker')).toBeHidden();
     await page.getByRole('button', { name: 'Restart demo' }).tap();

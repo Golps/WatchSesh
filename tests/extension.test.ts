@@ -1682,6 +1682,30 @@ test('coarse clock readings and a suspended tab never qualify as sustained drift
   assert.deepEqual(p.taken(), []);
 });
 
+test('a fine correction stops when rounded clocks cross the target', (t) => {
+  const player = fakePlayer(t, { currentTime: 100, paused: false });
+  player.follow(line({ pos: 100.041, rate: 1 }));
+  // Start perfectly in sync. At a 250 ms cadence, rounding both clocks to
+  // 100 ms can turn a 41 ms apparent lag into a 59 ms lead after a nudge.
+  let mediaMs = 100_041;
+  let rate = 1;
+  const rates: number[] = [];
+  for (let elapsed = 250; elapsed <= 20_000; elapsed += 250) {
+    mediaMs += 250 * rate;
+    const now = Math.round(elapsed / 100) * 100;
+    t.mock.timers.tick(now - Date.now());
+    player.video.currentTime = Math.round(mediaMs / 100) / 10;
+    player.sync.tick();
+    for (const call of player.taken()) {
+      if (call.kind !== 'rate') assert.fail(`Unexpected ${call.kind}`);
+      rate = call.rate;
+      rates.push(rate);
+    }
+  }
+  assert.deepEqual(rates, [1.025, 1]);
+  player.sync.stop();
+});
+
 test('ten players start and recover together across an ad, buffering and a rejoin', (t) => {
   const players = Array.from({ length: 10 }, (_, i) => ({
     id: `player-${i}`,
