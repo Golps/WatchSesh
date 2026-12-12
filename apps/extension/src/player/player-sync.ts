@@ -148,6 +148,7 @@ export class PlayerSync {
   #settledSince: number | null = null;
   /** How long this player's seeks take, learned as they happen. */
   #seekMs = INITIAL_SEEK_MS;
+  #startAimMs = INITIAL_SEEK_MS;
   #movingStartUntil = -Infinity;
   #lastPlayTry = -Infinity;
   /** Since when the player has stayed paused while the room plays. */
@@ -171,7 +172,7 @@ export class PlayerSync {
     seq: number;
     since: number;
     seek?: { pos: number; paused: boolean };
-    press?: { id: string; playing: boolean; latest: boolean };
+    press?: { id: string; playing: boolean; latest: boolean; cancelStart: boolean };
   } | null = null;
   /** Catch-up seeks made while playing since the player was last in sync. */
   #catchUps: { count: number; last: number } = { count: 0, last: -Infinity };
@@ -247,6 +248,7 @@ export class PlayerSync {
       !sameRoom ||
       previous?.line.mediaId !== next.line.mediaId ||
       (previous?.line.mediaSince ?? 0) !== (next.line.mediaSince ?? 0);
+    if (changedSource) this.#startAimMs = INITIAL_SEEK_MS;
     if (changedSource || previous?.mayControl !== next.mayControl) this.#discardViewerSeek();
     if (
       changedSource ||
@@ -266,7 +268,8 @@ export class PlayerSync {
         Date.now() - pending.since < INTENT_GIVE_UP_MS
       ) {
         const video = this.video();
-        if (video && !video.paused === press.latest) this.#sendPress(next, video, next.line.seq);
+        if (video && !video.paused === press.latest)
+          this.#sendPress(next, video, { afterSeq: next.line.seq });
       }
     }
     // Clock samples can move a pending start without a new timeline sequence.
@@ -275,6 +278,15 @@ export class PlayerSync {
     if (changed || !sameRoom) this.#fineUsed = false;
     if (changed || retime || firstPeer || !sameRoom) this.#residual = null;
     if (retime || changed || firstPeer) this.tick();
+    // The receipt can beat the provider applying Pause. Consume a queued
+    // Play from the still-running decoder until that pause lands.
+    if (
+      pending?.press?.cancelStart &&
+      next.line.pressId === pending.press.id &&
+      this.#asked?.playing === false &&
+      this.video()?.paused === false
+    )
+      this.#asked.previous = true;
   }
 
   stop(): void {
@@ -342,6 +354,25 @@ export class PlayerSync {
     if (Math.abs(video.playbackRate - this.#rate) <= 0.001) return;
     const retryNormal = this.#rate === 1 && Date.now() - this.#lastRateTry >= RESTORE_RATE_RETRY_MS;
     if (video.playbackRate !== this.#lastObservedRate || retryNormal) this.#writeRate(video);
+  }
+
+  /** An explicit Pause can cancel a scheduled start even when the decoder is already paused. */
+  userPause(): void {
+    const follow = this.#follow;
+    const now = Date.now();
+    if (
+      !follow?.mayControl ||
+      !waitsForStart(follow.line, now + follow.offset) ||
+      this.#awaiting ||
+      this.#unavailable ||
+      this.#seekingSince !== null ||
+      this.#viewerSeekUntil > now ||
+      this.hidden()
+    )
+      return;
+    const video = this.video();
+    if (!video || video.seeking) return;
+    this.#sendPress(follow, video, { replaySeq: follow.line.seq });
   }
 
   /** A trusted gesture on the service's seek controls, before its seeked event. */
@@ -455,8 +486,12 @@ export class PlayerSync {
       return;
     }
     if (event === 'seeked' && this.#seekingSince !== null) {
-      const took = Date.now() - this.#seekingSince;
-      this.#seekMs = Math.round(0.7 * this.#seekMs + 0.3 * Math.min(took, SEEK_GIVE_UP_MS));
+      const took = Math.max(0, Math.min(Date.now() - this.#seekingSince, SEEK_GIVE_UP_MS));
+      const estimate = (prior: number) => Math.round(0.7 * prior + 0.3 * took);
+      this.#seekMs = estimate(this.#seekMs);
+      // After a stall, one quick seek is evidence the decoder has recovered.
+      // Blend it with the default, without carrying the stall into this cap.
+      this.#startAimMs = Math.min(INITIAL_SEEK_MS, estimate(INITIAL_SEEK_MS));
       this.#seekingSince = null;
       // This completion belongs to our command even when the service snaps
       // to a distant keyframe. Rebroadcasting that decoder landing creates a
@@ -517,6 +552,10 @@ export class PlayerSync {
         }
       }
     }
+    // While cancelling a scheduled start, even an early Play from the
+    // provider looks like a reversal. Wait for the receipt or the start.
+    const cancelling = this.#awaiting?.press?.cancelStart;
+    if (event === 'play' && cancelling && waitsForStart(follow.line, now)) return;
     let changed: boolean;
     if (event === 'seeked') changed = jumped;
     else if (this.#awaiting?.press) changed = playing !== this.#awaiting.press.latest;
@@ -548,18 +587,28 @@ export class PlayerSync {
     this.hooks.intent({ pos: video.currentTime, playing, rolling: playing, at: now });
   }
 
-  #sendPress(follow: Follow, video: VideoState, afterSeq?: number): void {
-    const playing = !video.paused;
+  #sendPress(
+    follow: Follow,
+    video: VideoState,
+    guard?: { afterSeq: number } | { replaySeq: number },
+  ): void {
+    // Cancel the exact scheduled start at its target, never an early or stale decoder position.
+    const cancelStart = !!guard && 'replaySeq' in guard;
+    const playing = !cancelStart && !video.paused;
     const now = Date.now();
     const id = crypto.randomUUID();
-    this.#awaiting = { seq: follow.line.seq, since: now, press: { id, playing, latest: playing } };
+    this.#awaiting = {
+      seq: follow.line.seq,
+      since: now,
+      press: { id, playing, latest: playing, cancelStart },
+    };
     this.hooks.intent({
-      pos: video.currentTime,
+      pos: cancelStart ? follow.line.pos : video.currentTime,
       playing,
       rolling: playing,
       at: now + follow.offset,
       pressId: id,
-      ...(afterSeq !== undefined && { afterSeq }),
+      ...guard,
     });
   }
 
@@ -667,14 +716,13 @@ export class PlayerSync {
           return;
         }
         this.#release();
-        // An earlier buffering wait can inflate our estimated seek time. On
-        // the first catch-up after a short running start, keep the usual
-        // initial lead so a late keyframe is less likely to force another seek.
+        // Limit the first catch-up after a short running start. Too much
+        // lead plus a late keyframe can force another seek in the other direction.
         const settling = drift < 0 && this.#seekedFor === line.seq && now < this.#movingStartUntil;
         this.#seekedFor = line.seq;
         const lead = containsTime(video.buffered, want.pos)
           ? 0
-          : Math.min(this.#seekMs, settling ? INITIAL_SEEK_MS : MAX_AIM_MS) / 1000;
+          : Math.min(this.#seekMs, settling ? this.#startAimMs : MAX_AIM_MS) / 1000;
         const aim = want.pos + lead;
         this.#seek(seekableAt(ranges, aim) ? aim : want.pos);
         return;
@@ -725,6 +773,7 @@ export class PlayerSync {
   }
 
   #recover(): void {
+    this.#startAimMs = INITIAL_SEEK_MS;
     this.#residual = null;
     this.#unavailable = false;
     this.#settleUntil = Date.now() + SETTLE_MS;

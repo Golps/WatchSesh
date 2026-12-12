@@ -29,9 +29,11 @@ test('a short scrub after a stall settles even when a seek would miss the start'
   // The stalled peer learned a long seek time before the short forward scrub.
   exercise(t, 97_423_922, 1.485);
   exercise(t, 92_455_259, 1.499);
+  // Once buffered, this decoder seeks in 25–100 ms despite its earlier wait.
+  exercise(t, 756_102_925, 1.5, true);
 });
 
-function exercise(t: TestContext, seed: number, distance?: number) {
+function exercise(t: TestContext, seed: number, distance?: number, fastRecovery = false) {
   let state = seed;
   function draw(n: number) {
     state = (Math.imul(state, 1664525) + 1013904223) >>> 0;
@@ -111,7 +113,7 @@ function exercise(t: TestContext, seed: number, distance?: number) {
             video.seeking = false;
             observe('seeked');
           }
-          later(25 * (1 + draw(26)), land);
+          later(25 * (1 + draw(fastRecovery && id === '1' ? 4 : 26)), land);
         },
       },
       {

@@ -122,7 +122,13 @@ let view: View = 'home';
 let mode: Mode = 'create';
 let issueRoom: IssueRoom | undefined;
 let selectedVideo: { url: string; pos: number; playing: boolean } | undefined;
+// A narrow desktop window can still install the extension. On phones and
+// tablets, lead with chat and keep the desktop instructions available.
+const mobile =
+  /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent) ||
+  (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 let client: RoomClient | null = null;
+let sendingChat: RoomClient | null = null;
 let snapshot: RoomView | null = null;
 let extension: ExtensionStatus | null = null;
 let extensionChecked = false;
@@ -273,7 +279,7 @@ function openSetup(next: Mode, code = ''): void {
     ? 'Name yourself, paste what you’re watching, and you’ll get a link to share.'
     : extension
       ? 'What should everyone call you? You’ll only be asked once, then invites open straight into your video.'
-      : narrow.matches
+      : mobile
         ? 'Pick a name to chat here. For synced playback, open the invite on a computer with the WatchSesh extension.'
         : 'Pick the name the room will see. You can connect your video once you’re in.';
   element('setup-help').hidden = !create;
@@ -432,8 +438,10 @@ function renderRoom(next: RoomView): void {
   );
 
   element('watching-service').textContent = `Watching on ${SERVICES[next.service].name}`;
-  element('empty-members').textContent =
-    `Nobody has connected ${SERVICES[next.service].name} yet. Open your video with the extension to start.`;
+  const chatOnly = mobile && !extension;
+  element('empty-members').textContent = chatOnly
+    ? 'Anyone who connects their video on a computer will appear here.'
+    : `Nobody has connected ${SERVICES[next.service].name} yet. Open it with the extension.`;
   element('member-count').textContent =
     `${next.members.length} / ${next.playerLimit ?? PLAYER_LIMIT}`;
   element('empty-members').hidden = next.members.length !== 0;
@@ -458,13 +466,17 @@ function renderRoom(next: RoomView): void {
   const who = playing ? null : memberName(next.timeline.by, next);
   const status = element('playback-status');
   if (!next.members.length)
-    status.textContent = `Nobody is watching on ${SERVICES[next.service].name} yet. Connect your video to start.`;
+    status.textContent = chatOnly
+      ? 'The movie hasn’t started yet.'
+      : `Nobody is watching on ${SERVICES[next.service].name} yet. Connect your video to start.`;
   else if (holding.length > 2)
     status.textContent = `Waiting for ${holding.length} people to catch up.`;
   else if (holding.length)
     status.textContent = `Waiting for ${holding.map(describeWait).join(' and ')}.`;
   else if (waiting) status.textContent = 'Syncing playback…';
-  else if (who) status.textContent = `Paused by ${who}. Watch in your video tab.`;
+  else if (chatOnly) {
+    status.textContent = who ? `Paused by ${who}.` : SERVICES[next.service].name;
+  } else if (who) status.textContent = `Paused by ${who}. Watch in your video tab.`;
   else status.textContent = 'Watch in your video tab.';
   const toggle = document.querySelector<HTMLButtonElement>('[data-control="toggle"]')!;
   toggle.classList.toggle('is-playing', playing);
@@ -533,8 +545,12 @@ function setConnection(status: 'connecting' | 'live' | 'reconnecting'): void {
       : 'Connecting';
   element('connection').dataset['state'] = status === 'connecting' ? '' : status;
   element('reconnect-banner').hidden = !reconnecting;
-  input('chat-input').disabled = reconnecting;
-  element('chat-form').querySelector('button')!.disabled = reconnecting;
+  updateComposer();
+}
+function updateComposer(): void {
+  const offline = !element('reconnect-banner').hidden;
+  input('chat-input').disabled = offline;
+  element('chat-form').querySelector('button')!.disabled = offline || !!sendingChat;
 }
 function updateExtensionUI(): void {
   const service = snapshot ? SERVICES[snapshot.service].name : 'video';
@@ -569,7 +585,12 @@ function updateExtensionUI(): void {
       : 'Get the extension ↗';
   const hostOnly = snapshot?.control === 'host';
   const hint = element('controls-hint');
-  if (!connected) hint.textContent = 'Controls work once your video tab is connected.';
+  if (mobile && !extension) {
+    element('extension-heading').textContent = 'You’re in the chat';
+    detail.textContent = 'To watch in sync, open this invite on a computer with WatchSesh.';
+    element('connect-video').textContent = 'Desktop setup ↗';
+    hint.textContent = 'Playback controls are available on a connected computer.';
+  } else if (!connected) hint.textContent = 'Controls work once your video tab is connected.';
   else if (!extension?.roomControls)
     hint.textContent =
       'Use the video tab for playback and the extension to leave. Update to use controls here.';
@@ -638,6 +659,7 @@ async function enterRoom(code: string, name: string, create?: NewSesh): Promise<
   const requested = location.href;
   client?.close();
   snapshot = null;
+  sendingChat = null;
   unread = 0;
   input('chat-input').value = '';
   element('chat-unread').hidden = true;
@@ -815,11 +837,6 @@ function initInstallGuide(): void {
   }
   refreshInvite();
   window.addEventListener('hashchange', refreshInvite);
-  // A narrow desktop window can still install the extension. On phones and
-  // tablets, lead with chat and keep the desktop instructions available.
-  const mobile =
-    /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent) ||
-    (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
   if (mobile) {
     element('install-intro').textContent =
       'Join the chat on this device. To watch in sync, open your invite on a computer.';
@@ -1088,19 +1105,21 @@ for (const button of document.querySelectorAll<HTMLButtonElement>('[data-control
 element<HTMLFormElement>('chat-form').addEventListener('submit', async (event) => {
   event.preventDefault();
   const field = input('chat-input');
-  const text = field.value.trim();
-  if (!text || !client) return;
+  const draft = field.value;
+  const text = draft.trim();
+  if (!text || !client || sendingChat || field.disabled) return;
   const sending = client;
-  field.disabled = true;
+  sendingChat = sending;
+  updateComposer();
   try {
     await sending.chat(text);
-    if (client === sending) field.value = '';
+    if (client === sending && field.value === draft) field.value = '';
   } catch (error) {
     if (client === sending && view === 'room') notifyError(error, 'S01');
   } finally {
-    if (client === sending) {
-      field.disabled = !element('reconnect-banner').hidden;
-      field.focus();
+    if (sendingChat === sending) {
+      sendingChat = null;
+      updateComposer();
     }
   }
 });

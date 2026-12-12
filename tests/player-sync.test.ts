@@ -1,6 +1,10 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { PlayerSync, type VideoState } from '../apps/extension/src/player/player-sync';
+import {
+  PlayerSync,
+  type SyncHooks,
+  type VideoState,
+} from '../apps/extension/src/player/player-sync';
 
 function player(playing = true) {
   let video: VideoState = {
@@ -203,5 +207,106 @@ test('ordinary movement during a control grant still allows an immediate pause',
   p.video.paused = true;
   p.sync.noticed('pause');
   assert.deepEqual(p.intents, [{ pos: 100.21, playing: false }]);
+  p.sync.stop();
+});
+
+function scheduled() {
+  const video: VideoState = { currentTime: 20, paused: true, muted: false, volume: 1 };
+  const intents: Parameters<SyncHooks['intent']>[0][] = [];
+  const sync = new PlayerSync(
+    () => video,
+    { play() {}, pause() {}, seek() {}, setRate() {} },
+    { intent: (press) => intents.push(press), ready() {} },
+    () => false,
+    () => true,
+  );
+  const start: Parameters<PlayerSync['follow']>[0] = {
+    source: { code: 'QA234DEFGH', mediaId: '81234567', since: 0 },
+    line: {
+      seq: 4,
+      mediaId: '81234567',
+      title: '',
+      at: Date.now() + 350,
+      pos: 20,
+      rate: 1,
+      hold: false,
+      by: 'peer',
+    },
+    mayControl: true,
+    alone: false,
+    offset: 100,
+  };
+  sync.follow(start);
+  function event(playing: boolean) {
+    video.paused = !playing;
+    sync.noticed(playing ? 'play' : 'pause');
+  }
+  function accepted() {
+    sync.follow({
+      ...start,
+      line: { ...start.line, seq: 5, rate: 0, pressId: intents[0]!.pressId },
+    });
+  }
+  return { sync, video, start, intents, event, accepted };
+}
+
+test('only an explicit Pause cancels the exact scheduled start, once', (t) => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: 0 });
+  for (const early of [true, false]) {
+    const p = scheduled();
+    p.event(true);
+    if (!early) p.event(false);
+    assert.equal(p.intents.length, 0);
+    p.video.currentTime = 20.06;
+    p.sync.userPause();
+    p.sync.userPause();
+    p.event(false);
+    p.event(true); // Provider starts early again before the reply.
+    p.accepted();
+    p.event(true); // A queued event can also arrive before the decoder pauses.
+    p.event(false);
+    assert.equal(p.intents.length, 1);
+    const { pressId, ...pause } = p.intents[0]!;
+    assert.ok(pressId);
+    assert.deepEqual(pause, { pos: 20, playing: false, rolling: false, at: 100, replaySeq: 4 });
+    p.event(true);
+    assert.equal(p.intents.length, 2);
+    assert.equal(p.intents[1]!.playing, true);
+    assert.equal(p.intents[1]!.replaySeq, undefined);
+    p.sync.stop();
+  }
+});
+
+test('a pending cancellation allows a reversal once the scheduled time passes', (t) => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: 0 });
+  const p = scheduled();
+  p.sync.userPause();
+  t.mock.timers.tick(250);
+  p.event(true);
+  p.accepted();
+  assert.equal(p.intents.length, 2);
+  assert.equal(p.intents[1]!.playing, true);
+  assert.equal(p.intents[1]!.afterSeq, 5);
+  p.sync.stop();
+});
+
+test('explicit Pause does not override control, seeks, holds or normal playback', (t) => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: 0 });
+  const p = scheduled();
+  p.sync.follow({ ...p.start, mayControl: false });
+  p.sync.userPause();
+  p.sync.follow(p.start);
+  p.video.seeking = true;
+  p.sync.userPause();
+  p.video.seeking = false;
+  p.sync.follow({ ...p.start, line: { ...p.start.line, seq: 5, rate: 0, hold: true } });
+  p.sync.userPause();
+  p.sync.follow({ ...p.start, line: { ...p.start.line, seq: 6, at: 100 } });
+  p.sync.userPause();
+  assert.equal(p.intents.length, 0);
+  p.event(true);
+  p.event(false);
+  assert.equal(p.intents.length, 1);
+  assert.equal(p.intents[0]!.replaySeq, undefined);
   p.sync.stop();
 });
