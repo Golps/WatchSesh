@@ -53,7 +53,14 @@ test.describe('small touch player', () => {
     await playClip(page);
     const player = page.locator('.demo-player');
     const panel = page.frameLocator('.demo-chat');
-    await panel.getByRole('button', { name: 'Hide chat' }).tap();
+    // At 320px the heading wraps and the first chat row starts below the film.
+    // Scroll the frame into view before handing a real touch to the child.
+    const frame = page.locator('.demo-chat');
+    const hide = panel.getByRole('button', { name: 'Hide chat' });
+    await frame.scrollIntoViewIfNeeded();
+    await expect(frame).toBeInViewport({ ratio: 1 });
+    await expect(hide).toBeInViewport({ ratio: 1 });
+    await hide.tap();
     const open = player.getByRole('button', { name: 'Show chat' });
     await expect(open).toBeVisible();
     await player.scrollIntoViewIfNeeded();

@@ -93,6 +93,10 @@ test('pause and resume control the film, cameras and chat script together', asyn
   await film.scrollIntoViewIfNeeded();
   const position = () => film.evaluate((v: HTMLVideoElement) => v.currentTime);
   await expect.poll(position, { timeout: 20000 }).toBeGreaterThan(0.2);
+  // The decoders stay asleep until the call is on screen.
+  await expect.poll(() => page.evaluate(() =>
+    (window as Window & { demoCameraElements: Set<HTMLMediaElement> }).demoCameraElements.size,
+  ), { timeout: 20_000 }).toBe(4);
   const pause = page.getByRole('button', { name: 'Pause demo' });
   await pause.focus();
   await pause.press('Space');
@@ -114,7 +118,14 @@ test('pause and resume control the film, cameras and chat script together', asyn
   expect(await chat.innerText()).toBe(pausedChat);
   await resume.press('Enter');
   await expect.poll(position).toBeGreaterThan(stoppedAt + 0.2);
-  await expect.poll(cameraStates).toEqual([false, false, false, false]);
+  // Deliberate, independent rests mean the four cameras needn't move at once.
+  const resumed = new Set<number>();
+  await expect.poll(async () => {
+    (await cameraStates()).forEach((paused, index) => {
+      if (!paused) resumed.add(index);
+    });
+    return resumed.size;
+  }, { timeout: 10_000, intervals: [100, 200] }).toBe(4);
 });
 
 test('overlapping interruptions respect the last deliberate movie pause', async ({ page }) => {
@@ -270,4 +281,39 @@ test('a failed film download offers a working way back to the demo', async ({ pa
     .poll(() => film.evaluate((v: HTMLVideoElement) => v.currentTime), { timeout: 20_000 })
     .toBeGreaterThan(0);
   await expect(page.locator('.demo-status')).toBeHidden();
+});
+
+test('the mobile preview saves avatar choices locally and discards cancelled edits', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 320, height: 640 });
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.goto('/#inside');
+  await page.locator('.demo').scrollIntoViewIfNeeded();
+  const chat = page.frameLocator('.demo-chat');
+  const edit = chat.locator('header').getByRole('button', { name: 'Edit your profile' });
+  await page.locator('.demo-chat').scrollIntoViewIfNeeded();
+  await edit.click();
+  const profile = chat.getByRole('dialog', { name: 'Your profile' });
+  const name = profile.getByLabel('Display name');
+  await name.fill('Taylor');
+  await profile.getByRole('button', { name: 'Your initial' }).click();
+  await profile.getByRole('button', { name: 'Choose color' }).click();
+  const color = profile.getByLabel('Hex color');
+  await color.fill('#00f000');
+  const initial = profile.locator('.preview .art');
+  await expect(initial).toHaveText('T');
+  await expect(initial).toHaveCSS('color', 'rgb(28, 23, 18)');
+  await profile.getByRole('button', { name: 'Save' }).click();
+  await expect(edit.locator('.art')).toHaveText('T');
+  await edit.click();
+  const robot = profile.getByRole('button', { name: 'Robot', exact: true });
+  await robot.click();
+  await expect(robot).toHaveAttribute('aria-pressed', 'true');
+  await profile.getByRole('button', { name: 'Cancel' }).click();
+  await expect(edit.locator('.art')).toHaveText('T');
+  await edit.click();
+  await expect(name).toHaveValue('Taylor');
+  await expect(robot).toHaveAttribute('aria-pressed', 'false');
+  await profile.press('Escape');
 });

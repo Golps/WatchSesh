@@ -218,3 +218,55 @@ test('session theme and profile actions stay accessible in a narrow, short chat'
     await expect(edit).toBeFocused();
   });
 });
+
+test('reconnecting keeps unsaved edits local and never removes a password', async () => {
+  await withExtension(async (context, id) => {
+    const host = sesh('m1');
+    host.room.passwordProtected = true;
+    const link = (state: 'live' | 'reconnecting') =>
+      saveSettings(context, id, { sesh: { ...host, link: state } });
+    await link('live');
+    const page = await context.newPage();
+    await page.setViewportSize({ width: 260, height: 340 });
+    await openChat(page, id);
+    await page.getByRole('button', { name: 'Session settings' }).click();
+    const tray = page.getByRole('dialog', { name: 'Session settings' });
+    const change = tray.getByRole('button', { name: 'Change password' });
+    await change.click();
+    const password = tray.getByLabel('New password', { exact: true });
+    const submit = tray.getByRole('button', { name: 'Save' });
+    await password.fill('test-draft');
+    await expect(submit).toBeEnabled();
+    await link('reconnecting');
+    await expect(password).toBeDisabled();
+    await expect(submit).toBeDisabled();
+    await link('live');
+    await expect(password).toHaveValue('test-draft');
+    await expect(submit).toBeEnabled();
+    await tray.getByRole('button', { name: 'Cancel change' }).click();
+    await expect(password).toHaveCount(0);
+    await expect(change).toBeFocused();
+    await expect(tray.getByRole('switch', { name: /Password/ })).toHaveAttribute(
+      'aria-checked',
+      'true',
+    );
+    await change.click();
+    await expect(password).toHaveValue('');
+    await tray.press('Escape');
+
+    const edit = page.getByRole('button', { name: 'Edit your profile' });
+    await edit.click();
+    const profile = page.getByRole('dialog', { name: 'Your profile' });
+    const name = profile.getByLabel('Display name');
+    await name.fill('Still here');
+    await link('reconnecting');
+    const save = profile.getByRole('button', { name: 'Save' });
+    await expect(save).toBeDisabled();
+    await expect(profile.getByRole('button', { name: 'Cancel' })).toBeEnabled();
+    await link('live');
+    await expect(save).toBeEnabled();
+    await expect(name).toHaveValue('Still here');
+    await profile.press('Escape');
+    await expect(edit).toBeFocused();
+  });
+});

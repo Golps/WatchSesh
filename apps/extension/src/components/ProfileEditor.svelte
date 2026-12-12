@@ -6,7 +6,10 @@
   import { avatarPhoto } from '../utils/avatar-photo';
   import { sendMessage } from '../messaging';
 
-  const { name, avatar, color = null, onclose }: { name: string; avatar: AvatarValue | null; color?: AvatarColor | null; onclose: () => void } = $props();
+  const { name, avatar, color = null, reconnecting = false, onclose }: {
+    name: string; avatar: AvatarValue | null; color?: AvatarColor | null;
+    reconnecting?: boolean; onclose: () => void;
+  } = $props();
   let draftName = $state('');
   let draftAvatar = $state<AvatarValue | null>(null);
   let draftColor = $state<AvatarColor | null>(null);
@@ -16,6 +19,7 @@
   function chooseColor(value: string): void { hex = value; if (/^#[0-9a-fA-F]{6}$/.test(value)) draftColor = value.toLowerCase(); }
   let saving = $state(false);
   let reading = $state(false);
+  const canSave = $derived(!reconnecting && !saving && !reading && !!draftName.trim() && validHex);
   let error = $state('');
   let dialog = $state<HTMLDialogElement | null>(null);
   let nameInput = $state<HTMLInputElement | null>(null);
@@ -53,7 +57,7 @@
   }
   async function save(event: SubmitEvent): Promise<void> {
     event.preventDefault();
-    if (saving || reading || !draftName.trim() || !validHex) return;
+    if (!canSave) return;
     saving = true;
     error = '';
     try {
@@ -103,9 +107,13 @@
       </fieldset>
     </div>
     <div class="actions">
-      {#if error}<p class="error" role="alert">{error}</p>{/if}
+      {#if reconnecting}
+        <p class="notice" role="status">Reconnecting… Your draft is here.</p>
+      {:else if error}
+        <p class="error" role="alert">{error}</p>
+      {/if}
       <button type="button" class="raised" disabled={saving} onclick={close}>Cancel</button>
-      <button class="raised tomato" type="submit" disabled={saving || reading || !draftName.trim() || !validHex}>{saving ? 'Saving…' : 'Save'}</button>
+      <button class="raised tomato" type="submit" disabled={!canSave}>{saving ? 'Saving…' : 'Save'}</button>
     </div>
   </form>
 </dialog>
@@ -203,7 +211,8 @@
   .upload:focus-within { outline: 2px solid var(--text); outline-offset: 3px; }
   p { font-size: 13px; line-height: 1.5; color: var(--muted); }
   .save-note { margin: 14px 0 0; text-align: center; }
-  .error { margin: 0; grid-column: 1 / -1; color: var(--danger); overflow-wrap: anywhere; }
+  .notice, .error { margin: 0; grid-column: 1 / -1; overflow-wrap: anywhere; }
+  .error { color: var(--danger); }
   .actions {
     flex: none;
     display: grid;
@@ -214,5 +223,11 @@
     padding: 12px var(--gutter) 16px;
   }
   .actions button { padding-inline: 6px; min-height: 40px; }
+  /* A short fullscreen panel has to accommodate the error and both actions, too. */
+  @media (max-height: 220px) {
+    dialog { overflow-y: auto; }
+    form { max-height: none; }
+    .profile-fields { overflow: visible; }
+  }
   @media (prefers-reduced-motion: reduce) { .avatar-option:active, .color:active { scale: 1; } }
 </style>

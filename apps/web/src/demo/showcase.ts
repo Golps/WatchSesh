@@ -10,6 +10,7 @@ import {
 } from '../../../extension/src/overlay/frame-messages';
 import { installHost, type CallFeed } from './host';
 import { DemoPlayback } from './playback';
+import { ensemble } from './ensemble';
 import { movieControls } from './movie-controls';
 import { stillCams } from './still-cams';
 import { DemoScenarios, type DemoAction } from './scenarios';
@@ -20,7 +21,6 @@ const NAMES: Record<BotName, string> = { pip: 'Maya', bun: 'Alex', mo: 'Emma', d
 const PEOPLE = ['pip', 'bun', 'mo', 'dot'] as const;
 // The excerpt starts at 7:57 in Tears of Steel (CC BY 3.0, Blender Foundation).
 const OFFSET = 477;
-const IMPACT = 17.1;
 
 export async function startShowcase(stage: HTMLElement): Promise<void> {
   const find = <T extends HTMLElement = HTMLElement>(selector: string) =>
@@ -79,7 +79,11 @@ export async function startShowcase(stage: HTMLElement): Promise<void> {
   const timers: { due: number; run: () => void }[] = [];
   const schedule = (ms: number, run: () => void) => timers.push({ due: now + ms, run });
   const active = new Map<string, number>();
-  const announced = new Set<string>();
+  const cast = ensemble();
+  let sceneId = 0;
+  let turn = 0;
+  let lastReply = -Infinity;
+  let speaker = 0;
 
   function needsTap(): void {
     if (closed || frozen) return;
@@ -120,7 +124,12 @@ export async function startShowcase(stage: HTMLElement): Promise<void> {
     status.hidden = false;
   }
 
+  function syncCameras(): void {
+    made?.setActive(running && inCall && !box.classList.contains('chat-closed'));
+  }
   function syncFeed(): void {
+    syncCameras();
+    feed.speaking = feed.speaking.filter((id) => inCall && !offline(id));
     feed.me = inCall ? { id: ME, name: NAMES.pip, video: cams.pip.track } : null;
     feed.members = inCall
       ? room.members
@@ -151,11 +160,13 @@ export async function startShowcase(stage: HTMLElement): Promise<void> {
   }
   function speak(id: BotName, seconds: number): void {
     if (!inCall || offline(id)) return;
-    cams[id].talk(seconds);
+    const current = ++speaker;
+    cams[id].react('speak');
     feed.speaking = [id];
     publishFeed();
     schedule(seconds * 1000, () => {
-      feed.speaking = feed.speaking.filter((other) => other !== id);
+      if (current !== speaker) return;
+      feed.speaking = [];
       publishFeed();
     });
   }
@@ -171,10 +182,18 @@ export async function startShowcase(stage: HTMLElement): Promise<void> {
           ? { id: entry.id, name: entry.name, text: entry.text }
           : undefined,
       );
-      if (!frozen && !closed)
-        schedule(1300, () => {
-          if (!active.size) say('dot', desiredPlay ? 'Did you catch that?' : 'Ready when you are!');
-        });
+      const version = ++turn;
+      if (frozen || closed || active.size) return;
+      const view = sceneId;
+      schedule(1000 + Math.random() * 950, () => {
+        if (version !== turn || view !== sceneId || active.size || now - lastReply < 3500) return;
+        const answer = cast.reply(text, desiredPlay);
+        if (!answer) return;
+        lastReply = now;
+        cast.quietUntil(now + 4800);
+        if (answer.line) say(answer.who, answer.line);
+        if (answer.gesture) cams[answer.who].react(answer.gesture);
+      });
     } else if (type === 'sesh:profile') {
       const profile = data as Pick<RoomView['members'][number], 'name' | 'avatar' | 'avatarColor'>;
       commit({
@@ -230,6 +249,7 @@ export async function startShowcase(stage: HTMLElement): Promise<void> {
   }
   async function command(playing: boolean, target?: number): Promise<void> {
     if (closed || frozen) return;
+    ++sceneId;
     desiredPlay = playing;
     const version = ++seekVersion;
     if (playing && video.ended && target === undefined) target = 0;
@@ -279,29 +299,32 @@ export async function startShowcase(stage: HTMLElement): Promise<void> {
         : ad
           ? 'End Ravi’s ad'
           : 'Recover Emma';
+    // Invalidate old responses even if the visitor ends and repeats a case.
+    const view = ++sceneId;
     if (ending) {
+      if (loss) cams.bun.reset();
       if (!active.size) {
-        cams[id].feel('relief', 1.5);
-        schedule(650, () => {
-          if (!active.size) cams.pip.feel('happy', 1.2);
+        schedule(750 + Math.random() * 500, () => {
+          if (sceneId !== view || active.size || now - lastReply < 1800) return;
+          say(id, cast.line(loss ? 'lost' : ad ? 'clear' : 'back'));
+          lastReply = now;
         });
       }
-      if (loss) say('bun', 'Back now. What did I miss?');
-      else if (!active.size) say(id, ad ? 'Ad’s over!' : 'Got it, thanks for waiting.');
-    } else if (loss) {
-      cams.pip.feel('disconnect', 1.4);
-      schedule(950, () => {
-        if (active.has(kind)) cams.dot.lookUp(1.3);
-      });
-    } else if (ad) {
-      cams.dot.lookUp(1.35);
-      say('dot', 'Quick ad on my end.');
     } else {
-      cams.mo.feel('buffering', 1.55);
-      schedule(620, () => {
-        if (active.has(kind)) cams.pip.lookUp(1.1);
+      // People need a moment to notice. The disconnected camera disappears.
+      const observer = loss ? 'pip' : id;
+      schedule(450 + Math.random() * 500, () => {
+        if (view === sceneId && active.has(kind)) cams[observer].react('notice');
       });
+      if (!loss) {
+        schedule(ad ? 1150 : 2200, () => {
+          if (view !== sceneId || !active.has(kind) || now - lastReply < 2200) return;
+          say(id, cast.line(ad ? 'ad' : 'buffering'));
+          lastReply = now;
+        });
+      }
     }
+    cast.quietUntil(now + 5500);
     describe();
   }
   function describe(): void {
@@ -319,32 +342,16 @@ export async function startShowcase(stage: HTMLElement): Promise<void> {
   function filmscript(): void {
     if (seeking || video.seeking || video.readyState < 2 || playback.paused) return;
     const frame = video.currentTime;
-    // Only react to a scene the viewer actually saw. Scrubbing past it
-    // doesn't trigger lines, and a replay has a different response.
-    if (clipTime < IMPACT && frame >= IMPACT && frame < IMPACT + 0.65 && !active.size) {
-      const replay = announced.has('impact');
-      announced.add('impact');
-      if (!replay) {
-        cams.pip.feel('surprise', 1.35);
-        cams.dot.lookUp(1.1);
-        schedule(400, () => {
-          if (!active.size && !seeking && video.currentTime >= IMPACT) cams.mo.laugh(1.55);
-        });
-        schedule(1400, () => {
-          if (active.size || seeking || video.currentTime < IMPACT) return;
-          say('bun', 'Wait, did you see that?');
-          speak('bun', 1.5);
-        });
-      } else {
-        cams.bun.laugh(1.6);
-        cams.mo.lookUp(1.25);
-      }
-    }
+    const beat = active.size ? undefined : cast.scene(clipTime, frame, now);
     clipTime = frame;
+    if (!beat) return;
+    if (beat.line) say(beat.who, beat.line);
+    if (beat.gesture === 'speak') speak(beat.who, 1.25);
+    else if (beat.gesture) cams[beat.who].react(beat.gesture);
   }
   function introduce(): void {
     schedule(900, () => {
-      if (!active.size) say('mo', 'Video?');
+      if (!active.size) say('mo', cast.line('video'));
       commit({
         ...room,
         rev: room.rev + 1,
@@ -367,24 +374,15 @@ export async function startShowcase(stage: HTMLElement): Promise<void> {
       if (callChosen || inCall || !made || box.classList.contains('chat-closed')) return;
       chat.contentDocument?.querySelector<HTMLButtonElement>('[data-action="join-video"]')?.click();
     });
-    schedule(3300, () => {
-      if (inCall && !active.size) {
-        cams.mo.feel('happy', 1.25);
-        speak('dot', 1.3);
-      }
-    });
-    schedule(6100, () => {
-      if (!active.size && desiredPlay && video.currentTime < IMPACT) {
-        say('dot', 'I love this part.');
-        cams.bun.lookUp(1.4);
-      }
-    });
   }
   async function reset(): Promise<void> {
     ++seekVersion;
     scenarios.reset();
     active.clear();
-    announced.clear();
+    ++sceneId;
+    ++turn;
+    lastReply = -Infinity;
+    cast.quietUntil(now + 3500);
     timers.length = 0;
     note.textContent = '';
     desiredPlay = true;
@@ -425,7 +423,7 @@ export async function startShowcase(stage: HTMLElement): Promise<void> {
         by: ME,
       },
     };
-    for (const cam of Object.values(cams)) cam.feel('neutral', 0);
+    for (const cam of Object.values(cams)) cam.reset();
     syncFeed();
     await browser.storage.local.set({
       'watchsesh-call-intent': null,
@@ -482,7 +480,7 @@ export async function startShowcase(stage: HTMLElement): Promise<void> {
     const wanted = started && visible && !closed && !frozen && tap.hidden && !document.hidden;
     if (running === wanted) return;
     running = wanted;
-    made?.setActive(wanted);
+    syncCameras();
     playback.setActive(wanted);
     cancelAnimationFrame(animation);
     if (wanted) {
@@ -558,6 +556,7 @@ export async function startShowcase(stage: HTMLElement): Promise<void> {
       const focused = document.activeElement;
       reveal.hidden = layout.kind === 'panel';
       box.classList.toggle('chat-closed', !reveal.hidden);
+      syncCameras();
       if (focused === chat && !reveal.hidden) reveal.focus();
       if (focused === reveal && reveal.hidden && !chat.inert) chat.focus();
     }
