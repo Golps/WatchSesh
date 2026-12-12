@@ -6,8 +6,9 @@
   import { toneFor } from '@watchsesh/shared';
   import ProfileAvatar from '../../components/ProfileAvatar.svelte';
   import ErrorCode from '../../components/ErrorCode.svelte';
-  import { Mic, MicOff, Phone, Video, VideoOff, Volume2, Crown } from '@lucide/svelte';
+  import { ChevronLeft, ChevronRight, Mic, MicOff, Phone, Video, VideoOff, Volume2, Crown } from '@lucide/svelte';
   import VolumeSlider from '../../components/VolumeSlider.svelte';
+  import { CALL_PAGE_SIZE } from '../../call/quality';
   import { trackAttachments } from '../../call/track-attachment';
   import { CallSession } from '../../call/call-session.svelte';
   import { useSesh } from '../../storage/extension-state.svelte';
@@ -48,7 +49,25 @@
         ]
       : [],
   );
-  const hasVideo = $derived(tiles.some(tile => tile.video !== null));
+  // Reserve the grid while new camera tracks arrive. The call session owns the
+  // selected page so the displayed tiles and the SFU subscriptions stay aligned.
+  const hasVideo = $derived(
+    !!call && (call.cameraOn || (!call.videoPaused && call.peers.some(peer => peer.cameraOn))),
+  );
+  const pageCount = $derived(Math.ceil(tiles.length / CALL_PAGE_SIZE));
+  const page = $derived(call?.videoPage ?? 0);
+  const start = $derived(page * CALL_PAGE_SIZE);
+  const visibleTiles = $derived(tiles.slice(start, start + CALL_PAGE_SIZE));
+  const speaker = $derived(
+    pageCount > 1 ? tiles.findIndex((tile, index) =>
+      (index < start || index >= start + CALL_PAGE_SIZE) &&
+      !tile.you && !tile.muted && call?.speaking.active.has(tile.id),
+    ) : -1,
+  );
+
+  function turnPage(by: number): void {
+    if (pageCount > 1) call?.setVideoPage((page + by + pageCount) % pageCount);
+  }
 
   onMount(() => {
     call = new CallSession({ withVideo });
@@ -158,8 +177,30 @@
       {/if}
     </div>
     {#if call.peers.length || hasVideo}
-      <ul class="grid" class:solo={tiles.length === 1} class:with-video={hasVideo}>
-        {#each tiles as tile (tile.id)}
+      {#if pageCount > 1}
+        <div class="call-pages">
+          {#if speaker >= 0}
+            <span class="speaker">
+              <Mic size={13} aria-label="Speaking" />
+              <span class="tile-name" title={tiles[speaker]?.name}>{tiles[speaker]?.name}</span>
+              <span>on page {Math.floor(speaker / CALL_PAGE_SIZE) + 1}</span>
+            </span>
+          {:else}
+            <span>Audio on all pages</span>
+          {/if}
+          <div class="pager" role="group" aria-label="Call pages">
+            <button type="button" class="quiet" aria-label="Previous call page" onclick={() => turnPage(-1)}>
+              <ChevronLeft size={16} aria-hidden="true" />
+            </button>
+            <span aria-live="polite" aria-atomic="true">{page + 1} / {pageCount}</span>
+            <button type="button" class="quiet" aria-label="Next call page" onclick={() => turnPage(1)}>
+              <ChevronRight size={16} aria-hidden="true" />
+            </button>
+          </div>
+        </div>
+      {/if}
+      <ul class="grid" class:solo={visibleTiles.length === 1} class:with-video={hasVideo} class:paged={pageCount > 1}>
+        {#each visibleTiles as tile (tile.id)}
           <li class={['tile', `tone-${toneFor(tile.name)}`, !tile.muted && call.speaking.active.has(tile.id) && 'speaking']} in:rise={{ y: 4, duration: 220 }} animate:flip={{ duration: prefersReducedMotion() ? 0 : 260, easing: easeOut }}>
             {#if tile.video}
               <!-- svelte-ignore a11y_media_has_caption -->
@@ -169,7 +210,7 @@
             {/if}
             <span class="label">
               {#if tile.muted}<MicOff size={11} strokeWidth={2} aria-label="Muted" />{/if}
-              {tile.you ? 'You' : tile.name}{#if tile.video && tile.id === background.current.room?.hostId}<Crown size={10} aria-label="Sesh host" />{/if}
+              <span class="tile-name" title={tile.name}>{tile.you ? 'You' : tile.name}</span>{#if tile.video && tile.id === background.current.room?.hostId}<Crown size={10} aria-label="Sesh host" />{/if}
             </span>
           </li>
         {/each}
@@ -209,6 +250,10 @@
 
   main {
     box-sizing: border-box;
+    /* The parent sizes the frame to at most 480px. Keep errors reachable too. */
+    max-height: 480px;
+    overflow-y: auto;
+    scrollbar-width: thin;
     padding: 12px 16px 8px;
     font-family: var(--font-body);
     font-weight: var(--weight-reading);
@@ -271,6 +316,11 @@
     gap: 10px;
   }
 
+  .grid.paged {
+    min-height: 86px;
+    align-content: center;
+  }
+  .grid.paged.with-video { min-height: 178px; }
   .grid.solo .tile {
     grid-column: 1 / -1;
     width: calc((100% - 10px) / 2);
@@ -353,6 +403,14 @@
     text-overflow: ellipsis;
   }
 
+  .tile-name {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .label :global(svg), .speaker :global(svg) { flex: none; }
+
   .controls {
     display: grid;
     grid-template-columns: 1fr 1.15fr 1fr;
@@ -392,6 +450,40 @@
     font-size: 12px;
     margin-bottom: 4px;
   }
+  .call-pages, .pager, .speaker {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    white-space: nowrap;
+  }
+  .call-pages {
+    justify-content: space-between;
+    margin-bottom: 6px;
+    font-size: 12px;
+    color: var(--muted);
+  }
+  .speaker { min-width: 0; }
+  @media (max-width: 279px) {
+    .call-pages { font-size: 11px; }
+    .pager { gap: 0; }
+  }
+  .speaker .tile-name { font-weight: 700; color: var(--text); }
+  .pager {
+    flex: none;
+    border-radius: 10px;
+    background: var(--sunk);
+    color: var(--text);
+    font-variant-numeric: tabular-nums;
+    font-weight: 700;
+  }
+  .pager button {
+    display: grid;
+    place-items: center;
+    width: 32px;
+    height: 32px;
+    padding: 0;
+    border-radius: inherit;
+  }
   .volume-toggle { height: 28px; padding: 0 8px; font-size: 12px; }
   @media (max-width: 339px) {
     main { padding-inline: 10px; }
@@ -427,10 +519,22 @@
   }
 
   /* Volume for each voice: who it is, then the same slider as everywhere else. */
-  .voices { display: flex; flex-direction: column; gap: 2px; margin: 0 0 10px; padding: 8px 8px 6px; border-radius: 12px; background: var(--sunk); }
-  .voice { display: grid; grid-template-columns: auto minmax(0, 64px) minmax(0, 1fr); align-items: center; gap: 8px; }
+  .voices {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    max-height: 116px;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+    margin: 0 0 10px;
+    padding: 8px 8px 6px;
+    border-radius: 12px;
+    background: var(--sunk);
+  }
+  .voice { flex: none; display: grid; grid-template-columns: auto minmax(0, 64px) minmax(0, 1fr); align-items: center; gap: 8px; }
   .voice-name { overflow: hidden; font-size: 12px; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
   .voices-hint { padding: 2px 2px 0; font-size: 11px; color: var(--muted); }
-  .control.volume-toggle.on { background: var(--hover-fill); color: var(--hover-text); }
+  .control.volume-toggle[aria-expanded='true'] { background: var(--hover-fill); color: var(--hover-text); }
   .enable-audio { width: 100%; padding: 8px; border-radius: 10px; margin-bottom: 12px; font-weight: 700; }
 </style>

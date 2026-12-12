@@ -172,6 +172,27 @@ test('remote pulls and layer updates stay within the current room; publishing an
       .priorityOrdering,
     'asciibetical',
   );
+  const original = calls;
+  // A full room with everyone publishing supports both a new client's
+  // selected cameras and a reconnecting older client's all-track pull.
+  calls = Array.from({ length: 9 }, (_, index) => ({
+    audio: { sessionId: `peer-${index}`, trackName: 'voice' },
+    video: { sessionId: `peer-${index}`, trackName: 'camera' },
+    muted: false,
+  }));
+  const voices = calls.map(({ audio }) => ({ ...audio, location: 'remote' }));
+  const cameras = calls.map(({ video }) => ({
+    ...video,
+    location: 'remote',
+    simulcast: { preferredRid: 'b' },
+  }));
+  for (const page of [cameras.slice(3, 7), cameras]) {
+    const tracks = [...voices, ...page];
+    assert.equal((await send('tracks/new', 'POST', { tracks })).status, 200);
+    const batch = forwarded.at(-1) as { tracks: unknown[] };
+    assert.equal(batch.tracks.length, tracks.length);
+  }
+  calls = original;
   const accepted = forwarded.length;
   for (const track of [
     { ...remote, sessionId: 'another-room' },

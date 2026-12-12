@@ -21,5 +21,5 @@ export function stillCams() {
       },
     ]),
   ) as unknown as Record<BotName, Cam>;
-  return { cams, frame: noop, theme: noop };
+  return { cams, frame: noop, theme: noop, dispose: noop };
 }

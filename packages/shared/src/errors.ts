@@ -1,3 +1,5 @@
+import { PLAYER_LIMIT } from './room';
+
 // Every error a person can see has a short code from this catalog. Screens
 // show only `message` with the code beside it; the website's /errors page
 // lists `cause` and `fix` so anyone can look a code up. Technical detail goes
@@ -31,7 +33,7 @@ export const ERRORS = {
   },
   J02: {
     message: 'This sesh is full.',
-    cause: 'A sesh holds 4 people.',
+    cause: `A sesh holds ${PLAYER_LIMIT} people, including the host.`,
     fix: 'Try again when someone leaves, or start your own sesh.',
   },
   J03: {

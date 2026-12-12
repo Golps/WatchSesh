@@ -152,10 +152,16 @@ export class Sesh {
    * Leaves the sesh. Closing its tab leaves too, the way people expect, but
    * the popup offers it back for a while in case the tab closed by mistake.
    */
-  leave(tabClosed = false): Promise<void> {
+  leave(tabClosed = false, expectedCode?: string): Promise<void> {
     return this.#run(async () => {
       const link = this.#link;
       const { room, membership } = await readSesh();
+      // A lobby may still show the previous room. A leave for it is already complete.
+      if (
+        expectedCode !== undefined &&
+        (membership?.code !== expectedCode || (link && link.code !== expectedCode))
+      )
+        return;
       if (link?.open) {
         // Detach before clearing local state so late room events cannot reopen it.
         // Keep the socket alive until the server acknowledges the departure.
@@ -325,10 +331,17 @@ export class Sesh {
   }
 
   /** A remote control press: starts from where the room is, not from any player. */
-  async remote(press: RemotePress): Promise<void> {
-    const { room } = await readSesh();
+  async remote(press: RemotePress, expectedCode: string): Promise<void> {
     const link = this.#link;
+    const { room, membership } = await readSesh();
     if (!room || !link?.open) throw new WatchSeshError('P03');
+    if (
+      link !== this.#link ||
+      link.code !== expectedCode ||
+      room.code !== expectedCode ||
+      membership?.code !== expectedCode
+    )
+      throw new WatchSeshError('J09');
     const line = room.timeline;
     const at = link.clock.now();
     const step = press === 'back' ? -SKIP_SEC : press === 'forward' ? SKIP_SEC : 0;

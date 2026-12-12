@@ -126,12 +126,36 @@ test('an owner creates a room and a guest joins with its code and chats', async 
   const guest = await browser.newContext({ baseURL: base.href, reducedMotion: 'reduce' });
   try {
     const friend = await guest.newPage();
+    await friend.setViewportSize({ width: 390, height: 600 });
     await friend.goto('/');
     await friend.locator('#hero-join-code').fill(code);
     await friend.getByRole('button', { name: 'Join', exact: true }).click();
     await friend.locator('#member-name').fill('Guest');
     await friend.locator('#submit-room').click();
     await expect(friend.locator('#room')).toBeVisible({ timeout: 15000 });
+    await expect(friend.locator('#tab-chat')).toHaveAttribute('aria-selected', 'true');
+    await expect(friend.locator('#chat-input')).toBeInViewport({ ratio: 1 });
+    await expect(friend.locator('#chat-input')).not.toBeFocused();
+    await friend.setViewportSize({ width: 320, height: 580 });
+    await expect(friend.locator('#leave')).toBeInViewport({ ratio: 1 });
+    await friend.setViewportSize({ width: 390, height: 600 });
+    await friend.locator('#tab-room').click();
+    await expect(friend.locator('#room-main')).toBeVisible();
+    await friend.locator('#tab-chat').click();
+    await expect(friend.locator('#invite-link')).toBeHidden();
+    await friend.evaluate(() => {
+      Object.defineProperty(navigator, 'clipboard', {
+        value: { writeText: () => Promise.reject(new Error('Clipboard unavailable')) },
+      });
+    });
+    await friend.locator('#copy-invite').click();
+    const manual = friend.locator('#manual-invite-link');
+    await expect(manual).toBeVisible();
+    await expect(manual).toHaveValue(invite.href);
+    await expect(manual).toHaveJSProperty('selectionStart', 0);
+    await expect(manual).toHaveJSProperty('selectionEnd', invite.href.length);
+    await friend.getByRole('button', { name: 'Done', exact: true }).click();
+    await expect(manual).toBeHidden();
     await friend.locator('#chat-input').fill('Ready to watch');
     await friend.locator('#chat-input').press('Enter');
     await expect(page.locator('#messages')).toContainText('Ready to watch');
@@ -145,23 +169,204 @@ test('an owner creates a room and a guest joins with its code and chats', async 
   }
 });
 
-test('a full invite can only be submitted on the server that issued it', async ({ page }) => {
-  const sockets: string[] = [];
-  page.on('websocket', (socket) => sockets.push(new URL(socket.url()).pathname));
+test('a full video room offers password-protected web chat only by choice', async ({
+  page,
+  browser,
+}) => {
+  if (!key) throw new Error('Use the local community server.');
+  await page.goto('/owner');
+  await page.getByLabel('Owner key').fill(key);
+  await page.getByRole('button', { name: 'Unlock' }).click();
+  await page.getByRole('button', { name: 'Create a room', exact: true }).click();
+  await page.locator('#member-name').fill('Host');
+  await page.locator('#video-url').fill('https://www.youtube.com/watch?v=aqz-KE-bpKQ');
+  await page.locator('#sesh-password').fill('chat-fixture');
+  await page.locator('#submit-room').click();
+  await expect(page.locator('#room')).toBeVisible({ timeout: 15000 });
+  const guest = await browser.newContext({ reducedMotion: 'reduce' });
+  try {
+    const friend = await guest.newPage();
+    let sockets = 0;
+    friend.on('websocket', () => sockets++);
+    await friend.setViewportSize({ width: 390, height: 600 });
+    // Only the extension's full-video response is simulated. Chat uses the local room.
+    await friend.addInitScript(() => {
+      let joins = 0;
+      window.addEventListener('message', (event) => {
+        if (event.source !== window || event.data?.source !== 'watchsesh:site') return;
+        const { command, id } = event.data;
+        if (command.do === 'join') document.documentElement.dataset['joins'] = String(++joins);
+        const status = { link: 'off', version: 'test', code: null, name: null, notice: null };
+        const answer = command.do === 'status' ? { ok: true, status } : { ok: false, code: 'J02' };
+        window.postMessage({ source: 'watchsesh:extension', id, answer }, location.origin);
+      });
+    });
+    await friend.goto(page.url());
+    const chat = friend.getByRole('button', { name: 'Join chat only' });
+    await expect(chat).toBeVisible();
+    expect(sockets).toBe(0);
+    await friend.locator('#member-name').fill('Guest');
+    await chat.click();
+    const password = friend.locator('#sesh-password');
+    await expect(password).toBeVisible();
+    await password.fill('chat-fixture');
+    await password.press('Enter');
+    await expect(friend.locator('#chat-input')).toBeVisible();
+    await expect(friend.locator('html')).toHaveAttribute('data-joins', '1');
+    await friend.locator('#chat-input').fill('Here for chat');
+    await friend.locator('#chat-input').press('Enter');
+    await expect(page.locator('#messages')).toContainText('Here for chat');
+  } finally {
+    await guest.close();
+  }
+});
+
+test('both join fields require review before opening an invite on another host', async ({
+  page,
+}) => {
+  const contacts: string[] = [];
+  const host = 'https://another.example:8443';
+  await page.route(host + '/**', async (route) => {
+    const request = route.request();
+    if (request.isNavigationRequest()) {
+      const url = new URL(request.url());
+      contacts.push(url.origin + url.pathname + url.search);
+    }
+    await route.fulfill({ contentType: 'text/html', body: 'Fixture host' });
+  });
+  page.on('websocket', () => contacts.push('room socket'));
+  page.on('request', (request) => {
+    if (request.url().split('#')[0]?.includes('ABC234DEFG')) contacts.push('room code sent');
+  });
   for (const path of ['/', '/join']) {
     await page.goto(path);
-    if (path === '/') {
-      await page.locator('#hero-join-code').fill('https://another.example/join#room=ABC234DEFG');
-      await page.getByRole('button', { name: 'Join', exact: true }).click();
-      await expect(page.locator('#hero-join-error')).toContainText('server it came from');
-    } else {
-      await page.locator('#member-name').fill('Guest');
-      await page.locator('#invite-code').fill('https://another.example/join#room=ABC234DEFG');
-      await page.locator('#submit-room').click();
-      await expect(page.locator('#form-error')).toContainText('server it came from');
-    }
+    const field = page.locator(path === '/' ? '#hero-join-code' : '#invite-code');
+    const invite = host + '/join/?room=abc23-4defg';
+    await field.fill(invite);
+    await field.press('Enter');
+    const dialog = page.locator('#review-invite');
+    await expect(dialog).toBeVisible();
+    await expect(dialog.locator('#invite-host')).toHaveText('another.example:8443');
+    await expect(dialog.getByRole('button', { name: 'Stay here' })).toBeFocused();
+    const link = dialog.getByRole('link', { name: 'Open invite' });
+    await expect(link).toHaveAttribute('href', host + '/join#room=ABC234DEFG');
+    await expect(link).toHaveAttribute('referrerpolicy', 'no-referrer');
+    await page.keyboard.press('Escape');
+    await expect(dialog).toBeHidden();
+    await expect(page).toHaveURL(new URL(path, base).href);
+    await expect(field).toHaveValue(invite);
+    expect(contacts).toEqual([]);
   }
-  expect(sockets).toEqual([]);
+  await page.locator('#invite-code').press('Enter');
+  await page.locator('#open-host-invite').click();
+  await expect(page).toHaveURL(host + '/join#room=ABC234DEFG');
+  expect(contacts).toEqual([host + '/join']);
+});
+
+test('invalid invite addresses stay put and a local link keeps the normal join flow', async ({
+  page,
+}) => {
+  await page.goto('/');
+  const field = page.locator('#hero-join-code');
+  for (const url of [
+    'http://another.example/join#room=ABC234DEFG',
+    'https://user@another.example/join#room=ABC234DEFG',
+    'https://another.example/other#room=ABC234DEFG',
+    'https://another.example/other/../join#room=ABC234DEFG',
+    'https://another.example/join?extra=1#room=ABC234DEFG',
+    'https://another.example/join#room=ABC234DEFG&room=ABC234DEFG',
+    'https://another.example/join#room=ABC',
+  ]) {
+    await field.fill(url);
+    await field.press('Enter');
+    await expect(field).toHaveAttribute('aria-invalid', 'true');
+    await expect(page.locator('#review-invite')).toBeHidden();
+  }
+  await field.fill(base.origin + '/join#room=ABC234DEFG');
+  await field.press('Enter');
+  await expect(page.locator('#member-name')).toBeVisible();
+  await expect(page.locator('#invite-code')).toHaveValue('ABC234DEFG');
+  await expect(page.locator('#join-fields')).toBeHidden();
+});
+
+for (const timing of ['early', 'late'] as const) {
+  test('direct room submission uses the ' + timing + ' bridge exactly once', async ({ page }) => {
+    let sockets = 0;
+    page.on('websocket', () => sockets++);
+    // Simulate a document_start marker or a bridge that missed the first status request.
+    await page.addInitScript((markerTiming) => {
+      const marker = 'data-watchsesh-extension';
+      if (markerTiming === 'early') {
+        const mark = () => {
+          if (!document.documentElement) return;
+          document.documentElement.setAttribute(marker, '');
+          observer.disconnect();
+        };
+        const observer = new MutationObserver(mark);
+        observer.observe(document, { childList: true });
+        mark();
+      }
+      const joins: string[] = [];
+      window.addEventListener('message', (event) => {
+        if (event.source !== window || event.data?.source !== 'watchsesh:site') return;
+        const { command, id } = event.data;
+        const root = document.documentElement;
+        if (command.do === 'status' && !root.hasAttribute(marker)) {
+          root.setAttribute(marker, '');
+          return;
+        }
+        const status = { link: 'off', version: 'test', code: null, name: null, notice: null };
+        if (command.do === 'join') {
+          joins.push([command.code, command.name, command.tab].join('/'));
+          root.dataset['joins'] = joins.join(' ');
+        }
+        const answer = command.do === 'status' ? { ok: true, status } : { ok: false, code: 'J15' };
+        window.postMessage({ source: 'watchsesh:extension', id, answer }, location.origin);
+      });
+    }, timing);
+    if (timing === 'early') {
+      await page.goto('/install');
+      await page.locator('#install-join-link').click();
+      await expect(page).toHaveURL(new URL('/join', base).href);
+    } else await page.goto('/join');
+    await page.locator('#invite-code').fill('ABC234DEFG');
+    await page.locator('#member-name').fill('Guest');
+    await page.locator('#room-form').evaluate((form: HTMLFormElement) => {
+      form.requestSubmit();
+      form.requestSubmit();
+    });
+    await expect(page.locator('#sesh-password')).toBeVisible();
+    await expect(page.locator('#submit-room')).toBeEnabled();
+    await expect(page.locator('html')).toHaveAttribute('data-joins', 'ABC234DEFG/Guest/here');
+    expect(sockets).toBe(0);
+  });
+}
+
+test('a changed room supersedes the pending status check and both install links', async ({
+  page,
+}) => {
+  await page.goto('/install#room=ABC234DEFG');
+  await page.evaluate(() => {
+    location.hash = 'room=ABC234DEFH';
+  });
+  for (const id of ['return-invite', 'install-join-link'])
+    await expect(page.locator('#' + id)).toHaveAttribute('href', /\/join#room=ABC234DEFH$/);
+  await page.evaluate(() => {
+    location.hash = '';
+  });
+  await expect(page.locator('#return-invite')).toBeHidden();
+  await expect(page.locator('#install-join-link')).toHaveAttribute('href', '/join');
+
+  await page.addInitScript(() => {
+    window.addEventListener('message', (event) => {
+      if (event.source !== window || event.data?.source !== 'watchsesh:site') return;
+      if (event.data.command.do === 'status' && location.hash === '#room=ABC234DEFG')
+        location.hash = 'room=ABC234DEFH';
+    });
+  });
+  await page.goto('/join#room=ABC234DEFG');
+  await expect(page.locator('#member-name')).toBeVisible();
+  await expect(page.locator('#invite-code')).toHaveValue('ABC234DEFH');
 });
 
 test('owner sign-in waits for its handler before accepting clicks or Enter', async ({ page }) => {
@@ -358,4 +563,68 @@ test('primary action text meets the contrast target in both themes', async ({ pa
     await expect(button).toBeFocused();
     await expect.poll(contrast).toBeGreaterThanOrEqual(4.5);
   }
+});
+
+test('desktop setup waits for a paired extension before offering synchronized playback', async ({
+  page,
+}) => {
+  await page.goto('/install#room=ABC234DEFG');
+  const guide = page.locator('#install-guide');
+  const join = guide.getByRole('button', { name: 'Join', exact: true });
+  await expect(join).toBeDisabled();
+  await page.locator('#install-next-step').click();
+  await expect(guide.getByRole('heading', { name: 'Connect to your host' })).toBeVisible();
+  await expect(guide.locator('.setup-address')).toContainText(base.host);
+  await page.getByRole('button', { name: 'Check connection' }).click();
+  await expect(page.locator('#install-status')).toContainText('No response yet');
+  await expect(join).toBeDisabled();
+
+  // Only an isolated status responder. The website must never initiate pairing or joining.
+  await page.evaluate(() => {
+    const commands: string[] = [];
+    window.addEventListener('message', (event) => {
+      if (event.source !== window || event.data?.source !== 'watchsesh:site') return;
+      commands.push(event.data.command.do);
+      document.documentElement.dataset['setupCommands'] = commands.join(' ');
+      const status = { link: 'off', version: 'test', code: null, name: null, notice: null };
+      window.postMessage(
+        { source: 'watchsesh:extension', id: event.data.id, answer: { ok: true, status } },
+        location.origin,
+      );
+    });
+    document.documentElement.setAttribute('data-watchsesh-extension', '');
+  });
+  await expect(guide.getByRole('heading', { name: 'You’re all set!' })).toBeVisible();
+  await expect(guide.getByRole('link', { name: 'Return to my room' })).toHaveAttribute(
+    'href',
+    /\/join#room=ABC234DEFG$/,
+  );
+  await expect(page.locator('#install-next-step')).toBeHidden();
+  await expect(page.locator('html')).toHaveAttribute('data-setup-commands', 'status');
+});
+
+test('mobile setup keeps the invitation and the chosen step through resizing', async ({ page }) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, 'userAgent', { value: 'Mobile Safari/604.1' });
+  });
+  await page.setViewportSize({ width: 382, height: 580 });
+  await page.goto('/install#room=ABC234DEFG');
+  await expect(page.locator('#install-guide')).toBeHidden();
+  await page.getByRole('button', { name: 'Show desktop instructions' }).click();
+  await expect(page.getByRole('tab', { name: 'Safari' })).toBeVisible();
+  const connect = page.getByRole('button', { name: 'Connect', exact: true });
+  await connect.click();
+  for (const width of [320, 382, 385, 594, 669, 768, 951]) {
+    await page.setViewportSize({ width, height: 580 });
+    await expect(connect).toHaveAttribute('aria-current', 'step');
+    await expect(page.getByRole('link', { name: 'Return to my room' })).toHaveAttribute(
+      'href',
+      /\/join#room=ABC234DEFG$/,
+    );
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+      width + 1,
+    );
+  }
+  await page.reload();
+  await expect(page.locator('#install-guide')).toBeHidden();
 });

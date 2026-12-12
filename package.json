@@ -23,6 +23,7 @@
     "build:all": "pnpm build",
     "deploy": "node scripts/deploy-community.mjs",
     "test": "tsx --test tests/*.test.ts",
+    "test:playback:stress": "WATCHSESH_ROOM_SEEDS=10000 WATCHSESH_SYNC_SEEDS=12000 tsx --test tests/playback-stress.test.ts tests/extension.test.ts",
     "test:integration": "node tests/self-host-run.mjs --playback",
     "prepare:release": "pnpm build",
     "safari:wrapper": "node scripts/safari-wrapper.mjs",

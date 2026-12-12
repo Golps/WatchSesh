@@ -28,8 +28,8 @@ const VIDEO_BYTES_PER_SEC = 22_000;
 export const USAGE_REPORT_EVERY = 5 * 60_000;
 
 /**
- * Estimated bytes per second the call service sends out for this room: every
- * published track goes to every other member in the call.
+ * Estimate as if every other member receives every track. New clients page
+ * cameras, but the room cannot assume all clients limit subscriptions.
  */
 export function callBytesPerSecond(members: Iterable<Pick<Member, 'call'>>): number {
   let listeners = 0;

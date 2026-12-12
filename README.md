@@ -17,7 +17,7 @@ The homepage demo uses the extension's chat and call components with fictional p
 
 ## Inside a watch party
 
-A room holds up to four people. Anyone in the room can control the video by default. The host can restrict playback controls, require an additional room password, or remove a member. Click a message to reply. When the host configures calls, each viewer can adjust other participants’ volume independently of the movie.
+Up to ten people can watch together, including the host. People who only use the website chat have a separate limit of ten. The first viewer to connect a player becomes the room host. Anyone in the room can control the video by default. The host can restrict playback controls, require an additional room password, or remove a member. Click a message to reply. When the server owner enables calls, all ten viewers can join. Browse four tiles per page and hear everyone across pages. Set each person’s volume independently of the movie.
 
 <table>
 <tr>

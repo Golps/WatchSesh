@@ -4,13 +4,13 @@ import alexUrl from './media/alex-loop.mp4';
 import emmaUrl from './media/emma-loop.mp4';
 import raviUrl from './media/ravi-loop.mp4';
 import { avatars } from './people-portraits';
-import type { Cam } from './cams';
+import { reactions, type Cam } from './cams';
 
 const ids = ['pip', 'bun', 'mo', 'dot'] as const;
 type Id = (typeof ids)[number];
 const clips = [mayaUrl, alexUrl, emmaUrl, raviUrl];
-const phases = [0, 1.35, 2.7, 3.9];
-const rates = [0.98, 1.02, 0.96, 1];
+const phases = [7.55, 1.35, 2.7, 1.8];
+const rates = [0.78, 1.02, 0.96, 0.87];
 
 async function source(url: string, loop: boolean): Promise<HTMLVideoElement> {
   const response = await fetch(url, { signal: AbortSignal.timeout(15_000) });
@@ -48,31 +48,40 @@ async function source(url: string, loop: boolean): Promise<HTMLVideoElement> {
 
 /** `needsTap`: the browser refused to start the camera loops without a tap. */
 export async function createCams(names: readonly Id[], _dark: boolean, needsTap: () => void) {
-  const loaded = await Promise.allSettled(clips.map((url) => source(url, true)));
-  if (loaded.some((item) => item.status === 'rejected')) {
-    for (const item of loaded) if (item.status === 'fulfilled') URL.revokeObjectURL(item.value.src);
-    throw new Error('Camera clips unavailable');
-  }
-  const videos = loaded.map((item) => (item as PromiseFulfilledResult<HTMLVideoElement>).value);
+  const calm = matchMedia('(prefers-reduced-motion: reduce)');
+  if (calm.matches || !HTMLCanvasElement.prototype.captureStream)
+    throw new Error('Use the still camera preview');
+  const loaded = await Promise.allSettled(
+    names.map((name) => source(clips[ids.indexOf(name)]!, true)),
+  );
+  const videos = loaded.flatMap((item) => (item.status === 'fulfilled' ? [item.value] : []));
+  const tracks: MediaStreamTrack[] = [];
   let requested = false;
   let active = false;
-  const calm = matchMedia('(prefers-reduced-motion: reduce)');
-  const states = names.map((name) => {
+  let suspended = false;
+  let disposed = false;
+
+  function setup(name: Id, index: number) {
     const canvas = document.createElement('canvas');
     canvas.width = 480;
     canvas.height = 270;
-    const context = canvas.getContext('2d')!;
+    const context = canvas.getContext('2d');
+    if (!context) throw new Error('Camera canvas unavailable');
+    const video = videos[index]!;
     const column = ids.indexOf(name);
-    const video = videos[column]!;
     video.currentTime = phases[column]!;
     video.playbackRate = rates[column]!;
-    const draw = () => {
-      if (video.readyState >= 2 && !video.seeking) context.drawImage(video, 0, 0, 480, 270);
+    const { nextFrame, ...gestures } = reactions(name, video);
+    const track = canvas.captureStream(24).getVideoTracks()[0];
+    if (!track) throw new Error('Camera track unavailable');
+    tracks.push(track);
+    return {
+      cam: { name, avatar: avatars[name], track, ...gestures } satisfies Cam,
+      draw() {
+        if (nextFrame()) context.drawImage(video, 0, 0, 480, 270);
+      },
     };
-    video.addEventListener('seeked', draw, { once: true });
-    draw();
-    return { name, canvas, draw, video, avatar: avatars[name] };
-  });
+  }
 
   function play(video: HTMLVideoElement): void {
     void video
@@ -86,58 +95,74 @@ export async function createCams(names: readonly Id[], _dark: boolean, needsTap:
         if (error.name === 'NotAllowedError') needsTap();
       });
   }
+
   function sync(): void {
-    active = requested && !document.hidden && !calm.matches;
-    if (active) {
-      for (const state of states) play(state.video);
-    } else {
-      for (const state of states) state.video.pause();
+    const next = requested && !disposed && !suspended && !document.hidden && !calm.matches;
+    if (next === active) return;
+    active = next;
+    for (const video of videos) {
+      if (active) play(video);
+      else video.pause();
     }
   }
 
-  const cams = Object.fromEntries(
-    states.map((state) => [
-      state.name,
-      {
-        name: state.name,
-        avatar: state.avatar,
-        track: state.canvas.captureStream(24).getVideoTracks()[0]!,
-        talk(_seconds: number) {},
-        feel(_expression: string, _seconds: number) {},
-        laugh(_seconds: number) {},
-        hop() {},
-        wave(_seconds: number) {},
-        lookUp(_seconds: number) {},
-      } satisfies Cam,
-    ]),
-  ) as Record<Id, Cam>;
-
-  window.addEventListener('pageshow', sync);
-  window.addEventListener('pagehide', (event) => {
-    if (event.persisted) {
-      active = false;
-      for (const video of videos) video.pause();
-      return;
-    }
-    window.removeEventListener('pageshow', sync);
-    for (const cam of Object.values(cams)) cam.track?.stop();
+  function hide(event: PageTransitionEvent): void {
+    if (!event.persisted) return dispose();
+    suspended = true;
+    sync();
+  }
+  function show(): void {
+    suspended = false;
+    sync();
+  }
+  function dispose(): void {
+    if (disposed) return;
+    disposed = true;
+    active = false;
+    window.removeEventListener('pageshow', show);
+    window.removeEventListener('pagehide', hide);
+    document.removeEventListener('visibilitychange', sync);
+    calm.removeEventListener('change', sync);
+    for (const track of tracks) track.stop();
     for (const video of videos) {
       video.pause();
       URL.revokeObjectURL(video.src);
+      video.removeAttribute('src');
+      video.load();
     }
-  });
+  }
+
+  let states: ReturnType<typeof setup>[];
+  try {
+    if (videos.length !== names.length) throw new Error('Camera clips unavailable');
+    states = names.map(setup);
+  } catch (error) {
+    dispose();
+    throw error;
+  }
+
+  const cams = Object.fromEntries(states.map(({ cam }) => [cam.name, cam])) as Record<Id, Cam>;
+  window.addEventListener('pageshow', show);
+  window.addEventListener('pagehide', hide);
+  document.addEventListener('visibilitychange', sync);
+  calm.addEventListener('change', sync);
 
   return {
     cams,
-    /** From a tap, which lets the browser start what it refused. */
-    tapToPlay: sync,
+    dispose,
+    tapToPlay() {
+      if (!active) return;
+      for (const video of videos) {
+        if (video.paused) play(video);
+      }
+    },
     setActive(next: boolean) {
-      if (requested === next) return;
       requested = next;
       sync();
     },
     theme(_nextDark: boolean) {},
     frame(_dt: number) {
+      if (!active) return;
       for (const state of states) state.draw();
     },
   };

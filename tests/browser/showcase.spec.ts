@@ -116,3 +116,158 @@ test('pause and resume control the film, cameras and chat script together', asyn
   await expect.poll(position).toBeGreaterThan(stoppedAt + 0.2);
   await expect.poll(cameraStates).toEqual([false, false, false, false]);
 });
+
+test('overlapping interruptions respect the last deliberate movie pause', async ({ page }) => {
+  await page.clock.install();
+  await page.goto('/#inside');
+  const movie = page.locator('.demo-show');
+  const paused = () => movie.evaluate((video: HTMLVideoElement) => video.paused);
+  const button = (name: string) => page.getByRole('button', { name, exact: true });
+  const status = page.frameLocator('.demo-chat').locator('.summary');
+  await expect.poll(paused, { timeout: 20_000 }).toBe(false);
+  // Hold the demo clock still while Playwright drives several real controls.
+  // Slow CI mustn't auto-recover Emma in the middle of the sequence.
+  await page.clock.pauseAt(new Date((await page.evaluate(() => Date.now())) + 500));
+  await button('Buffering').click();
+  await expect(status).toContainText('Waiting for video');
+  await expect.poll(paused).toBe(true);
+  await button('Ad break').click();
+  await expect(status).toContainText('Ravi’s watching an ad');
+  await button('Recover Emma').click();
+  await expect(status).toContainText('Ravi’s watching an ad');
+  await button('Pause movie').click();
+  await button('End Ravi’s ad').click();
+  await expect(status).toContainText('4 watching together');
+  await expect(button('Play movie')).toBeVisible();
+  expect(await paused()).toBe(true);
+  await button('Play movie').click();
+  await page.clock.resume();
+  await expect.poll(paused).toBe(false);
+});
+
+test('a disconnect preserves the seat before dropping and rejoining', async ({ page }) => {
+  test.setTimeout(55_000);
+  await page.goto('/#inside');
+  const status = page.frameLocator('.demo-chat').locator('.summary');
+  const loss = page.locator('[data-case="lost"]');
+  await expect(loss).toBeVisible({ timeout: 20_000 });
+  await loss.click();
+  await expect(status).toContainText('4 watching together');
+  await expect(status).toContainText('3 watching together', { timeout: 22_000 });
+  await expect(loss).toHaveAttribute('aria-pressed', 'false', { timeout: 10_000 });
+  await expect(status).toContainText('4 watching together');
+});
+
+test('the same live call and draft survive folding, rotation and narrow screens', async ({
+  page,
+}) => {
+  test.setTimeout(55_000);
+  await page.setViewportSize({ width: 382, height: 580 });
+  await page.goto('/#inside');
+  const panel = page.frameLocator('.demo-chat');
+  const call = panel.locator('iframe[src*="call.html"]');
+  await expect(call).toBeVisible({ timeout: 25_000 });
+  const frame = await call.elementHandle();
+  const draft = panel.getByRole('textbox', { name: 'Message', exact: true });
+  await draft.fill('Save my seat');
+  for (const [width, height] of [
+    // Safari 27.1 on iPhone Duo, with the browser bars expanded and collapsed.
+    [382, 618],
+    [594, 368],
+    [594, 406],
+    [669, 867],
+    [669, 902],
+    [951, 585],
+    [951, 620],
+    [385, 571],
+    [385, 609],
+    [382, 580],
+    [890, 626],
+    [626, 890],
+    [320, 640],
+    [390, 844],
+    [466, 678],
+  ] as const) {
+    await page.setViewportSize({ width, height });
+    await expect(draft).toHaveValue('Save my seat');
+    expect(await frame.evaluate((node) => node.isConnected)).toBe(true);
+    const layout = await page.evaluate(() => {
+      const player = document.querySelector('.demo-player')!.getBoundingClientRect();
+      const bounds = document.querySelector('.demo-chat')!.getBoundingClientRect();
+      const tools = document.querySelector('.demo-tools')!.getBoundingClientRect();
+      return {
+        closeToPlayer: tools.top >= player.bottom - 1 && tools.bottom <= bounds.top + 1,
+        stacked: bounds.top >= player.bottom - 1,
+        overflow: document.documentElement.scrollWidth - window.innerWidth,
+      };
+    });
+    expect(layout.stacked).toBe(width < 800);
+    if (width < 800) expect(layout.closeToPlayer).toBe(true);
+    expect(layout.overflow).toBeLessThanOrEqual(1);
+  }
+});
+
+test('reduced motion loads no film or camera footage before opting in', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 640 });
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  const clips: string[] = [];
+  page.on('request', (request) => {
+    if (new URL(request.url()).pathname.endsWith('.mp4')) clips.push(request.url());
+  });
+  await page.goto('/#inside');
+  await expect(page.locator('.demo-status')).toContainText('Reduced motion');
+  await expect(page.frameLocator('.demo-chat').locator('.summary')).toContainText('4 watching');
+  const status = await page.locator('.demo-status').boundingBox();
+  const tap = await page.locator('.demo-tap').boundingBox();
+  expect(status!.y + status!.height).toBeLessThanOrEqual(tap!.y);
+  const panel = page.frameLocator('.demo-chat');
+  await panel.getByRole('button', { name: 'Hide chat' }).click();
+  await page.getByRole('button', { name: 'Show chat' }).click();
+  await expect(panel.getByRole('textbox', { name: 'Message' })).toBeVisible();
+  expect(clips).toEqual([]);
+});
+
+test('reduced motion keeps the homepage robots on their still poster', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.goto('/');
+  const bots = page.locator('.bots');
+  await expect(bots).toBeVisible();
+  await expect(bots).not.toHaveClass(/\bis-live\b/);
+  await expect(bots.getByRole('button')).toHaveCount(0);
+  await expect(bots.locator('.bot-bubble')).toHaveCount(0);
+});
+
+test('homepage robots share one reply, change TV scenes and pause', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await page.goto('/');
+  const bots = page.locator('.bots');
+  await bots.scrollIntoViewIfNeeded();
+  const webgl = await page.evaluate(() => !!document.createElement('canvas').getContext('webgl2'));
+  test.skip(!webgl, 'The animated robots require WebGL 2.');
+  await expect(bots).toHaveClass(/\bis-live\b/, { timeout: 15_000 });
+  const button = (name: string) => bots.getByRole('button', { name, exact: true });
+  for (const name of ['Tap Pip', 'Tap Bun', 'Tap Mo']) await button(name).click();
+  await expect(bots.locator('.bot-bubble.is-on')).toHaveCount(1);
+  await button('Change TV scene').click();
+  await expect(bots).toHaveAttribute('data-sighting', /\S/);
+  await button('Pause robots').click();
+  await button('Resume robots').click();
+  await expect(button('Pause robots')).toBeVisible();
+});
+
+test('a failed film download offers a working way back to the demo', async ({ page }) => {
+  await page.route('**/media/tears-of-steel-*.mp4', (route) => route.abort(), { times: 1 });
+  await page.goto('/#inside');
+  const film = page.locator('.demo-show');
+  await film.scrollIntoViewIfNeeded();
+  await expect(page.locator('.demo-status')).toContainText('Playback unavailable');
+  await Promise.all([
+    page.waitForEvent('domcontentloaded'),
+    page.getByRole('button', { name: 'Reload page' }).click(),
+  ]);
+  await film.scrollIntoViewIfNeeded();
+  await expect
+    .poll(() => film.evaluate((v: HTMLVideoElement) => v.currentTime), { timeout: 20_000 })
+    .toBeGreaterThan(0);
+  await expect(page.locator('.demo-status')).toBeHidden();
+});

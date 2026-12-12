@@ -32,9 +32,12 @@
   } = $props();
 
   const members = $derived(room?.members ?? []);
+  const playerLimit = $derived(room?.playerLimit ?? 4);
   const ordered = $derived([...members.filter(m => m.id === me), ...members.filter(m => m.id !== me)]);
   let width = $state(0);
-  const visible = $derived(ordered.slice(0, width > 0 && width <= 300 ? 1 : 4));
+  // Reserve a slot for the whole roster without squeezing the playback status.
+  const slots = $derived(width <= 300 ? 2 : width < 324 ? 3 : width < 350 ? 4 : 5);
+  const visible = $derived(ordered.slice(0, ordered.length > slots ? slots - 1 : slots));
   const more = $derived(members.length - visible.length);
   const status = $derived(playbackStatus(room, me, reconnecting));
 
@@ -105,7 +108,7 @@
       {/each}
       {#if more > 0}
         <button type="button" class="avatar more" data-action="people"
-          aria-label={`Show everyone in this sesh, ${more} more`} aria-haspopup="dialog"
+          aria-label={`Show everyone in this sesh, ${members.length} people`} aria-haspopup="dialog"
           onclick={onpeople}>+{more}</button>
       {/if}
     </div>
@@ -130,6 +133,15 @@
     </div>
     {#if menu === 'invite'}
       <div class="room-code">Room code <strong>{code}</strong></div>
+      {#if room && !reconnecting}
+        <p class="capacity" role="status">
+          {#if members.length >= playerLimit}
+            All {playerLimit} spots are taken. The link still opens the website chat.
+          {:else}
+            {members.length} of {playerLimit} viewing spots taken
+          {/if}
+        </p>
+      {/if}
       <button type="button" class="raised marigold copy" onclick={copyInvite}>
         {#if copied}<Check size={16} aria-hidden="true" />{:else}<Copy size={16} aria-hidden="true" />{/if}
         <span aria-live="polite">{copied ? 'Link copied' : 'Copy invite link'}</span>
@@ -205,7 +217,7 @@
   }
   .summary strong { font-weight: 750; font-size: 14px; }
   .summary span { color: var(--muted); font-size: 12.5px; }
-  /* A sesh's people sit as one overlapping stack, so four of them fit beside the tools. */
+  /* Keep the avatar stack and the roster button on a single line. */
   .avatars {
     display: flex;
     flex: none;
@@ -330,6 +342,7 @@
   .sharing { gap: 16px; padding: 12px 14px 16px; }
   .room-code { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 18px; color: var(--muted); }
   .room-code strong { font: 700 15px var(--font-mono); letter-spacing: 0.05em; color: var(--text); user-select: all; }
+  .capacity { margin-top: -8px; color: var(--muted); }
   .copy { justify-content: center; min-height: 36px; }
   [role="alert"] { color: var(--danger); }
 </style>

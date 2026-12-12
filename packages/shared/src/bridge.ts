@@ -18,11 +18,13 @@ export const BRIDGE_SOURCES = { site: 'watchsesh:site', extension: 'watchsesh:ex
  */
 export const BRIDGE_MARK = 'data-watchsesh-extension';
 
+const roomCode = z.string().refine(isSeshCode);
+
 export const siteCommandSchema = z.discriminatedUnion('do', [
   z.object({ do: z.literal('status') }),
   z.object({
     do: z.literal('join'),
-    code: z.string().refine(isSeshCode),
+    code: roomCode,
     password: sessionPasswordSchema.optional(),
     // Saved as this browser's name; left out to use the name saved before.
     name: z.string().trim().min(1).max(NAME_MAX).optional(),
@@ -30,14 +32,20 @@ export const siteCommandSchema = z.discriminatedUnion('do', [
     // invite), and 'new' opens one.
     tab: z.enum(['here', 'new']),
   }),
-  z.object({ do: z.literal('leave') }),
-  z.object({ do: z.literal('remote'), press: z.enum(['play', 'pause', 'back', 'forward']) }),
+  z.object({ do: z.literal('leave'), code: roomCode }),
+  z.object({
+    do: z.literal('remote'),
+    code: roomCode,
+    press: z.enum(['play', 'pause', 'back', 'forward']),
+  }),
 ]);
 
 export type SiteCommand = z.output<typeof siteCommandSchema>;
 
 export type ExtensionStatus = {
   readonly version: string;
+  /** Older extensions strip the code and act on whichever room is open. */
+  readonly roomControls?: true;
   readonly link: 'off' | 'reconnecting' | 'live';
   readonly code: string | null;
   readonly notice: ErrorCode | null;

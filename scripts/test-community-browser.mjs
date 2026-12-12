@@ -313,7 +313,11 @@ try {
       joined.ok && joined.status.code === instance.code,
       'Guest should join with this room invitation.',
     );
-    assert.equal((await send({ do: 'leave' })).ok, true);
+    assert.equal(joined.status.roomControls, true);
+    // A delayed click in the previous room cannot close this one.
+    assert.equal((await send({ do: 'leave', code: fixtureCode[1 - index] })).ok, true);
+    assert.equal((await send({ do: 'status' })).status.code, instance.code);
+    assert.equal((await send({ do: 'leave', code: instance.code })).ok, true);
     assert.ok(
       instance.access.length > 0 && instance.access.every((credential) => credential === null),
     );
@@ -329,7 +333,7 @@ try {
       await expect
         .poll(async () => (await send({ do: 'status' })).status?.code)
         .toBe(fixtureCode[index]);
-      assert.equal((await send({ do: 'leave' })).ok, true);
+      assert.equal((await send({ do: 'leave', code: instance.code })).ok, true);
       const popup = await pop();
       await expect(popup.getByRole('button', { name: 'Join', exact: true })).toBeVisible();
       const foreign = origins[1] + '/join#room=' + fixtureCode[1];
@@ -377,7 +381,7 @@ try {
       await expect(
         video.frameLocator('iframe[src*="chat.html"]').getByPlaceholder('Message the sesh'),
       ).toBeVisible();
-      assert.equal((await send({ do: 'leave' })).ok, true);
+      assert.equal((await send({ do: 'leave', code: owned })).ok, true);
     }
     previous = host;
     console.log(

@@ -2,10 +2,12 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   CUE_LIMIT,
+  PLAYER_LIMIT,
   RECONNECT_GRACE,
   openRoom,
   step,
   type Room,
+  type RoomView,
 } from '../packages/shared/src/index';
 import { newSeat, SOCKETS_PER_ROOM, WATCHERS_PER_ROOM } from '../apps/server/src/seat';
 import { FakeSocket, roomWith, type Inspect } from './helpers/fake-room';
@@ -82,6 +84,83 @@ test('website viewers are capped so players coming back always fit', async () =>
   });
   // Someone already watching can ask again (a refresh of what they see).
   assert.equal((await send(server, sockets[1]!, 'watch', watch))?.['ok'], true);
+});
+
+test('a full room reserves the tenth seat and keeps all ten players on one clock', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: 100_000 });
+  const { server, socket: host, sockets, stored } = await roomWith({ now: allowed });
+  const room = () => (stored.get('sesh') as { room: Room }).room;
+  const join = (peer: FakeSocket, token?: string) =>
+    send(server, peer, 'join', { code: 'QA234DEFGH', name: peer.id, token });
+  const connect = async (name: string) => {
+    const peer = new FakeSocket(newSeat(Date.now()), name);
+    sockets.push(peer);
+    await server.onConnect(peer as never);
+    return peer;
+  };
+  const players = [host];
+  for (let i = 1; i <= 8; i++) {
+    const guest = await connect(`Guest ${i}`);
+    assert.equal((await join(guest))?.['ok'], true);
+    players.push(guest);
+  }
+  // Both requests arrive before the tenth player's join finishes storing.
+  const last = await connect('Guest 9');
+  const extra = await connect('Extra');
+  const [accepted, refused] = await Promise.all([join(last), join(extra)]);
+  assert.ok(accepted?.['ok']);
+  assert.equal(refused?.['code'], 'J02');
+  assert.equal(extra.state.memberId, null);
+  const { memberId, token } = accepted['value'] as { memberId: string; token: string };
+  last.readyState = 3;
+  await server.onClose(last as never);
+  assert.equal((await join(extra))?.['code'], 'J02');
+  const back = await connect('Returning');
+  assert.equal((await join(back, token))?.['ok'], true);
+  assert.equal(back.state.memberId, memberId);
+  assert.equal(room().members.length, PLAYER_LIMIT);
+  players.push(back);
+
+  // The last acknowledgement and the slowest link both matter, even after a rejoin.
+  await send(server, back, 'measure', { roundTrip: 1_200 });
+  await send(server, host, 'intent', {
+    mediaId: '1',
+    pos: 90,
+    playing: true,
+    rolling: false,
+    at: Date.now(),
+  });
+  const { seq } = room().timeline;
+  for (const peer of players.slice(0, -1)) await send(server, peer, 'ready', { seq });
+  assert.equal(room().timeline.hold, true);
+  await send(server, back, 'ready', { seq });
+  const start = room().timeline;
+  assert.equal(start.rate, 1);
+  assert.equal(start.at, Date.now() + 900);
+  for (const peer of players) {
+    const event = peer.sent.findLast((frame) => frame['ev'] === 'timeline');
+    assert.deepEqual(event?.['timeline'], start);
+  }
+
+  t.mock.timers.tick(1_900);
+  await send(server, back, 'wait', { wait: 'ad' });
+  await send(server, players[1]!, 'wait', { wait: 'buffering' });
+  t.mock.timers.tick(2_000);
+  await send(server, back, 'wait', { wait: null });
+  assert.equal(room().timeline.hold, true);
+  await send(server, players[1]!, 'wait', { wait: null });
+  const resumed = room().timeline;
+  assert.equal(resumed.rate, 1);
+  assert.equal(resumed.pos, 91);
+  assert.equal(resumed.at, Date.now() + 900);
+  for (const peer of players) {
+    const event = peer.sent.findLast((frame) => frame['ev'] === 'room');
+    assert.deepEqual((event?.['room'] as RoomView | undefined)?.timeline, resumed);
+  }
+  assert.equal(
+    extra.sent.some((frame) => frame['ev']),
+    false,
+  );
 });
 
 test('a join that cannot be saved leaves the connection as it was', async () => {

@@ -1,11 +1,24 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { renderSeo, seoArtifacts } from '../apps/web/seo';
+import { renderSeo, seoArtifacts, seoPlugin } from '../apps/web/seo';
 
 const html =
   '<html><head><title>Old title</title><meta name="description" content="Old description" /></head><body data-view="home"><section id="home"></section><section id="install" hidden></section><section id="privacy" hidden></section><section id="errors" hidden></section></body></html>';
 const headers =
   '/*\n  X-Content-Type-Options: nosniff\n/check\n  Content-Type: text/html; charset=utf-8\n  Content-Disposition: inline\n';
+
+test('demo frames retain their own titles and noindex directive', async () => {
+  const transform = seoPlugin('https://watch.example').transformIndexHtml;
+  assert.ok(typeof transform === 'function');
+  for (const name of ['chat', 'call']) {
+    const path = `/demo/${name}.html`;
+    const frame = `<head><meta name="robots" content="noindex" /><title>${name}</title></head>`;
+    assert.equal(await transform(frame, { path, filename: path }), frame);
+  }
+  const homepage = await transform(html, { path: '/index.html', filename: 'index.html' });
+  assert.ok(typeof homepage === 'string');
+  assert.ok(homepage.includes('<title>WatchSesh — Movie night. From anywhere.</title>'));
+});
 
 test('non-indexed pages expose rich previews while every page remains noindex', () => {
   for (const path of ['/', '/install', '/privacy', '/errors'] as const) {

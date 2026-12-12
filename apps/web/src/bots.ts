@@ -33,7 +33,6 @@ import {
   type Texture,
 } from 'three';
 import {
-  bag,
   blob,
   BOTS,
   buildFigure,
@@ -49,8 +48,9 @@ import {
   type Figure,
   type Spring,
 } from './bot-kit';
-import { AGAIN, EXCHANGES, HELLO, MOMENTS, NAMES, NOTICE } from './bot-lines';
-import { drawDrive, DRIVE_HEIGHT, type Screen } from './drive';
+import { AGAIN, HELLO, MOMENTS, NAMES, NOTICE, type Exchange } from './bot-lines';
+import { bag, FrameClock, program } from './bot-program';
+import { drawDrive, DRIVE_HEIGHT, type Screen, type Sighting } from './drive';
 
 type Expression = 'normal' | 'happy' | 'wow' | 'sleepy' | 'asleep';
 type Gaze = 'tv' | 'camera' | 'kernel' | Bot;
@@ -64,7 +64,6 @@ interface Bubble {
 interface Bot extends Figure {
   shadow: Mesh;
   shadowSize: [number, number];
-  hit: Mesh;
   bubble: Bubble;
   headTop: number;
   yaw: Spring;
@@ -262,13 +261,13 @@ export function startBots(stage: HTMLElement): void {
   rug.add(rugEdge, rugTop);
 
   /* ---------- Retro TV with an animated screen ---------- */
-  // The screen is drawn in 320x248 units (the glass aspect) at a higher resolution so it stays sharp.
+  // The glass is about a sixth of the room. One texel per design unit
+  // already oversamples this tiny picture, even on a high-density screen.
   const SW = 320;
   const SH = DRIVE_HEIGHT;
-  const SCALE = 2;
   const screenCanvas = document.createElement('canvas');
-  screenCanvas.width = SW * SCALE;
-  screenCanvas.height = SH * SCALE;
+  screenCanvas.width = SW;
+  screenCanvas.height = SH;
   const sctx = screenCanvas.getContext('2d')!;
   const screenTex = new CanvasTexture(screenCanvas);
   screenTex.colorSpace = SRGBColorSpace;
@@ -282,6 +281,8 @@ export function startBots(stage: HTMLElement): void {
     night: false,
     flash: 9,
     scroll: 0,
+    progress: 0,
+    sighting: null as Sighting | null,
     acc: 1,
     light: new Color(),
     screenWorld: new Vector3(),
@@ -340,7 +341,6 @@ export function startBots(stage: HTMLElement): void {
   const TV_SCREEN: Screen = { width: SW, glass: true, pauseCard: '41:07' };
   function drawScreen(time: number): void {
     sctx.save();
-    sctx.scale(SCALE, SCALE);
     drawDrive(sctx, TV_SCREEN, time, tv);
     sctx.restore();
     screenTex.needsUpdate = true;
@@ -357,13 +357,9 @@ export function startBots(stage: HTMLElement): void {
     const rootGroup = figure.root;
     rootGroup.position.set(...pos);
     scene.add(rootGroup);
-    const { bw, bd, bh, hh } = figure.size;
+    const { bw, bd, hh } = figure.size;
     const shadowSize: [number, number] = [bw * 1.5, bd * 1.6];
     const shadow = blobShadow(rootGroup, ...shadowSize);
-    const hit = new Mesh(new SphereGeometry(0.6, 8, 6), new MeshBasicMaterial());
-    hit.visible = false;
-    hit.position.y = bh + 0.25;
-    rootGroup.add(hit);
     // Face the TV, but cheat toward the camera so their faces show.
     rootGroup.rotation.y =
       Math.atan2(tvGroup.position.x - pos[0], tvGroup.position.z - pos[2]) * 0.42;
@@ -378,7 +374,6 @@ export function startBots(stage: HTMLElement): void {
       ...figure,
       shadow,
       shadowSize,
-      hit,
       bubble: { el, inner, hideAt: -1 },
       headTop: hh + 0.32,
       yaw: still(),
@@ -403,7 +398,6 @@ export function startBots(stage: HTMLElement): void {
       blinkAt: -9,
       phase: Math.random() * 10,
     };
-    hit.userData.bot = bot;
     return bot;
   }
   const bots = SPOTS.map(makeBot);
@@ -451,7 +445,6 @@ export function startBots(stage: HTMLElement): void {
   }
 
   /* ---------- Environment map: a warm studio, built procedurally ---------- */
-  const pmrem = new PMREMGenerator(renderer);
   const envs = new Map<boolean, Texture>();
   function envFor(dark: boolean): Texture {
     const cached = envs.get(dark);
@@ -488,7 +481,15 @@ export function startBots(stage: HTMLElement): void {
     panel(7, 4, [4, 6, 6], '#ffffff', dark ? 0.6 : 2.4);
     panel(4, 3, [-7, 1.5, 3], '#f7b23e', dark ? 1.6 : 1.2);
     if (dark) panel(5, 3, [-3, 4, -7], '#8fb6dc', 1.2);
-    const texture = pmrem.fromScene(s, 0.04).texture;
+    const pmrem = new PMREMGenerator(renderer);
+    const texture = pmrem.fromScene(s, 0.04, 0.1, 100, { size: 64 }).texture;
+    pmrem.dispose();
+    s.traverse((object) => {
+      if (object instanceof Mesh) {
+        object.geometry.dispose();
+        object.material.dispose();
+      }
+    });
     envs.set(dark, texture);
     return texture;
   }
@@ -525,7 +526,6 @@ export function startBots(stage: HTMLElement): void {
     }
     scene.environment = envFor(dark);
     for (const m of toyMats) m.envMapIntensity = dark ? 0.7 : 0.4;
-    if (!running) renderFrame();
   }
 
   /* ---------- Pointer: eyes follow the cursor anywhere on the page ---------- */
@@ -538,6 +538,7 @@ export function startBots(stage: HTMLElement): void {
   addEventListener(
     'pointermove',
     (event) => {
+      if (!running || event.pointerType === 'touch') return;
       pointer.x = event.clientX;
       pointer.y = event.clientY;
       pointer.at = performance.now();
@@ -546,27 +547,74 @@ export function startBots(stage: HTMLElement): void {
   );
   const ndcFrom = (cx: number, cy: number) =>
     ndc.set(((cx - rect.left) / rect.width) * 2 - 1, -((cy - rect.top) / rect.height) * 2 + 1);
-  function botAt(event: PointerEvent | MouseEvent): Bot | undefined {
-    rect = canvas!.getBoundingClientRect();
-    ndcFrom(event.clientX, event.clientY);
-    ray.setFromCamera(ndc, camera);
-    return ray.intersectObjects(bots.map((b) => b.hit))[0]?.object.userData.bot as Bot | undefined;
-  }
-  canvas.addEventListener('pointermove', (event) =>
-    canvas.classList.toggle('is-hover', !!botAt(event)),
-  );
-  canvas.addEventListener('click', (event) => {
-    const bot = botAt(event);
-    if (bot) boop(bot);
+  // Real controls work with touch, switch access and the keyboard. Their
+  // bounds follow the projected resting positions, never the bouncing heads.
+  const pause = stage.querySelector<HTMLButtonElement>('.bot-pause')!;
+  const answer = stage.querySelector<HTMLElement>('.bot-answer')!;
+  const hint = stage.querySelector<HTMLElement>('.bots-tip span')!;
+  const choices = [null, ...bots].map((bot) => {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'bot-target';
+    button.setAttribute('aria-label', bot ? 'Tap ' + NAMES[bot.name] : 'Change TV scene');
+    stage.insertBefore(button, layer);
+    button.addEventListener('click', () => {
+      if (!running) return;
+      interrupt();
+      if (bot) {
+        boop(bot);
+        nextAt = time + rand(3.1, 4.2);
+        answer.textContent = NAMES[bot.name] + ' says ' + bot.bubble.inner.textContent;
+      } else {
+        nextAt = time + television() + rand(1.1, 2.2);
+        answer.textContent = 'On TV now, ' + tv.sighting;
+      }
+    });
+    const center = (bot?.root ?? tvGroup).position.clone();
+    center.y += bot ? bot.size.bh + 0.22 : 0.81;
+    if (bot) center.z += 0.2;
+    else center.z += 0.35;
+    return { button, center, bot };
   });
 
   /* ---------- Behaviour ---------- */
   let time = 0;
   const queue: { at: number; fn: () => void }[] = [];
-  const later = (delay: number, fn: () => void) => queue.push({ at: time + delay, fn });
+  const later = (delay: number, fn: () => void) => {
+    const at = time + delay;
+    let i = queue.length;
+    while (i && queue[i - 1]!.at > at) i--;
+    queue.splice(i, 0, { at, fn });
+  };
+  let nextAt = 0.9;
+  let activeUntil = 0;
+  const show = program();
+  function interrupt(): void {
+    // A tap takes the floor. Cancel stale replies, restore held props and
+    // release a scripted pause, including one interrupted midway through.
+    queue.length = 0;
+    tv.paused = false;
+    tv.acc = 1;
+    activeUntil = time + 1.8;
+    kernelState.onLand = null;
+    for (const bot of bots) {
+      bot.look = 'tv';
+      bot.tiltTarget = 0;
+      bot.expr = 'normal';
+      bot.waveUntil = bot.laughUntil = bot.talkUntil = 0;
+      bot.bubble.hideAt = -1;
+      bot.bubble.el.classList.remove('is-on');
+    }
+  }
   let syncPulse = 0;
 
   function say(bot: Bot, text: string, duration = 1.6, loud = false): void {
+    // A single readable bubble fits even on a folded phone.
+    for (const other of bots) {
+      if (other === bot || other.bubble.hideAt < 0) continue;
+      other.bubble.el.classList.remove('is-on');
+      other.bubble.hideAt = -1;
+    }
     const { el, inner } = bot.bubble;
     const [before, after] = text.split('{heart}');
     inner.replaceChildren(before ?? '');
@@ -593,34 +641,43 @@ export function startBots(stage: HTMLElement): void {
   /* ---------- Taps ---------- */
   const hello = new Map(bots.map((b) => [b, bag(HELLO[b.name as keyof typeof HELLO])]));
   const notice = new Map(bots.map((b) => [b, bag(NOTICE[b.name as keyof typeof NOTICE])]));
+  const repeat = new Map(bots.map((b) => [b, bag(AGAIN[b.name as keyof typeof AGAIN])]));
+  let lastTap: Bot | null = null;
   function boop(bot: Bot): void {
     // Quick taps on the same bot build into a little bit of their own.
-    const streak = time - bot.boopAt < 2.2 ? bot.boops + 1 : 1;
+    const streak = lastTap === bot && time - bot.boopAt < 2.2 ? bot.boops + 1 : 1;
+    lastTap = bot;
     bot.boops = streak;
     bot.boopAt = time;
     hop(bot, 2.6 + Math.min(streak - 1, 3) * 0.2);
     bot.look = 'camera';
-    const again = AGAIN[bot.name as keyof typeof AGAIN];
     if (streak === 1) {
       setExpr(bot, 'happy', 1.4);
       say1(bot, hello.get(bot)!, 1.5);
-      if (Math.random() < 0.35) {
+      if (Math.random() < 0.45) {
         const friend = pick(others(bot));
-        later(0.7, () => {
+        later(1.4, () => {
           friend.look = bot;
           say1(friend, notice.get(friend)!, 1.4);
           setExpr(friend, 'happy', 1.2);
         });
-        later(2.4, () => {
+        later(2.95, () => {
           if (friend.look === bot) friend.look = 'tv';
         });
       }
     } else {
-      const line = again[streak - 2] ?? hello.get(bot)!();
-      say(bot, line, 1.4);
+      say1(bot, repeat.get(bot)!, 1.4);
       // Mo gets drier the more you tap; the others just get happier.
       setExpr(bot, bot === mo && streak >= 3 && streak <= 5 ? 'sleepy' : 'happy', 1.4);
-      if (bot === bun && streak === 3) popKernel();
+      if (bot === bun && streak % 3 === 0) popKernel();
+      if (streak % 5 === 0) {
+        syncPulse = 1;
+        for (const friend of others(bot)) {
+          friend.look = bot;
+          later(rand(0.14, 0.5), () => hop(friend, 1.7));
+          later(1.7, () => (friend.look = 'tv'));
+        }
+      }
     }
     later(1.8, () => {
       if (bot.look === 'camera' && time - bot.boopAt >= 1.7) bot.look = 'tv';
@@ -632,10 +689,21 @@ export function startBots(stage: HTMLElement): void {
     keyof typeof MOMENTS,
     () => string
   >;
-  const nextExchange = bag(EXCHANGES);
-
-  function chatBeat(): number {
-    const ex = nextExchange();
+  function television(): number {
+    lastTap = null;
+    const { sighting, dialogue } = show.tune();
+    tv.sighting = sighting;
+    stage.dataset.sighting = sighting;
+    tv.progress = 0;
+    tv.acc = 1;
+    const observer = byName(dialogue.by);
+    lookAll('tv');
+    setExpr(observer, 'wow', 0.85);
+    later(0.55, () => hop(observer, 1.45));
+    later(0.75, () => chatBeat(dialogue));
+    return 6.6;
+  }
+  function chatBeat(ex: Exchange): number {
     const speaker = byName(ex.by);
     const listener = byName(ex.to);
     const third = others(speaker, listener)[0]!;
@@ -709,6 +777,7 @@ export function startBots(stage: HTMLElement): void {
     say1(asker, moment.pauseAsk, 1.4);
     later(1.0, () => {
       tv.paused = true;
+      tv.acc = 1;
       syncPulse = 1;
       lookAll('tv');
     });
@@ -816,31 +885,34 @@ export function startBots(stage: HTMLElement): void {
     later(4.6, () => lookAll('tv'));
     return 5;
   }
+  const greeter = bag(bots);
   function helloBeat(): number {
+    const first = greeter();
+    const second = pick(others(first));
+    const third = others(first, second)[0]!;
     lookAll('camera');
-    later(0.2, () => say(pip, 'psst', 1.2));
-    later(1.0, () => say(bun, 'hey, you!', 1.3));
-    later(1.9, () => {
-      say1(mo, moment.hello, 1.5);
+    later(0.1, () => say1(first, hello.get(first)!, 1.3));
+    later(1.5, () => say1(second, notice.get(second)!, 1.3));
+    later(2.9, () => {
+      say1(third, moment.hello, 1.5);
       for (const b of bots) setExpr(b, 'happy', 1.6);
     });
-    later(3.6, () => lookAll('tv'));
-    return 4;
+    later(4.5, () => lookAll('tv'));
+    return 4.8;
   }
-  // Each round plays every kind of scene once, in a fresh order, between plenty of chat.
-  const BEATS = [chatBeat, chatBeat, chatBeat, chatBeat, chatBeat, chatBeat];
-  const nextBeatKind = bag([
-    ...BEATS,
-    twistBeat,
-    pauseBeat,
-    tossBeat,
-    dozeBeat,
-    danceBeat,
-    helloBeat,
-  ]);
+  const games = {
+    twist: twistBeat,
+    pause: pauseBeat,
+    toss: tossBeat,
+    doze: dozeBeat,
+    dance: danceBeat,
+    hello: helloBeat,
+  };
   function nextBeat(): void {
-    const duration = nextBeatKind()();
-    later(duration + rand(1.0, 2.4), nextBeat);
+    const beat = show.next();
+    const duration =
+      beat === 'tv' ? television() : beat === 'chat' ? chatBeat(show.exchange()) : games[beat]();
+    nextAt = time + duration + rand(1.1, 3.6);
   }
 
   /* ---------- Per-frame update ---------- */
@@ -857,10 +929,11 @@ export function startBots(stage: HTMLElement): void {
     if (gaze === 'kernel') return kernel.getWorldPosition(out);
     return gaze.headPivot.getWorldPosition(out).add(lift);
   }
+  const target = new Vector3();
+  const eyeTarget = new Vector3();
   function updateBot(bot: Bot, dt: number, pointerOn: boolean): void {
-    // Where the head goes, and where the eyes go
-    const target = gazePoint(bot, new Vector3());
-    const eyeTarget = target.clone();
+    gazePoint(bot, target);
+    eyeTarget.copy(target);
     if (pointerOn) {
       eyeTarget.copy(pointerWorld);
       if (bot.look === 'tv') target.lerp(pointerWorld, 0.28);
@@ -959,12 +1032,11 @@ export function startBots(stage: HTMLElement): void {
 
   function update(dt: number): void {
     time += dt;
-    queue.sort((a, b) => a.at - b.at);
+    if (time >= nextAt) nextBeat();
     while (queue.length && queue[0]!.at <= time) queue.shift()!.fn();
     // The camera drifts a touch with the pointer for depth
     const pointerOn = performance.now() - pointer.at < 3000;
     if (pointerOn) {
-      rect = canvas!.getBoundingClientRect();
       ndcFrom(pointer.x, pointer.y);
       ndc.set(clamp(ndc.x, -2.5, 2.5), clamp(ndc.y, -2.5, 2.5));
       ray.setFromCamera(ndc, camera);
@@ -977,12 +1049,16 @@ export function startBots(stage: HTMLElement): void {
     camera.lookAt(LOOK);
 
     // TV
-    if (!tv.paused) tv.scroll += dt * 40;
-    tv.flash += dt;
-    tv.acc += dt;
-    if (tv.acc > 1 / 30) {
-      tv.acc = 0;
-      drawScreen(time);
+    if (!tv.paused) {
+      tv.scroll += dt * 40;
+      tv.flash += dt;
+      if (tv.sighting) {
+        tv.progress += dt / 6.6;
+        if (tv.progress >= 1) {
+          tv.sighting = null;
+          delete stage.dataset.sighting;
+        }
+      }
     }
     screen.localToWorld(tv.screenWorld.set(0, 0, GLASS.z + GLASS.d / 2));
     const flash = Math.max(0, 1 - tv.flash / 0.7);
@@ -1001,8 +1077,9 @@ export function startBots(stage: HTMLElement): void {
     // Popcorn kernel
     if (!kernelState.live && time > kernelState.next && bun.talkUntil < time) popKernel();
     if (kernelState.live) {
-      kernelState.v.y -= GRAVITY * dt;
       kernel.position.addScaledVector(kernelState.v, dt);
+      kernel.position.y -= 0.5 * GRAVITY * dt * dt;
+      kernelState.v.y -= GRAVITY * dt;
       kernel.rotation.x += dt * 8;
       kernel.rotation.z += dt * 5;
       if (kernel.position.y < kernelState.floor && kernelState.v.y < 0) {
@@ -1025,15 +1102,15 @@ export function startBots(stage: HTMLElement): void {
   /* ---------- Bubbles follow heads ---------- */
   const projected = new Vector3();
   function placeBubbles(): void {
-    const w = canvas!.clientWidth;
-    const h = canvas!.clientHeight;
+    const w = rect.width;
+    const h = rect.height;
     for (const bot of bots) {
       const bubble = bot.bubble;
       if (bubble.hideAt !== -1 && time > bubble.hideAt) {
         bubble.el.classList.remove('is-on');
         bubble.hideAt = -1;
       }
-      if (!bubble.el.classList.contains('is-on')) continue;
+      if (bubble.hideAt < 0) continue;
       bot.headPivot.getWorldPosition(projected);
       projected.y += bot.headTop;
       projected.project(camera);
@@ -1043,73 +1120,142 @@ export function startBots(stage: HTMLElement): void {
       bubble.el.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px)`;
     }
   }
-  function renderFrame(): void {
-    renderer.render(scene, camera);
-    placeBubbles();
-  }
 
-  /* ---------- Sizing ---------- */
+  // Paint more often for a tap, but avoid tracking a 120 Hz display at idle.
+  const clock = new FrameClock();
+  const constrained = navigator.hardwareConcurrency <= 4;
+  let running = false;
+  let playing = true;
+  let onScreen = false;
+  let available = true;
+  let sizing = true;
+  let themeDirty = true;
+  let animation = 0;
+  let painted = false;
+  let lastPause = false;
+  let dirtyRect = true;
+
   function resize(): void {
     const w = stage.clientWidth;
     const h = stage.clientHeight;
     if (!w || !h) return;
-    renderer.setPixelRatio(Math.min(devicePixelRatio || 1, w < 600 ? 1.5 : 2));
-    renderer.setSize(w, h, false);
+    sizing = false;
+    const limit = constrained ? 260_000 : 520_000;
+    const ratio = Math.min(devicePixelRatio || 1, 1.6, Math.sqrt(limit / (w * h)));
+    renderer.setDrawingBufferSize(w, h, ratio);
     camera.aspect = w / h;
-    // Back off until the whole room fits: TV, rug and every bot, with a margin at the sides.
     const vHalf = Math.tan(MathUtils.degToRad(camera.fov / 2));
     const hHalf = vHalf * camera.aspect;
     const distance = Math.max(6.2, 2.85 / hHalf, 1.6 / vHalf);
     camBase.copy(LOOK).addScaledVector(CAM_DIR, distance);
-    if (!running) camera.position.copy(camBase);
+    camera.position.copy(camBase);
     camera.updateProjectionMatrix();
     camera.lookAt(LOOK);
-    rect = canvas!.getBoundingClientRect();
-    if (!running) renderFrame();
+    camera.updateMatrixWorld();
+    for (const { button, center, bot } of choices) {
+      projected.copy(center).project(camera);
+      button.style.left = (projected.x + 1) * 50 + '%';
+      button.style.top = (1 - projected.y) * 50 + '%';
+      button.style.width = (bot ? 15 : 22) + '%';
+      button.style.height = (bot ? 31 : 37) + '%';
+    }
+    dirtyRect = true;
   }
 
-  /* ---------- Run loop: only while on screen, visible, and motion is welcome ---------- */
-  let running = false;
-  let onScreen = true;
-  let last = 0;
-  function tick(): void {
+  function tick(stamp: number): void {
     if (!running) return;
-    const now = performance.now();
-    update(clamp((now - last) / 1000, 0.001, 0.05));
-    last = now;
-    renderFrame();
-    requestAnimationFrame(tick);
+    const busy = time < activeUntil || kernelState.live || bots.some((bot) => bot.hopY > 0);
+    const dt = clock.take(stamp, busy ? (constrained ? 30 : 48) : constrained ? 20 : 24);
+    if (dt) {
+      if (sizing) resize();
+      if (dirtyRect) {
+        rect = canvas!.getBoundingClientRect();
+        dirtyRect = false;
+      }
+      if (themeDirty) {
+        applyTheme();
+        themeDirty = false;
+      }
+      // Substep springs after a late frame, but only render and upload once.
+      const steps = Math.ceil(dt / 0.034);
+      for (let i = 0; i < steps; i++) update(dt / steps);
+      const period = 1 / (constrained ? 12 : 18);
+      tv.acc += dt;
+      if (tv.paused !== lastPause || (!tv.paused && tv.acc >= period)) {
+        tv.acc %= period;
+        lastPause = tv.paused;
+        drawScreen(tv.scroll / 40);
+      }
+      renderer.render(scene, camera);
+      placeBubbles();
+      if (!painted) {
+        painted = true;
+        stage.classList.add('is-live');
+        if (!playing) return sync();
+      }
+    }
+    animation = requestAnimationFrame(tick);
   }
   function sync(): void {
-    // Reduced motion hands the stage back to the still poster.
-    stage.classList.toggle('is-live', !calm.matches);
-    const want = !calm.matches && !document.hidden && onScreen;
-    if (want && !running) {
-      running = true;
-      last = performance.now();
-      requestAnimationFrame(tick);
-    } else if (!want) {
-      running = false;
+    const allowed = !calm.matches && available;
+    if (!allowed) {
+      stage.classList.remove('is-live');
+      painted = false;
+    }
+    const want = allowed && !document.hidden && onScreen && (playing || !painted);
+    if (running === want) return;
+    running = want;
+    if (want) {
+      dirtyRect = true;
+      clock.reset(performance.now());
+      animation = requestAnimationFrame(tick);
+    } else {
+      cancelAnimationFrame(animation);
+      pointer.at = -1e9;
     }
   }
-
-  applyTheme();
-  new ResizeObserver(resize).observe(stage);
-  resize();
-  later(0.9, nextBeat);
-  update(1 / 60);
-  renderFrame();
+  pause.addEventListener('click', () => {
+    playing = !playing;
+    pause.setAttribute('aria-label', playing ? 'Pause robots' : 'Resume robots');
+    hint.textContent = playing ? 'Tap a bot or the TV' : 'Robots paused';
+    for (const { button } of choices) button.disabled = !playing;
+    stage.classList.toggle('is-paused', !playing);
+    sync();
+  });
+  canvas.addEventListener('webglcontextlost', (event) => {
+    event.preventDefault();
+    available = false;
+    sync();
+  });
+  canvas.addEventListener('webglcontextrestored', () => {
+    available = true;
+    envs.clear();
+    themeDirty = sizing = true;
+    tv.acc = 1;
+    sync();
+  });
+  new ResizeObserver(() => {
+    sizing = true;
+  }).observe(stage);
   new IntersectionObserver(([entry]) => {
     onScreen = !!entry?.isIntersecting;
     sync();
   }).observe(stage);
   document.addEventListener('visibilitychange', sync);
   calm.addEventListener('change', sync);
-  deviceDark.addEventListener('change', applyTheme);
-  new MutationObserver(applyTheme).observe(root, {
+  const themeChanged = () => {
+    themeDirty = true;
+  };
+  deviceDark.addEventListener('change', themeChanged);
+  new MutationObserver(themeChanged).observe(root, {
     attributes: true,
     attributeFilter: ['data-theme'],
   });
-  addEventListener('scroll', () => (rect = canvas.getBoundingClientRect()), { passive: true });
-  sync();
+  addEventListener(
+    'scroll',
+    () => {
+      dirtyRect = true;
+    },
+    { passive: true },
+  );
 }

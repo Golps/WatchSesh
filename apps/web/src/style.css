@@ -908,73 +908,165 @@ body[data-view='room'] .site-footer {
   translate: none;
 }
 
-/* Hero: the pitch and actions beside the bots' living room. */
+/* The ticket spans both columns so a guest can paste a link at any width. */
+body[data-view='home'] {
+  --page: 1248px;
+}
+.site-header {
+  padding-top: max(14px, env(safe-area-inset-top));
+}
+.site-footer {
+  padding-bottom: max(24px, env(safe-area-inset-bottom));
+}
+@supports (padding: max(0px)) {
+  body {
+    --gutter: max(24px, env(safe-area-inset-left), env(safe-area-inset-right));
+  }
+}
 .hero {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  grid-template-columns: minmax(0, 49fr) minmax(0, 51fr);
   grid-template-areas:
     'pitch bots'
-    'cta bots';
+    'cta cta'
+    'brands brands';
   align-items: center;
-  column-gap: clamp(24px, 3vw, 48px);
-  row-gap: 18px;
-  padding-top: clamp(32px, 5vw, 64px);
+  padding-top: clamp(32px, 5vw, 80px);
 }
 .hero-pitch {
   grid-area: pitch;
-  align-self: end;
+  position: relative;
+  z-index: 1;
+}
+#home-title {
+  display: inline-block;
+  position: relative;
+  font-size: clamp(42px, 5.6vw, 80px);
+  font-weight: var(--weight-display);
+  line-height: 1.05;
+}
+#home-title span {
+  display: block;
+  color: var(--marigold);
+  font-size: 0.9em;
+  -webkit-text-stroke: 0.07em var(--ink);
+  paint-order: stroke fill;
+  text-shadow: 0.04em 0.07em var(--ink);
+}
+#home-title::after {
+  content: '';
+  position: absolute;
+  top: -0.03em;
+  left: 86%;
+  width: 0.08em;
+  height: 0.35em;
+  background: var(--tomato);
+  border-radius: 8px;
+  rotate: 36deg;
+  box-shadow:
+    0.23em 0.07em var(--tomato),
+    0.4em 0.24em var(--tomato);
+}
+.hero-pitch .lede {
+  color: var(--text);
+  max-width: 36ch;
+  margin: 24px 0;
+}
+.hero-links {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  flex-wrap: wrap;
+}
+.hero-links .button,
+.hero-join .button {
+  min-height: 54px;
+  font-size: 18px;
+}
+.hero-note,
+.invite-pitch p {
+  margin-top: 18px;
+  color: var(--muted);
+  font-size: 15px;
 }
 .hero-cta {
   grid-area: cta;
-  align-self: start;
+  display: grid;
+  grid-template-columns: 9% auto minmax(0, 1fr);
+  align-items: center;
+  min-height: 118px;
+  gap: clamp(16px, 2.5vw, 36px);
+  margin-top: clamp(36px, 4vw, 64px);
+  background: var(--card);
+  border: 2.5px solid var(--edge);
+  border-radius: 20px;
+  box-shadow: 4px 5px 0 var(--edge);
 }
-.hero-copy {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 18px;
-  min-width: 0;
+.ticket-stub {
+  display: grid;
+  place-items: center;
+  align-self: stretch;
+  background: var(--marigold);
+  border-right: 2px dashed var(--ink);
+  border-radius: 17px 0 0 17px;
 }
-.hero-copy .poster-xl {
-  font-size: clamp(46px, 4.8vw, 68px);
-  text-wrap: balance;
+.ticket-stub svg {
+  width: min(62%, 56px);
+  stroke: var(--ink);
+  stroke-width: 2.8;
+  stroke-linejoin: round;
+  rotate: -12deg;
 }
-.hero-copy .lede {
-  max-width: 26ch;
-  color: var(--text);
-  font-weight: 500;
+.invite-pitch label {
+  font-size: clamp(24px, 2.2vw, 30px);
+  line-height: 1.15;
+  font-weight: var(--weight-display);
+}
+.invite-pitch p {
+  margin-top: 3px;
 }
 .hero-join {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  width: min(440px, 100%);
-}
-.hero-join label {
-  font-weight: 700;
-  font-size: 17px;
+  padding: 22px clamp(18px, 2.5vw, 34px) 22px 0;
+  min-width: 0;
 }
 .hero-join .field-error:empty {
   display: none;
 }
 .join-row {
   display: flex;
-  gap: 10px;
+  gap: 16px;
 }
 .join-row .input-icon {
   flex: 1;
+  min-width: 0;
 }
-.hero-note {
-  font-size: 14px;
+.join-row input {
+  min-height: 54px;
+}
+.service-strip {
+  grid-area: brands;
+  display: flex;
+  gap: 20px clamp(20px, 3vw, 46px);
+  margin: 50px auto 0;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
   color: var(--muted);
 }
-
-.hero-links {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 12px;
-  margin-top: 6px;
+.service-strip .service-name {
+  flex: 0 0 auto;
+}
+.service-strip a {
+  text-underline-offset: 4px;
+}
+.twinkles {
+  position: absolute;
+  width: 100%;
+  inset: 0;
+  pointer-events: none;
+  stroke: var(--text);
+  stroke-width: 2.5;
+  fill: var(--marigold);
 }
 
 /* Three toy bots watching TV. A still poster shows first; bots.ts fades the live scene in over it. */
@@ -1000,9 +1092,7 @@ body[data-view='room'] .site-footer {
   translate: -50% -50%;
   rotate: -9deg;
   border-radius: 48% 52% 45% 55% / 53% 44% 56% 47%;
-  border: 2px solid light-dark(rgb(28 23 18 / 0.22), rgb(247 213 138 / 0.22));
-  background: light-dark(#f4cf8c, #262b45);
-  box-shadow: 7px 8px 0 light-dark(rgb(226 72 42 / 0.18), rgb(0 0 0 / 0.18));
+  background: var(--sunk);
 }
 .bots::after {
   content: '';
@@ -1027,11 +1117,50 @@ body[data-view='room'] .site-footer {
   height: 100%;
   display: block;
   opacity: 0;
-  touch-action: pan-y;
+  touch-action: pan-y pinch-zoom;
   transition: opacity 0.5s var(--ease-out);
 }
-.bots canvas.is-hover {
+.bot-target,
+.bot-pause {
+  background: transparent;
+  border: 0;
+  color: var(--muted);
+  padding: 0;
   cursor: pointer;
+  min-width: 44px;
+  min-height: 44px;
+}
+.bot-target {
+  position: absolute;
+  translate: -50% -50%;
+  border-radius: 42%;
+  touch-action: pan-y pinch-zoom;
+}
+.bot-pause {
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+}
+.bot-pause svg {
+  width: 16px;
+  height: 16px;
+  stroke: currentColor;
+  stroke-width: 2.75;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  fill: currentColor;
+}
+.bots:not(.is-paused) .bot-pause path:last-child,
+.bots.is-paused .bot-pause path:first-child,
+.bots:not(.is-live) :is(.bot-target, .bots-tip) {
+  display: none;
+}
+.bot-answer {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
 }
 .bots.is-live canvas,
 .bots.is-live .bots-tip {
@@ -1046,6 +1175,9 @@ body[data-view='room'] .site-footer {
   left: 0;
   right: 0;
   top: 81%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
   margin: 0;
   text-align: center;
   font-size: 14px;
@@ -1132,233 +1264,270 @@ body[data-view='room'] .site-footer {
   fill: var(--on-tomato);
 }
 
-/* Live demo: the extension's real chat and call, docked beside the show (src/demo/). */
-.showcase {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 16px;
-  margin: 0;
+/* The same docked chat frame stays mounted when the display changes size. */
+#inside,
+#services,
+#how {
+  scroll-margin-top: 86px;
 }
-.showcase-credit {
-  display: block;
-  margin-top: 6px;
-  font-size: 13px;
-  color: var(--muted);
+#inside {
+  padding-top: clamp(44px, 6vw, 84px);
 }
-.showcase-credit a {
-  color: inherit;
-  text-underline-offset: 3px;
-}
-.showcase figcaption {
-  text-align: center;
-  font-size: 16px;
-  color: var(--muted);
-}
-.window {
-  width: 100%;
-  overflow: hidden;
-  border: 3px solid var(--edge);
-  border-radius: 24px;
-  background: var(--card);
-  box-shadow: 6px 7px 0 var(--edge);
-}
-.window-bar {
+.demo-heading,
+.demo-tools,
+.demo-actions,
+.experiments {
   display: flex;
   align-items: center;
   gap: 16px;
-  padding: 12px 16px;
-  border-bottom: 3px solid var(--edge);
+  flex-wrap: wrap;
 }
-.window-dots {
-  display: flex;
-  gap: 7px;
+.demo-heading,
+.demo-tools {
+  justify-content: space-between;
+  margin-bottom: 24px;
 }
-.window-dots i {
-  width: 12px;
-  height: 12px;
-  border-radius: 50%;
-  border: 2px solid var(--edge);
-  background: var(--tomato);
+#inside-title,
+#host-title,
+#home .section-title {
+  font-weight: var(--weight-display);
+  line-height: 1.13;
+  font-size: clamp(36px, 4.6vw, 62px);
 }
-.window-dots i:nth-child(2) {
-  background: var(--marigold);
+#inside-title span,
+#host-title span {
+  color: var(--danger);
+  text-decoration: underline var(--marigold) 0.09em;
+  text-underline-offset: 0.11em;
+  text-decoration-skip-ink: none;
 }
-.window-dots i:nth-child(3) {
-  background: var(--success);
-}
-.window-address {
-  flex: 0 1 320px;
-  padding: 6px 16px;
-  border-radius: 999px;
-  background: var(--sunk);
-  font-size: 13px;
-  font-weight: 600;
+.demo-heading p {
+  font-size: clamp(16px, 1.5vw, 19px);
   color: var(--muted);
-}
-/* The demo plays at one fixed size and scales to fit (showcase.ts): a laptop
-   window, or a phone's stacked view with the chat under the show. */
-.demo-viewport {
-  position: relative;
-  overflow: hidden;
-  /* The demo only plays. Touches and wheels pass through to the page, so a
-     thumb on the chat scrolls the page instead of getting caught in the frame. */
-  pointer-events: none;
-  aspect-ratio: 16 / 10;
-  background: #141416;
-}
-.demo-viewport.is-stacked {
-  aspect-ratio: 420 / 740;
+  margin-top: 16px;
 }
 .demo-stage {
-  position: absolute;
-  inset: 0 auto auto 0;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) var(--dock, 333px);
-  width: 1280px;
-  height: 800px;
-  transform-origin: 0 0;
-  transition: opacity 0.5s ease;
-}
-.is-stacked .demo-stage {
-  grid-template-columns: minmax(0, 1fr);
-  grid-template-rows: auto minmax(0, 1fr);
-  width: 420px;
-  height: 740px;
-}
-.is-resetting .demo-stage {
-  opacity: 0;
+  grid-template-columns: minmax(0, 1fr) var(--dock, 332px);
+  grid-template-rows: clamp(520px, 44vw, 630px);
+  overflow: hidden;
+  border-radius: 22px;
+  border: 2.5px solid var(--edge);
+  box-shadow: 5px 6px 0 var(--edge);
+  background: var(--card);
 }
 .demo-player {
-  position: relative;
   display: grid;
   place-items: center;
+  position: relative;
   overflow: hidden;
   background: #0b0b0c;
 }
 .demo-show {
   width: 100%;
-  max-height: 100%;
+  height: 100%;
   object-fit: contain;
+  min-width: 0;
+  min-height: 0;
 }
 .demo-controls {
-  position: absolute;
-  left: 28px;
-  right: 28px;
-  bottom: 24px;
   display: flex;
   align-items: center;
-  gap: 16px;
-  color: #fffaf0;
-  font-size: 15px;
-}
-.is-stacked .demo-controls {
-  left: 14px;
-  right: 14px;
-  bottom: 10px;
   gap: 10px;
-  font-size: 12px;
+  position: absolute;
+  inset: auto 0 0;
+  padding: 22px 22px 8px;
+  color: var(--cream);
+  background: linear-gradient(transparent, rgb(0 0 0 / 78%));
 }
-.demo-play {
+.demo-controls button {
   display: grid;
-  width: 26px;
-  height: 26px;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  flex: none;
+  padding: 0;
+  background: transparent;
+  border: 0;
+  border-radius: 10px;
 }
-.demo-play svg {
-  grid-area: 1 / 1;
-  width: 100%;
-  height: 100%;
-  transition:
-    opacity 0.18s ease,
-    scale 0.18s ease;
+.demo-controls button:hover {
+  background: var(--scrim);
 }
-.demo-icon-play,
+.demo-controls button:focus-visible,
+.demo-track:focus-visible {
+  outline: 2px solid var(--marigold);
+}
+.demo-controls svg {
+  width: 24px;
+  height: 24px;
+}
+.demo-play:not(.is-paused) .demo-icon-play,
 .demo-play.is-paused .demo-icon-pause {
-  opacity: 0;
-  scale: 0.6;
-}
-.demo-play.is-paused .demo-icon-play {
-  opacity: 1;
-  scale: 1;
+  display: none;
 }
 .demo-track {
   flex: 1;
-  height: 5px;
-  border-radius: 99px;
-  background: rgb(255 250 240 / 0.3);
+  min-width: 0;
+  width: 0;
+  height: 44px;
+  cursor: pointer;
+  accent-color: var(--marigold);
 }
-.demo-track i {
-  display: block;
-  height: 100%;
-  border-radius: inherit;
-  background: var(--tomato);
-}
-/* The room paused: a pause mark blooms over the show and fades. */
-.demo-flash {
-  position: absolute;
-  display: grid;
-  place-items: center;
-  width: 92px;
-  height: 92px;
-  border-radius: 50%;
-  background: var(--scrim);
-  color: #fffaf0;
-  opacity: 0;
-}
-.demo-flash svg {
-  width: 40px;
-  height: 40px;
-}
-.demo-flash.is-on {
-  animation: demo-flash 0.9s ease-out;
-}
-@keyframes demo-flash {
-  from {
-    opacity: 1;
-    scale: 0.7;
-  }
-  to {
-    opacity: 0;
-    scale: 1.25;
-  }
+.demo-time {
+  font-variant-numeric: tabular-nums;
+  font-size: 14px;
 }
 .demo-chat {
   width: 100%;
   height: 100%;
+  min-width: 0;
   border: 0;
-  background: transparent;
-  /* Pinned like the extension's frames (overlay/frame-style.ts): a frame whose
-     scheme differs from its document's gets an opaque backdrop. */
+  border-left: 2px solid var(--edge);
   color-scheme: light;
+  background: transparent;
 }
-.demo-cursor {
+.demo-stage.chat-closed {
+  grid-template-columns: 1fr;
+}
+.demo-stage.chat-closed iframe {
   position: absolute;
-  inset: 0 auto auto 0;
-  width: 26px;
-  height: 26px;
-  margin: -4px 0 0 -6px;
-  opacity: 0;
-  translate: 640px 400px;
-  transition:
-    translate 0.7s cubic-bezier(0.22, 1, 0.36, 1),
-    opacity 0.25s ease;
-  pointer-events: none;
+  width: 1px;
+  height: 1px;
+  visibility: hidden;
 }
-.demo-cursor.is-on {
-  opacity: 1;
+.demo-tools {
+  margin: 28px 0 0;
 }
-.demo-cursor svg {
-  width: 100%;
-  height: 100%;
-  fill: #fffaf0;
-  stroke: #1c1712;
-  stroke-width: 1.6;
-  stroke-linejoin: round;
-  filter: drop-shadow(1px 2px 0 rgb(28 23 18 / 0.35));
-  transition: scale 0.12s ease;
+.experiments [aria-pressed='true'] {
+  background: var(--marigold);
+  color: var(--ink);
+  translate: 2px 3px;
+  box-shadow: none;
 }
-.demo-cursor.is-pressing svg {
-  scale: 0.82;
+.demo-event {
+  margin: 12px 0 0;
+  min-height: 1.6em;
+}
+.demo-event,
+.showcase figcaption {
+  color: var(--muted);
+}
+.showcase-credit,
+.film-credits {
+  font-size: 14px;
+}
+.showcase-credit {
+  display: block;
+  margin-top: 6px;
+}
+.showcase figcaption {
+  text-align: center;
+  margin-top: 16px;
+}
+.demo-actions .button,
+.experiments .button {
+  min-height: 44px;
+}
+@media (max-width: 799px) {
+  /* Keep the scenario controls next to the film and the room status.
+     The live iframe stays mounted across rotation and display changes. */
+  .showcase {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .demo-stage {
+    display: contents;
+  }
+  .demo-player,
+  .demo-chat {
+    border: 2px solid var(--edge);
+    border-radius: 16px;
+    box-shadow: 3px 4px 0 var(--edge);
+  }
+  .demo-tools {
+    grid-row: 3;
+    margin-top: 16px;
+  }
+  .demo-event {
+    grid-row: 4;
+    margin: 8px 0 12px;
+    font-size: 14px;
+    overflow-wrap: anywhere;
+  }
+  .demo-event:empty {
+    min-height: 0;
+  }
+  .experiments {
+    width: 100%;
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .experiments strong {
+    grid-column: 1 / -1;
+  }
+  .demo-tools .text-link {
+    display: none;
+  }
+  .demo-tools .button {
+    min-width: 0;
+    white-space: normal;
+    line-height: 1.15;
+  }
+  .demo-player {
+    aspect-ratio: 16 / 9;
+    width: 100%;
+  }
+  .demo-chat {
+    height: clamp(480px, 65svh, 590px);
+    grid-row: 5;
+  }
+  .showcase figcaption {
+    grid-row: 6;
+  }
+  .demo-actions,
+  .experiments {
+    gap: 10px;
+  }
+  .demo-tools .button,
+  .demo-actions .button {
+    font-size: 14px;
+    padding-inline: 10px;
+  }
+  .demo-controls {
+    gap: 2px;
+    padding: 12px 8px 2px;
+  }
+}
+@media (max-width: 380px) {
+  .demo-tools .button {
+    font-size: 13px;
+    padding-inline: 3px;
+  }
+}
+@media (max-height: 480px) {
+  .site-header {
+    position: static;
+  }
+  #inside,
+  #services,
+  #how {
+    scroll-margin-top: 0;
+  }
+  .demo-player {
+    max-height: 70svh;
+  }
+}
+@media (min-width: 800px) and (max-height: 700px) {
+  .demo-stage {
+    grid-template-rows: clamp(400px, 74svh, 510px);
+  }
+}
+@media (horizontal-viewport-segments: 2) and (min-width: 800px) {
+  .demo-stage:not(.chat-closed) {
+    grid-template-columns: 1fr 1fr;
+    column-gap: calc(env(viewport-segment-left 1 0, 50vw) - env(viewport-segment-right 0 0, 50vw));
+  }
 }
 
 /* Steps: three drawings of the same size, each with a short title and one line. */
@@ -1785,7 +1954,7 @@ body[data-view='room'] .site-footer {
   justify-content: space-between;
   gap: 12px 16px;
   flex-wrap: wrap;
-  padding: 12px var(--gutter);
+  padding: max(12px, env(safe-area-inset-top)) var(--gutter) 12px;
   border-bottom: 1px solid var(--line);
 }
 .room-id {
@@ -2127,6 +2296,7 @@ body[data-view='room'] .site-footer {
 }
 .people-heading {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 10px;
   font-size: 16px;
@@ -2134,6 +2304,8 @@ body[data-view='room'] .site-footer {
 }
 .people-heading .muted {
   font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 .member-list {
   list-style: none;
@@ -2143,6 +2315,7 @@ body[data-view='room'] .site-footer {
   gap: 4px 16px;
 }
 .member {
+  min-width: 0;
   display: flex;
   align-items: center;
   gap: 12px;
@@ -2472,29 +2645,36 @@ body[data-view='room'] .site-footer {
 }
 
 /* ---------- Responsive ---------- */
-/* Side by side, the bots reach into the right margin (up to 160px), so the
-   scene reads as the hero's main picture without squeezing the headline. */
 @media (min-width: 901px) {
   .bots {
-    width: calc(100% + min(160px, max(0px, (100vw - var(--page)) / 2)));
+    width: 112%;
+    margin-left: -4%;
   }
 }
-
 @media (max-width: 900px) {
-  .hero {
-    grid-template-columns: minmax(0, 1fr);
-    grid-template-areas: 'pitch' 'bots' 'cta';
-    row-gap: 8px;
+  .site-nav {
+    gap: 16px;
+    font-size: 14px;
   }
-  .hero-pitch,
   .hero-cta {
-    position: relative;
-    z-index: 1;
+    grid-template-columns: 76px minmax(0, 1fr);
+    gap: 12px 20px;
   }
-  .bots {
-    z-index: 0;
-    width: min(640px, 100%);
-    margin: 0 auto;
+  .ticket-stub {
+    grid-row: span 2;
+  }
+  .invite-pitch {
+    padding-top: 16px;
+  }
+  .hero-join {
+    padding-top: 0;
+  }
+  .hero-links {
+    gap: 12px;
+  }
+  .hero-links .button {
+    padding-inline: 12px;
+    font-size: 16px;
   }
   .steps {
     grid-template-columns: 1fr;
@@ -2577,7 +2757,7 @@ body[data-view='room'] .site-footer {
   .site-header {
     grid-template-columns: minmax(0, 1fr) auto;
     gap: 12px;
-    padding-top: 12px;
+    padding-top: max(12px, env(safe-area-inset-top));
     padding-bottom: 12px;
   }
   .site-header .brand-mark,
@@ -2588,12 +2768,49 @@ body[data-view='room'] .site-footer {
     width: 44px;
     height: 44px;
   }
-  .hero {
-    row-gap: 26px;
-    padding-top: 24px;
+  body {
+    --gutter: max(16px, env(safe-area-inset-left), env(safe-area-inset-right));
   }
-  .hero-copy {
-    gap: 16px;
+  .hero {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas: 'pitch' 'bots' 'cta' 'brands';
+    row-gap: 14px;
+    padding-top: 22px;
+  }
+  #home-title {
+    font-size: min(10.6vw, 62px);
+  }
+  .hero-pitch {
+    text-align: center;
+  }
+  .hero-pitch .lede {
+    margin: 16px auto;
+    font-size: 18px;
+  }
+  .hero-note {
+    margin-top: 14px;
+    font-size: 14px;
+  }
+  .hero-cta {
+    margin-top: 0;
+    grid-template-columns: minmax(0, 1fr);
+    padding: 18px;
+  }
+  .ticket-stub {
+    display: none;
+  }
+  .invite-pitch {
+    padding: 0;
+  }
+  .hero-join {
+    padding: 0;
+  }
+  .service-strip {
+    margin-top: 20px;
+  }
+  .service-strip > span:first-child {
+    text-align: center;
+    width: 100%;
   }
   .site-nav {
     display: none;
@@ -2615,7 +2832,7 @@ body[data-view='room'] .site-footer {
     white-space: normal;
   }
   .bots {
-    width: min(100%, 380px);
+    width: min(96%, 380px);
     margin-inline: auto;
   }
   .hero-join {
@@ -2631,8 +2848,8 @@ body[data-view='room'] .site-footer {
   .join-row .button {
     flex: 1 0 auto;
   }
-  .window-address {
-    display: none;
+  .join-row .input-icon input {
+    font-size: 16px;
   }
   .setup-card,
   .state-card,
@@ -2678,6 +2895,18 @@ body[data-view='room'] .site-footer {
   }
   .room-actions .status-pill {
     margin-right: auto;
+  }
+}
+@media (max-width: 360px) {
+  .room-actions {
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .room-actions .button {
+    padding-inline: 8px;
+  }
+  #copy-invite .icon {
+    display: none;
   }
 }
 /* ---------- Motion ---------- */
@@ -2884,12 +3113,6 @@ body[data-view='room'] .site-footer {
 .input::placeholder {
   color: var(--muted);
   opacity: 1;
-}
-
-@media (max-width: 600px) {
-  .window {
-    border-radius: 16px;
-  }
 }
 
 .browser-tabs .logo {
@@ -3131,34 +3354,43 @@ body[data-view='room'] .site-footer {
 .demo-status[hidden] {
   display: none;
 }
-/* Shown only when the browser won't start the film by itself (iOS Low Power
-   Mode): a tap is the one way it allows. It takes touches, unlike the demo. */
-.window.demo {
-  position: relative;
-}
 .demo-tap {
   position: absolute;
-  top: 50%;
   left: 50%;
-  /* transform, so the press can still use translate. */
+  top: 50%;
   transform: translate(-50%, -50%);
-  gap: 10px;
 }
-.demo-tap svg {
-  width: 18px;
-  height: 18px;
+.demo-status {
+  max-width: calc(100% - 40px);
+  pointer-events: none;
 }
-.demo-motion {
-  margin-inline-start: auto;
+@media (max-width: 420px) {
+  .demo-status {
+    top: 8px;
+    left: 8px;
+    max-width: calc(100% - 16px);
+    font-size: 13px;
+    padding: 4px 8px;
+  }
 }
-.demo-motion[hidden],
-.demo-tap[hidden] {
-  display: none;
+#host.hosting {
+  max-width: var(--page);
 }
-.is-static .demo-stage {
-  opacity: 1;
+.host-guide {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 390px), 1fr));
+  gap: 26px;
 }
-
+.host-guide .card {
+  align-content: start;
+  min-width: 0;
+}
+.host-guide img {
+  width: 68%;
+  height: auto;
+  max-width: 320px;
+  margin-inline: auto;
+}
 .owner-panel {
   max-width: 38rem;
   padding-block: clamp(1.5rem, 5vw, 4rem);
@@ -3181,10 +3413,6 @@ body[data-view='room'] .site-footer {
 .owner-panel h2,
 .owner-panel ul {
   margin: 0;
-}
-#return-invite {
-  display: table;
-  margin: 1.25rem auto;
 }
 .error-help {
   color: inherit;

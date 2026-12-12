@@ -7,6 +7,7 @@ export class DemoPlayback {
   refused = false;
   #trying = false;
   #generation = 0;
+  #seeking?: AbortController;
   #lastPosition = 0;
   #stalledFor = 0;
 
@@ -48,6 +49,11 @@ export class DemoPlayback {
   }
 
   async seek(seconds: number): Promise<void> {
+    // The newest drag, rewind or restart owns the decoder. An older target
+    // must never treat the newer frame as a failed seek.
+    this.#seeking?.abort();
+    const seek = new AbortController();
+    this.#seeking = seek;
     const end = Number.isFinite(this.video.duration) ? this.video.duration : Infinity;
     const target = Math.max(0, Math.min(seconds, end));
     if (Math.abs(this.video.currentTime - target) < 0.1 && !this.video.seeking) return;
@@ -57,6 +63,7 @@ export class DemoPlayback {
       await new Promise<void>((resolve, reject) => {
         const finish = () => {
           clearTimeout(timer);
+          seek.signal.removeEventListener('abort', finish);
           this.video.removeEventListener('seeked', finish);
           resolve();
         };
@@ -65,9 +72,11 @@ export class DemoPlayback {
           this.fail();
           reject(new Error('Demo seek timed out'));
         }, 5_000);
+        seek.signal.addEventListener('abort', finish, { once: true });
         this.video.addEventListener('seeked', finish, { once: true });
       });
     }
+    if (seek.signal.aborted) return;
     if (Math.abs(this.video.currentTime - target) > 0.25) {
       this.fail();
       throw new Error('Demo seek did not reach the requested frame');

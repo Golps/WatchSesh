@@ -32,29 +32,66 @@ document.querySelector('.skip-link')?.addEventListener('click', (event) => {
   main.focus({ preventScroll: true });
   main.scrollIntoView({ block: 'start' });
 });
-// The hero bots start downloading as soon as this script runs, in parallel with the rest
-// of the page; their still poster shows until the scene is ready to take over.
-// Visitors who prefer reduced motion keep the poster.
+// Keep one source of truth for the official artwork in the service guide.
+const strip = document.querySelector('.service-strip');
+for (const name of ['netflix', 'youtube', 'disneyplus', 'hulu', 'primevideo']) {
+  const logo = document.querySelector('.logo-' + name)?.closest('.service-name');
+  if (!strip || !logo) continue;
+  const copy = logo.cloneNode(true) as HTMLElement;
+  // SVG gradient references resolve to the original definitions in the same document.
+  copy.querySelector('defs')?.remove();
+  strip.insertBefore(copy, strip.lastElementChild);
+}
+
+// Never load the animated robots behind another page or for reduced motion.
 const botsStage = document.querySelector<HTMLElement>('.bots');
 if (botsStage) {
-  botsStage.addEventListener('contextmenu', (event) => event.preventDefault());
   const calm = matchMedia('(prefers-reduced-motion: reduce)');
-  const loadBots = () => void import('./bots').then(({ startBots }) => startBots(botsStage));
-  if (calm.matches) calm.addEventListener('change', loadBots, { once: true });
-  else loadBots();
+  let onscreen = false;
+  let loading = false;
+  const start = async () => {
+    if (loading || !onscreen || document.hidden || calm.matches) return;
+    loading = true;
+    try {
+      const { startBots } = await import('./bots');
+      if (!onscreen || document.hidden || calm.matches) {
+        loading = false;
+        return;
+      }
+      visible.disconnect();
+      calm.removeEventListener('change', start);
+      document.removeEventListener('visibilitychange', start);
+      startBots(botsStage);
+    } catch {
+      // The static illustration remains usable if the optional scene cannot load.
+    }
+  };
+  const visible = new IntersectionObserver(([entry]) => {
+    onscreen = !!entry?.isIntersecting;
+    void start();
+  });
+  calm.addEventListener('change', start);
+  document.addEventListener('visibilitychange', start);
+  visible.observe(botsStage);
 }
 
 // The sesh demo loads as it nears the screen: it runs the extension's chat and call
-// in frames, with the bots on video.
+// in frames, with prerecorded video.
 const demo = document.querySelector<HTMLElement>('.demo');
 if (demo) {
   const near = new IntersectionObserver(
     ([entry]) => {
       if (!entry?.isIntersecting) return;
       near.disconnect();
-      void import('./demo/showcase').then(({ startShowcase }) => startShowcase(demo));
+      void import('./demo/showcase')
+        .then(({ startShowcase }) => startShowcase(demo))
+        .catch(() => {
+          const status = demo.querySelector<HTMLElement>('.demo-status')!;
+          status.hidden = false;
+          status.textContent = 'The demo couldn’t load. Refresh to try again.';
+        });
     },
-    { rootMargin: '600px 0px' },
+    { rootMargin: '100px 0px' },
   );
   near.observe(demo);
 }
@@ -72,7 +109,7 @@ type View =
   | 'host';
 type Mode = 'create' | 'join';
 
-const HOME_TITLE = 'WatchSesh — Movies, shows, videos together';
+const HOME_TITLE = 'WatchSesh — Movie night. From anywhere.';
 
 function element<T extends HTMLElement = HTMLElement>(id: string): T {
   const found = document.getElementById(id);
@@ -136,8 +173,8 @@ function formatTime(totalSeconds: number): string {
   const minutes = String(Math.floor(seconds / 60) % 60).padStart(2, '0');
   return `${hours ? `${hours}:` : ''}${minutes}:${String(seconds % 60).padStart(2, '0')}`;
 }
-function inviteUrl(code: string): string {
-  return `${location.origin}/join#room=${code}`;
+function inviteUrl(code: string, origin = location.origin): string {
+  return `${origin}/join#room=${code}`;
 }
 
 /* ---------- Views ---------- */
@@ -156,6 +193,8 @@ const viewFocus: Record<View, string> = {
 };
 function show(next: View, focus = true): void {
   if (view === 'room' && next !== 'room') {
+    element<HTMLDialogElement>('manual-invite').close();
+    input('manual-invite-link').value = '';
     input('chat-input').value = '';
     element('messages').replaceChildren();
   }
@@ -185,6 +224,33 @@ function goHome(): void {
 
 /* ---------- Start / join ---------- */
 
+// Only a full extension join offers chat. The website still has its own admission checks.
+const otherJoin = document.createElement('button');
+otherJoin.type = 'submit';
+otherJoin.className = 'button button-light button-block';
+let chatOffer: { code: string; url: string; chat: boolean } | null = null;
+function updateJoinButtons(): void {
+  const submit = element('submit-room');
+  if (!chatOffer) {
+    otherJoin.remove();
+    submit.textContent = mode === 'create' ? 'Create room' : 'Join room';
+    return;
+  }
+  if (!otherJoin.isConnected) submit.after(otherJoin);
+  // Keep Enter on the user's choice when a name or password is still needed.
+  submit.textContent = chatOffer.chat ? 'Join chat only' : 'Retry video';
+  otherJoin.textContent = chatOffer.chat ? 'Retry video' : 'Join chat only';
+}
+input('invite-code').addEventListener('input', () => {
+  if (mode !== 'join') return;
+  chatOffer = null;
+  updateJoinButtons();
+  input('sesh-password').value = '';
+  concealPassword(input('sesh-password'));
+  element('password-field').hidden = true;
+  setFormError('');
+});
+
 function openSetup(next: Mode, code = ''): void {
   mode = next;
   document.body.dataset['setupMode'] = next;
@@ -207,9 +273,12 @@ function openSetup(next: Mode, code = ''): void {
     ? 'Name yourself, paste what you’re watching, and you’ll get a link to share.'
     : extension
       ? 'What should everyone call you? You’ll only be asked once, then invites open straight into your video.'
-      : 'Pick the name the room will see. You can connect your video once you’re in.';
+      : narrow.matches
+        ? 'Pick a name to chat here. For synced playback, open the invite on a computer with the WatchSesh extension.'
+        : 'Pick the name the room will see. You can connect your video once you’re in.';
   element('setup-help').hidden = !create;
-  element('submit-room').textContent = create ? 'Create room' : 'Join room';
+  chatOffer = null;
+  updateJoinButtons();
   element('create-fields').hidden = !create;
   element('control-field').hidden = !create;
   element('join-fields').hidden = create;
@@ -236,21 +305,36 @@ function setFormError(message: string, field?: HTMLInputElement): void {
     shake(field.closest('.input-icon') ?? field);
   }
 }
-function codeFromInput(raw: string): string {
-  const candidate = raw.trim();
-  let code: string | null = null;
-  if (URL.canParse(candidate)) {
-    const url = new URL(candidate);
-    if (url.origin !== location.origin || !['/', '/join', '/join/'].includes(url.pathname))
-      throw new Error('Open the invitation on the WatchSesh server it came from.');
-    const fromLink =
-      new URLSearchParams(url.hash.slice(1)).get('room') ?? url.searchParams.get('room');
-    if (fromLink && /^[a-z0-9 -]+$/i.test(fromLink)) code = readSeshCode(fromLink);
-  } else if (/^[a-z0-9 -]+$/i.test(candidate)) {
-    code = readSeshCode(candidate);
-  }
+function plainRoomCode(raw: string): string | null {
+  return /^[a-z0-9 -]+$/i.test(raw) ? readSeshCode(raw) : null;
+}
+function roomCode(raw: string): string {
+  const code = plainRoomCode(raw);
   if (!code) throw new Error('Enter a valid ten-character room code or WatchSesh invite link.');
   return code;
+}
+/** Only typed/pasted links may offer to leave this origin. Never join a foreign code here. */
+function localInviteCode(raw: string): string | null {
+  const candidate = raw.trim();
+  if (!URL.canParse(candidate)) return roomCode(candidate);
+  const url = new URL(candidate);
+  // Check the raw form too: URL normalizes backslashes, dot segments and empty credentials.
+  if (
+    !/^https?:\/\/[^/?#@%\\\s]+(?:\/(?:join\/?)?)?[?#]room=[^?#&]+$/i.test(candidate) ||
+    !['/', '/join', '/join/'].includes(url.pathname) ||
+    url.username ||
+    url.password ||
+    (url.origin !== location.origin && url.protocol !== 'https:')
+  )
+    throw new Error('Use the full HTTPS invite from your host, or enter a code on their site.');
+  const params = url.hash ? new URLSearchParams(url.hash.slice(1)) : url.searchParams;
+  const code = roomCode(params.get('room') ?? '');
+  if (url.origin === location.origin) return code;
+
+  element('invite-host').textContent = url.host;
+  element<HTMLAnchorElement>('open-host-invite').href = inviteUrl(code, url.origin);
+  element<HTMLDialogElement>('review-invite').showModal();
+  return null;
 }
 function mediaFromInput(raw: string): { serviceId: ServiceId; mediaId: string } {
   if (!URL.canParse(raw.trim())) throw new Error('Paste a link to a movie, episode or video.');
@@ -307,8 +391,13 @@ function describeChanges(previous: RoomView, next: RoomView): void {
   if (was.rate !== now.rate || was.hold !== now.hold) {
     if (now.hold) {
       const holding = next.members.filter((member) => member.wait !== null || member.dropped);
-      if (holding.length)
-        addEvent(`Waiting for ${holding.map((m) => m.name).join(' and ')}`, 'pause');
+      if (holding.length) {
+        const group =
+          holding.length > 2
+            ? `${holding.length} people`
+            : holding.map((m) => m.name).join(' and ');
+        addEvent(`Waiting for ${group}`, 'pause');
+      }
       return;
     }
     const who = memberName(now.by, next);
@@ -333,7 +422,8 @@ function renderRoom(next: RoomView): void {
   element('watching-service').textContent = `Watching on ${SERVICES[next.service].name}`;
   element('empty-members').textContent =
     `Nobody has connected ${SERVICES[next.service].name} yet. Open your video with the extension to start.`;
-  element('member-count').textContent = `${next.members.length} / ${PLAYER_LIMIT}`;
+  element('member-count').textContent =
+    `${next.members.length} / ${next.playerLimit ?? PLAYER_LIMIT}`;
   element('empty-members').hidden = next.members.length !== 0;
   const members = element('members');
   members.replaceChildren();
@@ -355,13 +445,18 @@ function renderRoom(next: RoomView): void {
   dial.className = `dial ${waiting ? 'is-waiting' : playing ? 'is-playing' : 'is-paused'}`;
   element('playback-label').textContent = waiting ? 'Waiting' : playing ? 'Playing' : 'Paused';
   const who = memberName(next.timeline.by, next);
-  element('playback-status').textContent = holding.length
-    ? `Waiting for ${holding.map(describeWait).join(' and ')}. Playback resumes for everyone right after.`
-    : waiting
-      ? `Nobody is watching on ${SERVICES[next.service].name} yet. Connect your video to start.`
-      : who
-        ? `${playing ? 'Played' : 'Paused'} by ${who}. Watch in your video tab.`
-        : 'Watch in your video tab.';
+  const status = element('playback-status');
+  if (!next.members.length)
+    status.textContent = `Nobody is watching on ${SERVICES[next.service].name} yet. Connect your video to start.`;
+  else if (holding.length > 2)
+    status.textContent = `Waiting for ${holding.length} people to catch up.`;
+  else if (holding.length)
+    status.textContent = `Waiting for ${holding.map(describeWait).join(' and ')}.`;
+  else if (waiting) status.textContent = 'Syncing playback…';
+  else
+    status.textContent = who
+      ? `${playing ? 'Played' : 'Paused'} by ${who}. Watch in your video tab.`
+      : 'Watch in your video tab.';
   const toggle = document.querySelector<HTMLButtonElement>('[data-control="toggle"]')!;
   toggle.classList.toggle('is-playing', playing);
   toggle.setAttribute('aria-label', playing ? 'Pause for everyone' : 'Play for everyone');
@@ -463,19 +558,26 @@ function updateExtensionUI(): void {
     : extension
       ? `Open ${service} & connect ↗`
       : 'Get the extension ↗';
-  element('controls-hint').textContent = connected
-    ? 'Controls apply to everyone watching in the sesh.'
-    : 'Controls work once your video tab is connected.';
+  element('controls-hint').textContent = !connected
+    ? 'Controls work once your video tab is connected.'
+    : extension?.roomControls
+      ? 'Controls apply to everyone watching in the sesh.'
+      : 'Use the video tab for playback and the extension to leave. Update to use controls here.';
   for (const button of document.querySelectorAll<HTMLButtonElement>('[data-control]'))
-    button.disabled = !connected;
+    button.disabled = !connected || !extension?.roomControls;
 }
 function checkExtension(): Promise<void> {
   bridgeChecking ??= (async () => {
     try {
       // A marked page has the extension; its background can take a moment to
       // wake. An unmarked one gets a short grace in case the mark came late.
-      const result = await extensionCommand({ do: 'status' }, extensionPresent() ? 5000 : 300);
-      extension = result.ok ? result.status : null;
+      const marked = extensionPresent();
+      let result = await extensionCommand({ do: 'status' }, marked ? 5000 : 300).catch(() => null);
+      // The first message can predate the listener. Keep the retry in this same
+      // promise so a join awaiting status can't fall through to the lobby.
+      if (!result?.ok && !marked && extensionPresent())
+        result = await extensionCommand({ do: 'status' }, 5000);
+      extension = result?.ok ? result.status : null;
     } catch {
       extension = null;
     } finally {
@@ -518,6 +620,7 @@ function showEnded(code: ErrorCode): void {
 /* ---------- Enter / leave ---------- */
 
 async function enterRoom(code: string, name: string, create?: NewSesh): Promise<void> {
+  const requested = location.href;
   client?.close();
   snapshot = null;
   unread = 0;
@@ -544,10 +647,17 @@ async function enterRoom(code: string, name: string, create?: NewSesh): Promise<
     if (client === candidate) client = null;
     throw error;
   }
+  if (!create && requested !== location.href) {
+    candidate.close();
+    client = null;
+    snapshot = null;
+    followCurrentInvite();
+    return;
+  }
   history.replaceState(null, '', `/join#room=${code}`);
   element('invite-panel').hidden = !create;
-  selectRoomPanel('room', false);
   show('room');
+  selectRoomPanel(!create && narrow.matches ? 'chat' : 'room', false);
   void checkExtension();
 }
 
@@ -603,15 +713,142 @@ function selectBrowser(name: string): void {
   markSelected(tab.parentElement!, tab);
   for (const panel of document.querySelectorAll<HTMLElement>('.browser-panel'))
     panel.hidden = panel.id !== `panel-${name}`;
+  element('setup-preview').textContent =
+    tab.id === 'tab-chrome' ? 'Chrome / Edge' : tab.textContent.trim();
 }
+
+type InstallPanel = 'install-browser' | 'install-connect' | 'install-join';
+
+function showInstallPanel(next: InstallPanel, focus = false): void {
+  const install = element('install');
+  install.dataset['panel'] = next;
+  for (const button of install.querySelectorAll<HTMLButtonElement>('.setup-steps button')) {
+    const id = button.getAttribute('aria-controls')!;
+    element(id).hidden = id !== next;
+    if (id === next) button.setAttribute('aria-current', 'step');
+    else button.removeAttribute('aria-current');
+  }
+  element('install-chat').hidden = next === 'install-join';
+  const preview = element('setup-preview');
+  if (next === 'install-browser') {
+    element('setup-caption').textContent = 'Desktop browser';
+    element('setup-command').textContent = 'Add extension';
+    const selected = install.querySelector<HTMLElement>('[data-browser][aria-selected="true"]')!;
+    selectBrowser(selected.dataset['browser'] ?? 'chrome');
+  } else {
+    const connecting = next === 'install-connect';
+    element('setup-caption').textContent = connecting ? 'Host address' : 'Connected to';
+    preview.textContent = location.host;
+    element('setup-command').textContent = connecting
+      ? 'Connect to host'
+      : element('install-join-link').textContent;
+  }
+  if (focus) element(next).querySelector('h2')!.focus();
+}
+
 function updateInstallStatus(): void {
-  const status = element('install-status');
-  status.dataset['found'] = String(!!extension);
-  element('install-status-text').textContent = extension
-    ? 'Already installed in this browser. You’re all set.'
-    : __COMMUNITY__
-      ? 'To connect this browser, open WatchSesh in your toolbar and choose Connect to host.'
-      : 'Not installed in this browser yet.';
+  if (view !== 'install') return;
+  // An unpaired community extension cannot answer the site. A download or
+  // a click through the guide is never proof that the host is connected.
+  const install = element('install');
+  const ready = !!extension;
+  if (install.dataset['found'] === String(ready)) return;
+  const wasReady = install.dataset['found'] === 'true';
+  install.dataset['found'] = String(ready);
+  install.querySelector<HTMLButtonElement>('[aria-controls="install-join"]')!.disabled = !ready;
+  element('install-status').textContent = '';
+  const next = element('install-next-step');
+  if (ready) {
+    next.textContent = 'Continue to room';
+    element('install-guide').hidden = false;
+    element('show-desktop').hidden = true;
+    element('install-intro').textContent =
+      'Your desktop extension is ready to sync video with friends.';
+    showInstallPanel('install-join', install.contains(document.activeElement));
+  } else if (wasReady) {
+    next.textContent = __COMMUNITY__ ? 'Installed? Connect to host' : 'Installed? Reload to check';
+    element('install-intro').textContent = 'Check your extension to sync your video with friends.';
+    if (install.dataset['panel'] === 'install-join')
+      showInstallPanel(
+        __COMMUNITY__ ? 'install-connect' : 'install-browser',
+        install.contains(document.activeElement),
+      );
+  }
+}
+
+function initInstallGuide(): void {
+  const install = element('install');
+  for (const host of install.querySelectorAll('[data-setup-host]'))
+    host.textContent = location.host;
+  const back = element<HTMLAnchorElement>('return-invite');
+  const join = element<HTMLAnchorElement>('install-join-link');
+  const hint = element('install-join-hint');
+  const defaultLabel = join.textContent;
+  const defaultHint = hint.textContent;
+  function refreshInvite(): void {
+    const raw = new URLSearchParams(location.hash.slice(1)).get('room') ?? '';
+    const room = plainRoomCode(raw);
+    back.hidden = !room;
+    if (room) back.href = '/join#room=' + room;
+    else back.removeAttribute('href');
+    element('join-chat').hidden = !!room;
+    join.href = room ? back.href : '/join';
+    join.textContent = room ? back.textContent : defaultLabel;
+    hint.textContent = room ? 'Return to your invite to join the room.' : defaultHint;
+    if (install.dataset['panel'] === 'install-join')
+      element('setup-command').textContent = join.textContent;
+  }
+  refreshInvite();
+  window.addEventListener('hashchange', refreshInvite);
+  // A narrow desktop window can still install the extension. On phones and
+  // tablets, lead with chat and keep the desktop instructions available.
+  const mobile =
+    /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent) ||
+    (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  if (mobile) {
+    element('install-intro').textContent =
+      'Join the chat on this device. To watch in sync, open your invite on a computer.';
+    element('install-guide').hidden = true;
+    const reveal = element('show-desktop');
+    reveal.hidden = false;
+    reveal.addEventListener('click', () => {
+      reveal.hidden = true;
+      element('install-guide').hidden = false;
+      showInstallPanel('install-browser', true);
+    });
+  }
+  const next = element('install-next-step');
+  const steps = install.querySelectorAll<HTMLButtonElement>('.setup-steps button');
+  for (const button of steps) {
+    const panel = button.getAttribute('aria-controls') as InstallPanel;
+    if (!__COMMUNITY__ && panel === 'install-connect') button.hidden = true;
+    if (!__COMMUNITY__ && panel === 'install-join') button.querySelector('b')!.textContent = '2';
+    button.addEventListener('click', () => showInstallPanel(panel, true));
+  }
+  if (__COMMUNITY__) {
+    next.addEventListener('click', () =>
+      showInstallPanel(extension ? 'install-join' : 'install-connect', true),
+    );
+    const check = element<HTMLButtonElement>('check-host');
+    check.addEventListener('click', async () => {
+      if (check.disabled) return;
+      check.disabled = true;
+      element('install-status').textContent = 'Checking connection…';
+      await checkExtension();
+      check.disabled = false;
+      if (extension) showInstallPanel('install-join', true);
+      else
+        element('install-status').textContent =
+          'No response yet. Check the address in WatchSesh and allow access to this host. If you just connected, reload this page.';
+    });
+  } else {
+    // Fixed-host installs inject their content script on the next page load.
+    next.textContent = 'Installed? Reload to check';
+    next.addEventListener('click', () => {
+      if (extension) showInstallPanel('install-join', true);
+      else location.reload();
+    });
+  }
 }
 
 /* ---------- Events ---------- */
@@ -627,22 +864,28 @@ try {
 
 if (__COMMUNITY__)
   onBridgeReady(() => {
-    void (bridgeChecking ?? Promise.resolve()).then(checkExtension);
+    void checkExtension();
   });
 for (const button of document.querySelectorAll<HTMLElement>('[data-action="home"]'))
   button.addEventListener('click', goHome);
+const reviewInvite = element<HTMLDialogElement>('review-invite');
+reviewInvite.addEventListener('close', () => {
+  // A queued close from Escape can arrive after a second invitation opens.
+  if (!reviewInvite.open) element('open-host-invite').removeAttribute('href');
+});
 document.addEventListener('keydown', (event) => {
-  if (event.key === 'Escape' && view === 'setup') goHome();
+  if (event.key === 'Escape' && view === 'setup' && !reviewInvite.open) goHome();
 });
 
 element<HTMLFormElement>('hero-join').addEventListener('submit', (event) => {
   event.preventDefault();
+  if (view !== 'home' || reviewInvite.open) return;
   const field = input('hero-join-code');
   try {
-    const code = codeFromInput(field.value);
+    const code = localInviteCode(field.value);
     field.removeAttribute('aria-invalid');
     element('hero-join-error').textContent = '';
-    void openInvite(code);
+    if (code) void openInvite(code);
   } catch (error) {
     field.setAttribute('aria-invalid', 'true');
     element('hero-join-error').textContent =
@@ -655,21 +898,40 @@ element<HTMLFormElement>('hero-join').addEventListener('submit', (event) => {
 element<HTMLFormElement>('room-form').addEventListener('submit', async (event) => {
   event.preventDefault();
   const submit = element<HTMLButtonElement>('submit-room');
+  if (view !== 'setup' || submit.disabled || reviewInvite.open) return;
   const name = input('member-name').value.trim();
   setFormError('');
+  let code = '';
+  if (mode === 'join') {
+    try {
+      const local = localInviteCode(input('invite-code').value);
+      if (!local) return;
+      code = local;
+    } catch (error) {
+      return setFormError(
+        error instanceof Error ? error.message : 'Invalid invite.',
+        input('invite-code'),
+      );
+    }
+  }
+  if (chatOffer && (chatOffer.code !== code || chatOffer.url !== location.href))
+    return followCurrentInvite();
+  if (event.submitter === otherJoin) {
+    if (!chatOffer) return;
+    chatOffer.chat = !chatOffer.chat;
+    updateJoinButtons();
+  }
   if (!name) return setFormError('Choose a display name.', input('member-name'));
   const password = input('sesh-password').value;
   if (password && password.length < 4)
     return setFormError('Passwords need at least 4 characters.', input('sesh-password'));
   let media: { serviceId: ServiceId; mediaId: string } | undefined;
-  let code = '';
   try {
     if (mode === 'create') media = mediaFromInput(input('video-url').value);
-    else code = codeFromInput(input('invite-code').value);
   } catch (error) {
     return setFormError(
       error instanceof Error ? error.message : 'Check the link.',
-      input(mode === 'create' ? 'video-url' : 'invite-code'),
+      input('video-url'),
     );
   }
   try {
@@ -686,11 +948,14 @@ element<HTMLFormElement>('room-form').addEventListener('submit', async (event) =
       try {
         grant = await issueRoom();
       } catch (error) {
+        if (view !== 'setup' || mode !== 'create') return;
         setFormError(
           error instanceof Error ? error.message : 'Couldn’t create the room. Try again.',
         );
         return;
       }
+      // The host can still choose Back while the grant is pending.
+      if (view !== 'setup' || mode !== 'create') return;
       const selected =
         selectedVideo?.url === SERVICES[media.serviceId].watchUrl(media.mediaId)
           ? selectedVideo
@@ -706,12 +971,7 @@ element<HTMLFormElement>('room-form').addEventListener('submit', async (event) =
         proof: grant.proof,
         ...(password ? { password } : {}),
       });
-    } else if (extension) {
-      await joinInThisTab(code, name);
-    } else {
-      show('loading');
-      await enterRoom(code, name);
-    }
+    } else await joinRoom(code, name, password, chatOffer?.chat);
   } catch (error) {
     show('setup', false);
     // A code that didn't work has to be editable again.
@@ -724,20 +984,28 @@ element<HTMLFormElement>('room-form').addEventListener('submit', async (event) =
     showError(element('form-error'), error, 'S01');
   } finally {
     submit.disabled = false;
-    submit.textContent = mode === 'create' ? 'Create room' : 'Join room';
+    updateJoinButtons();
   }
 });
 
 async function copyInvite(event: MouseEvent): Promise<void> {
   if (!snapshot) return;
   const button = event.currentTarget as HTMLElement;
+  const { code } = snapshot;
+  const link = inviteUrl(code);
   try {
-    await navigator.clipboard.writeText(inviteUrl(snapshot.code));
+    await navigator.clipboard.writeText(link);
   } catch {
-    input('invite-link').select();
-    notify('Copy the invite link to share it with your group.');
+    if (view !== 'room' || snapshot?.code !== code) return;
+    // Guests and mobile chat users cannot see the host's invite ticket.
+    const field = input('manual-invite-link');
+    field.value = link;
+    element<HTMLDialogElement>('manual-invite').showModal();
+    field.focus();
+    field.select();
     return;
   }
+  if (view !== 'room' || snapshot?.code !== code) return;
   notify('Invite copied. Send it to your group.');
   pop(button);
 }
@@ -783,15 +1051,16 @@ element('connect-video').addEventListener('click', () => {
 });
 for (const button of document.querySelectorAll<HTMLButtonElement>('[data-control]')) {
   button.addEventListener('click', async () => {
+    if (!snapshot || !extension?.roomControls) return;
     try {
       const control = button.dataset['control'];
       const press =
         control === 'toggle'
-          ? snapshot?.timeline.rate === 1
+          ? snapshot.timeline.rate === 1
             ? 'pause'
             : 'play'
           : (control as 'back' | 'forward');
-      const result = await extensionCommand({ do: 'remote', press });
+      const result = await extensionCommand({ do: 'remote', code: snapshot.code, press });
       if (!result.ok) throw new WatchSeshError(result.code);
     } catch (error) {
       notifyError(error, 'S01');
@@ -818,16 +1087,19 @@ element<HTMLFormElement>('chat-form').addEventListener('submit', async (event) =
   }
 });
 element('leave').addEventListener('click', async () => {
-  if (extension?.code === snapshot?.code) {
+  const leaving = client;
+  if (!leaving || !snapshot) return;
+  if (extension?.roomControls && extension.code === snapshot.code) {
     try {
-      const result = await extensionCommand({ do: 'leave' });
+      const result = await extensionCommand({ do: 'leave', code: snapshot.code });
       if (!result.ok) throw new WatchSeshError(result.code);
     } catch (error) {
       notifyError(error, 'S01');
       return;
     }
   }
-  client?.close();
+  if (leaving !== client) return;
+  leaving.close();
   client = null;
   snapshot = null;
   goHome();
@@ -930,69 +1202,92 @@ function openInviteFromHash(): boolean {
     new URL(location.href).searchParams.get('room');
   if (!room) return false;
   try {
-    void openInvite(codeFromInput(room));
+    void openInvite(roomCode(room.trim()));
   } catch (error) {
     notify(error instanceof Error ? error.message : 'Invalid invite.');
   }
   return true;
 }
-/**
- * Opens an invite the way Teleparty's links do: with the extension installed
- * and a name saved, this tab joins and turns into the sesh's video tab with
- * no form in between. The name is asked for once, the first time; without the
- * extension the visitor joins the room here and is offered the extension.
- */
+function followCurrentInvite(): void {
+  show('home', false);
+  if (!openInviteFromHash() && /^\/join\/?$/.test(location.pathname)) openSetup('join');
+}
+/** An invite link may join through the extension before the website needs a name. */
 async function openInvite(code: string): Promise<void> {
-  show('loading');
-  await checkExtension();
-  if (extension?.code === code) {
-    // Already in it: the extension brings its video tab forward.
-    await extensionCommand({ do: 'join', code, tab: 'here' }).catch(() => null);
-    goHome();
-    notify('You’re already in this sesh. It’s playing in your connected video tab.');
-    return;
+  try {
+    await joinRoom(code);
+  } catch (error) {
+    openSetup('join', code);
+    if (toUserError(error, 'S01').code === 'J15') {
+      element('password-field').hidden = false;
+      input('sesh-password').focus();
+    }
+    showError(element('form-error'), error, 'S01');
   }
-  if (extension) {
-    try {
-      await joinInThisTab(code);
-      return;
-    } catch (error) {
+}
+async function joinRoom(
+  code: string,
+  name?: string,
+  password?: string,
+  chatOnly = false,
+): Promise<void> {
+  const requested = location.href;
+  show('loading');
+  // On a direct /join visit the paired bridge can already be marked before our observer runs.
+  if (!chatOnly) await checkExtension();
+  if (requested !== location.href) return followCurrentInvite();
+  const viaExtension = !chatOnly && !!extension;
+  try {
+    if (name && chatOffer && !chatOnly && !viaExtension) throw new WatchSeshError('E05');
+    if (viaExtension) await joinInThisTab(code, name, password);
+    else if (name) await enterRoom(code, name);
+    else {
       openSetup('join', code);
-      setFormError('');
-      if (toUserError(error, 'S01').code === 'J15') {
-        element('password-field').hidden = false;
-        input('sesh-password').focus();
-      }
-      showError(element('form-error'), error, 'S01');
+      element('join-fields').hidden = true;
+    }
+  } catch (error) {
+    // A replacement invite takes precedence over the first room's password prompt or error.
+    if (requested !== location.href) return followCurrentInvite();
+    if (viaExtension && toUserError(error, 'S01').code === 'J02') {
+      if (name) show('setup', false);
+      else openSetup('join', code);
+      element('join-fields').hidden = false;
+      chatOffer = { code, url: requested, chat: false };
+      updateJoinButtons();
+      setFormError('Video seats are full. Try chat only, or retry video when someone leaves.');
+      if (input('member-name').value.trim()) otherJoin.focus();
+      else input('member-name').focus();
       return;
     }
+    throw error;
   }
-  openSetup('join', code);
-  // The link already carries the code; only the name is left to ask.
-  element('join-fields').hidden = true;
 }
-/** The extension joins, then moves this tab to the watch page; nothing here changes after. */
-async function joinInThisTab(code: string, name?: string): Promise<void> {
-  show('loading');
+/** The extension either navigates this tab or brings its existing watch tab forward. */
+async function joinInThisTab(code: string, name?: string, password?: string): Promise<void> {
+  const alreadyJoined = extension?.code === code;
   const result = await extensionCommand(
     {
       do: 'join',
       code,
       tab: 'here',
-      ...(input('sesh-password').value ? { password: input('sesh-password').value } : {}),
+      ...(password ? { password } : {}),
       ...(name ? { name } : {}),
     },
     15000,
   );
   if (!result.ok) throw new WatchSeshError(result.code);
   extension = result.status;
+  if (alreadyJoined) {
+    goHome();
+    notify('You’re already in this sesh. It’s playing in your connected video tab.');
+  }
 }
 window.addEventListener('hashchange', () => {
   if (view === 'errors') return filterErrorCodesFromHash();
   if (view === 'room' || view === 'loading' || view === 'install' || view === 'owner') return;
   if (openInviteFromHash()) return;
   const target = location.hash.slice(1);
-  if (!['how', 'inside', 'faq'].includes(target)) return;
+  if (!['how', 'inside', 'faq', 'services'].includes(target)) return;
   if (view !== 'home') show('home', false);
   element(target).scrollIntoView();
 });
@@ -1061,16 +1356,16 @@ if (/^\/host\/?$/.test(location.pathname)) {
       ? 'safari'
       : 'chrome';
   selectBrowser(['chrome', 'firefox', 'safari'].includes(requested) ? requested : detected);
-  if (__COMMUNITY__) {
-    element('install-next-step').textContent =
-      'After installing, return to your invite and open WatchSesh in the browser toolbar. Check the host address, choose Connect to host, and approve access.';
-  }
   for (const browser of ['chrome', 'firefox', 'safari'] as const) {
     const url = __STORE_LINKS__[browser];
+    const panel = element('panel-' + browser);
+    const download = panel.querySelector<HTMLAnchorElement>('a.button')!;
+    download.addEventListener('click', () => {
+      panel.querySelector('details')!.open = true;
+    });
     if (!url) continue;
-    const download = element('panel-' + browser).querySelector<HTMLAnchorElement>('a.button')!;
     const listing = document.createElement('a');
-    const description = element('panel-' + browser).querySelector('.store-card .muted')!;
+    const description = panel.querySelector('.setup-download .muted')!;
     description.textContent = {
       chrome: 'For Chrome on a computer.',
       firefox: 'For Firefox on a computer.',
@@ -1087,13 +1382,7 @@ if (/^\/host\/?$/.test(location.pathname)) {
     }[browser];
     download.before(listing);
     download.className = 'text-link';
-    element('panel-' + browser).querySelector('details')!.open = false;
   }
-  const room = readSeshCode(new URLSearchParams(requested).get('room') ?? '');
-  if (room) {
-    const back = element<HTMLAnchorElement>('return-invite');
-    back.href = '/join#room=' + room;
-    back.hidden = false;
-  }
+  initInstallGuide();
   void checkExtension();
 } else if (!openInviteFromHash() && /^\/join\/?$/.test(location.pathname)) openSetup('join');

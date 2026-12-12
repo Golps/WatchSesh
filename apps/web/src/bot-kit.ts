@@ -1,5 +1,5 @@
 // The toy bots themselves: their shapes, materials and faces. The homepage living
-// room (bots.ts) poses them around the TV; the demo (demo/) puts them on video calls.
+// room (bots.ts) poses them around the TV.
 
 import {
   BackSide,
@@ -24,25 +24,6 @@ export const INK = '#1c1712';
 
 export const rand = (a: number, b: number) => a + Math.random() * (b - a);
 export const pick = <T>(items: readonly T[]): T => items[Math.floor(Math.random() * items.length)]!;
-/** Draws from a shuffled bag, so nothing comes up again until everything has had a turn. */
-export function bag<T>(items: readonly T[]): () => T {
-  let left: T[] = [];
-  let last: T | undefined;
-  return () => {
-    if (!left.length) {
-      left = [...items];
-      for (let i = left.length - 1; i > 0; i--) {
-        const j = Math.floor(Math.random() * (i + 1));
-        [left[i], left[j]] = [left[j]!, left[i]!];
-      }
-      // No repeat across the seam between one bag and the next.
-      if (left.length > 1 && left.at(-1) === last)
-        [left[0], left[left.length - 1]] = [left.at(-1)!, left[0]!];
-    }
-    last = left.pop()!;
-    return last;
-  };
-}
 export const clamp = (v: number, a: number, b: number) => Math.min(b, Math.max(a, v));
 export const spring = (s: Spring, target: number, k: number, d: number, dt: number) => {
   s.v += (target - s.x) * k * dt;
@@ -120,8 +101,13 @@ export function toyBox() {
     toyMats.push(m);
     return m;
   };
-  function addOutline(mesh: Mesh, t = OUT): void {
-    const g = mesh.geometry.clone();
+  // Identical hands, feet and popcorn kernels share the expanded mesh.
+  const outlines = new WeakMap<BufferGeometry, Map<number, BufferGeometry>>();
+  function expand(source: BufferGeometry, t: number): BufferGeometry {
+    const sizes = outlines.get(source) ?? new Map<number, BufferGeometry>();
+    const known = sizes.get(t);
+    if (known) return known;
+    const g = source.clone();
     const pos = g.attributes.position!;
     const n = g.attributes.normal!;
     for (let i = 0; i < pos.count; i++) {
@@ -132,7 +118,12 @@ export function toyBox() {
         pos.getZ(i) + n.getZ(i) * t,
       );
     }
-    const outline = new Mesh(g, outlineMat);
+    sizes.set(t, g);
+    outlines.set(source, sizes);
+    return g;
+  }
+  function addOutline(mesh: Mesh, t = OUT): void {
+    const outline = new Mesh(expand(mesh.geometry, t), outlineMat);
     outline.raycast = () => {};
     mesh.add(outline);
   }

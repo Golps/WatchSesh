@@ -257,6 +257,8 @@ export const roomViewSchema = z.object({
   passwordProtected: z.boolean().optional(),
   // Call video is off until there's room for it again; voice keeps going.
   callVideoPaused: z.boolean().optional(),
+  // Older community servers predate this field and hold four players.
+  playerLimit: z.number().int().positive().optional(),
   members: z.array(memberViewSchema),
   timeline: timelineSchema,
 });
