@@ -5,6 +5,7 @@ import {
   matchesPlaybackSource,
   type PlaybackSource,
   positionAt,
+  waitsForStart,
   setPhotos,
   WatchSeshError,
   withPhotos,
@@ -53,6 +54,10 @@ import { WatchTab } from './watch-tab';
 // clocks drift by milliseconds a minute, and every sample wakes the room, so
 // a few minutes apart is plenty.
 const RESAMPLE_EVERY = 5 * 60_000;
+const SAMPLE_RETRY_AFTER = 10_000;
+// Detect visible clock steps without treating coarse timer rounding as sleep.
+// This is independent of how old a press the server accepts.
+const CLOCK_STEP_MS = 250;
 // A play or pause pressed while the link was down is passed on if the link is back this soon.
 const PRESS_KEPT_FOR = 15_000;
 // A rejoin that keeps failing for other reasons than a lost spot gives up after this many tries.
@@ -89,10 +94,24 @@ export class Sesh {
     (tabId) => this.pageLoaded(tabId),
   );
   #link: RoomLink | null = null;
+  // A reopened socket has no seat until its token has been accepted again.
+  #admitted: RoomLink | null = null;
   #queue: Promise<unknown> = Promise.resolve();
   #wait: Wait | null = null;
-  #lastSample = 0;
-  #unsent: { playing: boolean; at: number; source: PlaybackSource } | null = null;
+  #lastSample: { wall: number; steady: number; pending?: boolean; retryAt?: number } = {
+    wall: 0,
+    steady: 0,
+  };
+  // Notifications wait behind #enter, but a replay must respect a newer
+  // playback instruction as soon as its frame has arrived.
+  #heardSeq = 0;
+  #intentVersion = 0;
+  #unsent: {
+    playing: boolean;
+    at: number;
+    source: PlaybackSource;
+    pressId: string | undefined;
+  } | null = null;
   #rejoinFailures = 0;
 
   /** Pair only between sessions, including after any pending admission has finished. */
@@ -211,54 +230,114 @@ export class Sesh {
 
   // --- from the watch tab ------------------------------------------------------
 
-  async intent(args: ArgsOf<'intent'>): Promise<void> {
+  async intent(
+    args: ArgsOf<'intent'>,
+    via: 'tab' | 'remote' | 'replay' = 'tab',
+    pressedAt = Date.now(),
+  ): Promise<void> {
     const link = this.#link;
     if (!link) return;
+    const version = ++this.#intentVersion;
     let source = args.source;
     if (!source) {
       // A watch tab left open during an extension update may still send old-format player events.
       const { room } = await readSesh();
       if (!room || args.mediaId !== room.timeline.mediaId || link !== this.#link) return;
+      if (version !== this.#intentVersion) return;
       source = playbackSource(room);
     }
-    const reply = await link.send('intent', { ...args, source });
+    // A newer command takes precedence even while an earlier replay reads the tab.
+    this.#unsent = null;
+    const reply =
+      this.#admitted === link
+        ? await link.send('intent', { ...args, source })
+        : ({ ok: false, code: 'N04' } as const);
     if (link !== this.#link) return;
     if (reply.ok) {
       await this.#show(reply.value);
       if (args.mediaId !== reply.value.timeline.mediaId) await this.#steer(true);
     }
-    // Not theirs to change: the player goes back to the room's playback.
-    else if (reply.code === 'J12') await this.#steer();
-    // The link is down. The press still counts once it is back, or the room
-    // would undo it when this player is put back on the room's playback.
+    // A native press moved the player, so restore it. The lobby needs a
+    // refusal it can show if control changed since its last status check.
+    else if (reply.code === 'J12') {
+      if (via === 'remote') throw new WatchSeshError(reply.code);
+      await this.#steer();
+    }
+    // A late failure cannot replace a newer press. Repeated drops must not
+    // give the same press another full replay window.
     else if (
+      version === this.#intentVersion &&
       args.afterSeq === undefined &&
+      // Only a genuine reconnect retry may recheck the timeline on a later connection.
+      (args.replaySeq === undefined || via === 'replay') &&
       (reply.code === 'N04' || reply.code === 'N02') &&
       source.mediaId === args.mediaId
     )
-      this.#unsent = { playing: args.playing, at: Date.now(), source };
+      this.#unsent = { playing: args.playing, at: pressedAt, source, pressId: args.pressId };
   }
 
   /** Passes on a play or pause pressed while the link was down, from where the player is now. */
-  async #sendUnsent(link: RoomLink): Promise<void> {
+  async #sendUnsent(link: RoomLink, previousSeq?: number): Promise<string | undefined> {
     const unsent = this.#unsent;
-    this.#unsent = null;
-    if (!unsent || Date.now() - unsent.at > PRESS_KEPT_FOR || !link.open) return;
-    const { room, membership, tabId } = await readSesh();
-    if (!room || !membership || tabId === null || !matchesPlaybackSource(room, unsent.source))
-      return;
-    if (!this.#followFor(room, membership.memberId).mayControl) return;
+    if (!unsent || !link.open) return undefined;
+    const { tabId, room, membership } = await readSesh();
+    if (this.#unsent !== unsent || this.#admitted !== link) return undefined;
+    // Every discarded replay releases only its matching player receipt.
+    // A retry or a superseding press still owns its own acknowledgement.
+    if (
+      !room ||
+      !membership ||
+      tabId === null ||
+      Date.now() - unsent.at > PRESS_KEPT_FOR ||
+      !matchesPlaybackSource(room, unsent.source) ||
+      !this.#followFor(room, membership.memberId).mayControl
+    ) {
+      this.#unsent = null;
+      return unsent.pressId;
+    }
     const state = await this.tab.read(tabId);
-    // Changed since (or off the show): what the player does now speaks for itself.
-    if (!state || state.mediaId !== room.timeline.mediaId || state.playing !== unsent.playing)
-      return;
-    if (state.playing === (room.timeline.rate === 1)) return;
-    await this.intent({
-      ...state,
-      source: unsent.source,
-      rolling: state.playing,
-      at: link.clock.now(),
-    });
+    const current = await readSesh();
+    // A tab replacement, newer press or another drop can race the read.
+    // Keep the original timestamp if another connection must retry.
+    if (this.#unsent !== unsent || this.#admitted !== link || !link.open) return undefined;
+    this.#unsent = null;
+    const line = room.timeline;
+    if (
+      current.tabId !== tabId ||
+      current.membership?.memberId !== membership.memberId ||
+      current.room?.rev !== room.rev ||
+      Date.now() - unsent.at > PRESS_KEPT_FOR ||
+      !state ||
+      state.mediaId !== line.mediaId ||
+      state.playing !== unsent.playing ||
+      state.playing === (line.rate === 1) ||
+      this.#heardSeq > line.seq ||
+      line.hold
+    )
+      return unsent.pressId;
+    // Another viewer sought while disconnected. Honor the press at the
+    // room's new position instead of undoing the seek with the old decoder.
+    const rebase =
+      previousSeq !== undefined &&
+      line.seq > previousSeq &&
+      line.by !== null &&
+      line.by !== membership.memberId;
+    const at = link.clock.now();
+    await this.intent(
+      {
+        ...state,
+        ...(rebase && { pos: positionAt(line, Math.max(at, line.at)) }),
+        source: unsent.source,
+        replaySeq: line.seq,
+        // PlayerSync uses this receipt to send a reversal made during the replay.
+        ...(unsent.pressId && { pressId: unsent.pressId }),
+        rolling: state.playing && !rebase,
+        at,
+      },
+      'replay',
+      unsent.at,
+    );
+    return undefined;
   }
 
   /** The tab's player is ready on media the room isn't playing. */
@@ -344,15 +423,23 @@ export class Sesh {
       throw new WatchSeshError('J09');
     const line = room.timeline;
     const at = link.clock.now();
+    // The lobby has no rolling decoder. A pending start stays at its target.
+    const pending = waitsForStart(line, at);
+    const pos = pending ? line.pos : positionAt(line, at);
     const step = press === 'back' ? -SKIP_SEC : press === 'forward' ? SKIP_SEC : 0;
-    await this.intent({
-      mediaId: line.mediaId,
-      source: playbackSource(room),
-      pos: Math.max(0, positionAt(line, at) + step),
-      playing: press === 'play' || (press !== 'pause' && line.rate === 1),
-      rolling: false,
-      at,
-    });
+    await this.intent(
+      {
+        mediaId: line.mediaId,
+        source: playbackSource(room),
+        pos: Math.max(0, pos + step),
+        ...(pending && press === 'pause' && { replaySeq: line.seq }),
+        // Seeking during an ad, buffering or a cue keeps the pending start.
+        playing: press === 'play' || (press !== 'pause' && (line.rate === 1 || line.hold)),
+        rolling: false,
+        at,
+      },
+      'remote',
+    );
   }
 
   /** Called every few seconds: keeps the socket (and the worker) awake, and the clock fresh. */
@@ -363,11 +450,39 @@ export class Sesh {
     const link = this.#link;
     if (!link?.open) return;
     link.keepAlive();
-    if (Date.now() - this.#lastSample < RESAMPLE_EVERY) return;
-    this.#lastSample = Date.now();
-    await link.syncClock();
-    if (link.clock.roundTrip !== null)
-      await link.send('measure', { roundTrip: link.clock.roundTrip });
+    if (this.#admitted !== link) return;
+    // A wall-clock correction or sleep can separate the two clocks. Get
+    // fresh room time instead of assuming which clock kept running.
+    const wall = Date.now();
+    const steady = performance.now();
+    const last = this.#lastSample;
+    if (last.pending) return;
+    const elapsed = wall - last.wall;
+    const shift = elapsed - (steady - last.steady);
+    if (last.retryAt !== undefined) {
+      if (steady < last.retryAt) return;
+    } else if (elapsed < RESAMPLE_EVERY && Math.abs(shift) < CLOCK_STEP_MS) return;
+
+    const attempt = { wall, steady, pending: true };
+    this.#lastSample = attempt;
+    let roundTrip: number | null = null;
+    try {
+      await link.syncClock();
+      roundTrip = link.clock.roundTrip;
+    } catch {
+      // Treat a failed sample like an unanswered one. Keep the last known offset.
+    }
+    // Rejoining may already have established a fresher clock on the same link.
+    if (this.#lastSample !== attempt) return;
+    this.#lastSample = { wall, steady };
+    if (this.#admitted !== link) return;
+    if (roundTrip === null) {
+      // One retry on a later heartbeat, then return to the normal cadence.
+      if (last.retryAt === undefined)
+        this.#lastSample.retryAt = performance.now() + SAMPLE_RETRY_AFTER;
+      return;
+    }
+    await link.send('measure', { roundTrip });
     await this.#steer();
   }
 
@@ -392,16 +507,28 @@ export class Sesh {
           firstOpen = false;
           return;
         }
+        if (this.#admitted === link) this.#admitted = null;
         enqueue(async () => {
-          if (current === generation) await this.#rejoin(link);
+          // A previous attempt waiting on storage can have joined this socket already.
+          if (current === generation && this.#admitted !== link) await this.#rejoin(link);
         });
       },
       dropped: () => {
         generation++;
-        if (!firstOpen) enqueue(() => updateSesh((state) => ({ ...state, link: 'reconnecting' })));
+        if (this.#admitted === link) this.#admitted = null;
+        if (!firstOpen)
+          enqueue(async () => {
+            if (this.#admitted !== link)
+              await updateSesh((state) => ({ ...state, link: 'reconnecting' }));
+          });
       },
       refused: (why) => enqueue(() => this.#end(why)),
-      event: (event) => enqueue(() => this.#hear(event)),
+      event: (event) => {
+        if (link !== this.#link) return;
+        if (event.ev === 'room') this.#heardSeq = event.room.timeline.seq;
+        if (event.ev === 'timeline') this.#heardSeq = event.timeline.seq;
+        enqueue(() => this.#hear(event));
+      },
     });
     return link;
   }
@@ -453,6 +580,7 @@ export class Sesh {
       ...(token ? { token } : {}),
     });
     if (!reply.ok) throw new WatchSeshError(reply.code);
+    if (link.open) this.#admitted = link;
     const { memberId, photos, timing } = reply.value;
     // Older servers still answer a dedicated time request during a rolling update.
     if (timing) {
@@ -473,7 +601,11 @@ export class Sesh {
       link: 'live',
       ...(tabId === null ? {} : { tabId }),
       membership: { code: room.code, memberId, token: reply.value.token },
-      room,
+      // An intent reply can advance playback while the chat log is restoring.
+      room:
+        rejoined && state.room?.code === room.code && state.room.rev > room.rev
+          ? withPhotos(state.room, (id) => photos[id])
+          : room,
       notice: null,
       ended: null,
       rejoin: null,
@@ -490,12 +622,18 @@ export class Sesh {
     // follows once the clock is known.
     await this.#steer(false, undefined, true);
     await clocked;
-    this.#lastSample = Date.now();
+    if (this.#admitted !== link) return;
+    this.#lastSample = { wall: Date.now(), steady: performance.now() };
     const roundTrip = link.clock.roundTrip;
-    await this.#steer();
+    // Applying the room timeline can immediately reverse a local press. Check
+    // the player first, preserving the existing expiry, source and control guards.
+    const declinedPressId = token
+      ? await this.#sendUnsent(link, before.room?.timeline.seq)
+      : undefined;
+    if (this.#admitted !== link) return;
+    await this.#steer(false, undefined, false, declinedPressId);
     if (roundTrip !== null && link.open)
       void link.send('measure', { roundTrip }).catch(() => undefined);
-    if (token) await this.#sendUnsent(link);
   }
 
   async #hear(event: RoomEvent): Promise<void> {
@@ -580,7 +718,12 @@ export class Sesh {
   }
 
   /** `openOnly`: only start loading the room's media in the tab, without following it yet. */
-  async #steer(back = false, expectedTab?: number, openOnly = false): Promise<void> {
+  async #steer(
+    back = false,
+    expectedTab?: number,
+    openOnly = false,
+    declinedPressId?: string,
+  ): Promise<void> {
     const link = this.#link;
     const { room, membership, tabId } = await readSesh();
     if (!link || link !== this.#link || !room || !membership || membership.code !== link.code)
@@ -588,7 +731,10 @@ export class Sesh {
     if (expectedTab !== undefined && expectedTab !== tabId) return;
     const follow = this.#followFor(room, membership.memberId);
     if (back) await this.tab.steerBack(room, follow);
-    else await this.tab.follow(room, follow, openOnly);
+    else {
+      const target = declinedPressId ? { ...follow, declinedPressId } : follow;
+      await this.tab.follow(room, target, openOnly);
+    }
   }
 
   async #require<Name extends 'chat' | 'control' | 'profile' | 'remove' | 'password'>(
@@ -605,6 +751,8 @@ export class Sesh {
   async #end(why: ErrorCode | null, rejoin: Rejoin | null = null): Promise<void> {
     this.#link?.close();
     this.#link = null;
+    this.#admitted = null;
+    this.#heardSeq = 0;
     this.#wait = null;
     void rememberWait(null);
     this.#unsent = null;

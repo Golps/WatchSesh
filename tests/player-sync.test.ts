@@ -1,0 +1,437 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import {
+  PlayerSync,
+  type SyncHooks,
+  type VideoState,
+} from '../apps/extension/src/player/player-sync';
+
+function player(playing = true, gesture?: () => boolean) {
+  let video: VideoState = {
+    currentTime: playing ? 100 : 0,
+    paused: !playing,
+    muted: true,
+    volume: 1,
+    seeking: false,
+  };
+  let hidden = false;
+  const seeks: number[] = [];
+  const intents: { pos: number; playing: boolean }[] = [];
+  const sync = new PlayerSync(
+    () => video,
+    {
+      play: () => {
+        video.paused = false;
+      },
+      pause: () => {
+        video.paused = true;
+      },
+      setRate: () => undefined,
+      seek: (sec) => {
+        seeks.push(sec);
+        video.currentTime = sec;
+      },
+    },
+    {
+      intent: ({ pos, playing: play }) => intents.push({ pos, playing: play }),
+      ready: () => undefined,
+    },
+    () => hidden,
+    gesture,
+  );
+  const follow: Parameters<PlayerSync['follow']>[0] = {
+    source: { code: 'QA234DEFGH', mediaId: '81234567', since: 0 },
+    line: {
+      seq: 1,
+      mediaId: '81234567',
+      title: '',
+      at: Date.now(),
+      pos: playing ? 100 : 30,
+      rate: playing ? 1 : 0,
+      hold: false,
+      by: null,
+    },
+    mayControl: true,
+    alone: false,
+    offset: 0,
+  };
+  sync.follow(follow);
+  return {
+    sync,
+    follow,
+    video,
+    seeks,
+    intents,
+    hide: () => (hidden = true),
+    show: () => (hidden = false),
+    replace: () => {
+      video = { ...video, currentTime: 0 };
+      sync.decoderChanged();
+      return video;
+    },
+  };
+}
+
+test('ad exit pauses before seeking and keeps the provider clock local', (t) => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: 0 });
+  for (const order of ['held', 'scheduled', 'missing pause event', 'scrub']) {
+    const video: VideoState = {
+      currentTime: 1,
+      paused: false,
+      muted: false,
+      volume: 1,
+    };
+    let ad = true;
+    const calls: string[] = [];
+    const intents: number[] = [];
+    const sync = new PlayerSync(
+      () => (ad ? null : video),
+      {
+        pause: () => calls.push('pause'),
+        play: () => {
+          calls.push('play');
+          video.paused = false;
+        },
+        seek: (pos) => {
+          assert.ok(video.paused, 'positioning must not rewind a running decoder');
+          calls.push('seek');
+          video.currentTime = pos;
+        },
+        setRate: () => undefined,
+      },
+      {
+        ready: () => calls.push('ready'),
+        intent: ({ pos }) => intents.push(pos),
+      },
+      () => false,
+      () => false,
+    );
+    const held: Parameters<PlayerSync['follow']>[0] = {
+      line: {
+        seq: 2,
+        mediaId: '81234567',
+        title: '',
+        pos: 46.9,
+        at: Date.now(),
+        rate: 0,
+        hold: true,
+        by: 'peer',
+      },
+      source: { code: 'QA234DEFGH', mediaId: '81234567', since: 0 },
+      offset: 0,
+      alone: false,
+      mayControl: true,
+    };
+    const start: typeof held = {
+      ...held,
+      line: { ...held.line, seq: 3, at: Date.now() + 800, rate: 1, hold: false },
+    };
+    sync.follow(held);
+    // A seek shortcut during the ad cannot claim the first content timestamp.
+    if (order === 'missing pause event') sync.userSeeking();
+    sync.noticed('seeked');
+    assert.equal(calls.length, 0);
+    ad = false;
+    video.currentTime = 48.224;
+    sync.noticed('play');
+    assert.deepEqual(calls, ['pause']);
+    t.mock.timers.tick(200);
+    if (order === 'scheduled') sync.follow(start);
+    video.currentTime = 48.424;
+    // A queued provider event, before Pause took effect.
+    sync.noticed('seeked');
+    assert.deepEqual(intents, []);
+    const onlyPauses = calls.every((call) => call === 'pause');
+    assert.ok(onlyPauses);
+    if (order === 'scrub') {
+      sync.userSeeking();
+      video.currentTime = 12;
+      sync.noticed('seeked');
+      video.paused = true;
+      sync.noticed('pause');
+      assert.deepEqual(intents, [12]);
+      assert.equal(video.currentTime, 12);
+      sync.stop();
+      continue;
+    }
+    t.mock.timers.tick(125);
+    video.paused = true;
+    if (order === 'missing pause event') {
+      sync.tick();
+    } else {
+      sync.noticed('pause');
+    }
+    assert.equal(video.currentTime, 46.9);
+    assert.equal(calls.at(-1), 'seek');
+    t.mock.timers.tick(300);
+    sync.noticed('seeked');
+    if (order !== 'scheduled') {
+      assert.equal(calls.at(-1), 'ready');
+      sync.follow(start);
+    }
+    assert.ok(video.paused);
+    t.mock.timers.tick(175);
+    sync.noticed('play');
+    assert.equal(video.paused, false);
+    const motion = calls.filter((call) => call === 'play' || call === 'seek');
+    assert.deepEqual(motion, ['seek', 'play']);
+    assert.deepEqual(intents, []);
+    sync.stop();
+  }
+});
+
+test('autoplay after a decoder seek cannot restart a held room', () => {
+  const p = player(false, () => true);
+  p.sync.noticed('seeked');
+  p.sync.follow({ ...p.follow, line: { ...p.follow.line, seq: 2, hold: true } });
+  const current = p.replace();
+  p.sync.tick();
+  p.sync.noticed('seeked');
+  // The browser still reports a recent gesture when canplay triggers autoplay.
+  current.paused = false;
+  p.sync.noticed('play');
+  assert.deepEqual(p.intents, []);
+  assert.equal(current.paused, true);
+  p.sync.stop();
+});
+
+test('a trusted seek can land while the tab sleeps, before or after the first tick', (t) => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: 0 });
+  for (const first of ['tick', 'seeked', 'seeking']) {
+    const p = player();
+    p.sync.userSeeking();
+    p.video.seeking = true;
+    p.sync.noticed('seeking');
+    p.video.paused = true;
+    p.hide();
+    t.mock.timers.tick(6_000);
+    p.show();
+    if (first === 'seeking') p.sync.tick();
+    p.video.currentTime = 380;
+    p.video.seeking = false;
+    if (first === 'tick') p.sync.tick();
+    p.sync.noticed('pause');
+    p.sync.noticed('seeked');
+    assert.deepEqual(p.intents, [{ pos: 380, playing: true }], first);
+    assert.deepEqual(p.seeks, [], first);
+    p.sync.stop();
+  }
+});
+
+test('a slept-through no-op or missing seeked does not suppress later controls', (t) => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: 0 });
+  for (const seeking of [true, false]) {
+    const p = player();
+    p.sync.userSeeking();
+    p.video.seeking = seeking;
+    p.sync.tick();
+    p.hide();
+    t.mock.timers.tick(6_000);
+    p.show();
+    p.video.seeking = false;
+    p.video.currentTime = 106;
+    p.sync.tick();
+    t.mock.timers.tick(500);
+    p.video.currentTime += 0.5;
+    p.sync.tick();
+    p.video.paused = true;
+    p.sync.noticed('pause');
+    assert.deepEqual(p.intents, [{ pos: 106.5, playing: false }]);
+    p.sync.stop();
+  }
+});
+
+test('a new paused decoder can position once for the same instruction', () => {
+  const p = player(false);
+  p.sync.noticed('seeked');
+  p.sync.tick();
+  assert.deepEqual(p.seeks, [30]);
+  p.replace();
+  p.sync.tick();
+  p.sync.noticed('seeked');
+  p.sync.tick();
+  assert.deepEqual(p.seeks, [30, 30]);
+  assert.deepEqual(p.intents, []);
+  p.sync.stop();
+});
+
+test('a seek cannot carry into a new room, visit or control grant', (t) => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: 0 });
+  for (const change of ['grant', 'revoke', 'room', 'rejoin', 'title', 'revisit']) {
+    for (const rolling of [false, true]) {
+      const p = player();
+      const restricted = { ...p.follow, mayControl: false };
+      if (change === 'grant') p.sync.follow(restricted);
+      p.sync.userSeeking();
+      p.video.seeking = true;
+      if (!rolling) p.sync.noticed('seeking');
+      p.video.paused = !rolling;
+      p.hide();
+      t.mock.timers.tick(6_000);
+      if (change === 'revoke') p.sync.follow(restricted);
+      if (change === 'rejoin') p.sync.stop();
+      const code = change === 'room' || change === 'rejoin' ? 'QB234DEFGH' : 'QA234DEFGH';
+      const mediaId = change === 'title' ? '81234568' : '81234567';
+      const since = change === 'title' || change === 'revisit' ? Date.now() : 0;
+      p.sync.follow({
+        ...p.follow,
+        source: { code, mediaId, since },
+        line: { ...p.follow.line, mediaId, mediaSince: since, seq: since ? 2 : 1 },
+      });
+      if (change === 'title') p.sync.decoderChanged();
+      p.show();
+      p.video.currentTime = rolling ? 380.25 : 380;
+      p.video.seeking = false;
+      if (!rolling) p.sync.tick();
+      p.sync.noticed('seeked');
+      assert.deepEqual(p.intents, [], change);
+
+      p.sync.userSeeking();
+      p.video.currentTime = 440;
+      p.sync.noticed('seeked');
+      assert.deepEqual(p.intents, [{ pos: 440, playing: true }], change);
+      p.sync.stop();
+    }
+  }
+});
+
+test('a completed local seek cannot become a room command while its events are queued', (t) => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: 0 });
+  for (const beforeGrant of [true, false]) {
+    const p = player();
+    p.sync.follow({ ...p.follow, mayControl: false });
+    p.sync.userSeeking();
+    p.video.seeking = true;
+    t.mock.timers.tick(13);
+    p.video.currentTime = 110;
+    p.video.seeking = false;
+    if (beforeGrant) p.sync.noticed('seeking');
+    p.sync.follow(p.follow);
+    if (!beforeGrant) p.sync.noticed('seeking');
+    t.mock.timers.tick(7);
+    p.video.currentTime += 0.007;
+    p.sync.noticed('seeked');
+    assert.deepEqual(p.intents, []);
+
+    p.sync.userSeeking();
+    p.video.currentTime = 120;
+    p.sync.noticed('seeked');
+    assert.deepEqual(p.intents, [{ pos: 120, playing: true }]);
+    p.sync.stop();
+  }
+});
+
+test('ordinary movement during a control grant still allows an immediate pause', (t) => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: 0 });
+  const p = player();
+  p.sync.follow({ ...p.follow, mayControl: false });
+  p.sync.userSeeking();
+  t.mock.timers.tick(200);
+  p.video.currentTime += 0.21;
+  p.sync.follow(p.follow);
+  p.video.paused = true;
+  p.sync.noticed('pause');
+  assert.deepEqual(p.intents, [{ pos: 100.21, playing: false }]);
+  p.sync.stop();
+});
+
+function scheduled() {
+  const video: VideoState = { currentTime: 20, paused: true, muted: false, volume: 1 };
+  const intents: Parameters<SyncHooks['intent']>[0][] = [];
+  const sync = new PlayerSync(
+    () => video,
+    { play() {}, pause() {}, seek() {}, setRate() {} },
+    { intent: (press) => intents.push(press), ready() {} },
+    () => false,
+    () => true,
+  );
+  const start: Parameters<PlayerSync['follow']>[0] = {
+    source: { code: 'QA234DEFGH', mediaId: '81234567', since: 0 },
+    line: {
+      seq: 4,
+      mediaId: '81234567',
+      title: '',
+      at: Date.now() + 350,
+      pos: 20,
+      rate: 1,
+      hold: false,
+      by: 'peer',
+    },
+    mayControl: true,
+    alone: false,
+    offset: 100,
+  };
+  sync.follow(start);
+  function event(playing: boolean) {
+    video.paused = !playing;
+    sync.noticed(playing ? 'play' : 'pause');
+  }
+  function accepted() {
+    sync.follow({
+      ...start,
+      line: { ...start.line, seq: 5, rate: 0, pressId: intents[0]!.pressId },
+    });
+  }
+  return { sync, video, start, intents, event, accepted };
+}
+
+test('only an explicit Pause cancels the exact scheduled start, once', (t) => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: 0 });
+  for (const early of [true, false]) {
+    const p = scheduled();
+    p.event(true);
+    if (!early) p.event(false);
+    assert.equal(p.intents.length, 0);
+    p.video.currentTime = 20.06;
+    p.sync.userPause();
+    p.sync.userPause();
+    p.event(false);
+    p.event(true); // Provider starts early again before the reply.
+    p.accepted();
+    p.event(true); // A queued event can also arrive before the decoder pauses.
+    p.event(false);
+    assert.equal(p.intents.length, 1);
+    const { pressId, ...pause } = p.intents[0]!;
+    assert.ok(pressId);
+    assert.deepEqual(pause, { pos: 20, playing: false, rolling: false, at: 100, replaySeq: 4 });
+    p.event(true);
+    assert.equal(p.intents.length, 2);
+    assert.equal(p.intents[1]!.playing, true);
+    assert.equal(p.intents[1]!.replaySeq, undefined);
+    p.sync.stop();
+  }
+});
+
+test('a pending cancellation allows a reversal once the scheduled time passes', (t) => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: 0 });
+  const p = scheduled();
+  p.sync.userPause();
+  t.mock.timers.tick(250);
+  p.event(true);
+  p.accepted();
+  assert.equal(p.intents.length, 2);
+  assert.equal(p.intents[1]!.playing, true);
+  assert.equal(p.intents[1]!.afterSeq, 5);
+  p.sync.stop();
+});
+
+test('explicit Pause does not override control, seeks, holds or normal playback', (t) => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: 0 });
+  const p = scheduled();
+  p.sync.follow({ ...p.start, mayControl: false });
+  p.sync.userPause();
+  p.sync.follow(p.start);
+  p.video.seeking = true;
+  p.sync.userPause();
+  p.video.seeking = false;
+  p.sync.follow({ ...p.start, line: { ...p.start.line, seq: 5, rate: 0, hold: true } });
+  p.sync.userPause();
+  p.sync.follow({ ...p.start, line: { ...p.start.line, seq: 6, at: 100 } });
+  p.sync.userPause();
+  assert.equal(p.intents.length, 0);
+  p.event(true);
+  p.event(false);
+  assert.equal(p.intents.length, 1);
+  assert.equal(p.intents[0]!.replaySeq, undefined);
+  p.sync.stop();
+});

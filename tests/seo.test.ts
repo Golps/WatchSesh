@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { renderSeo, seoArtifacts, seoPlugin } from '../apps/web/seo';
 
@@ -92,4 +93,37 @@ test('an unconfigured community instance never points people back to the private
   const own = renderSeo(html, '/owner', false, 'https://watch.example');
   assert.match(own, /rel="canonical" href="https:\/\/watch\.example\/owner"/);
   assert.match(own, /content="noindex, nofollow"/);
+});
+
+test('host setup needs no client script and only links a configured template', async () => {
+  const markup = readFileSync(new URL('../apps/web/index.html', import.meta.url), 'utf8');
+  const source = 'https://gitlab.com/example/watch';
+  for (const repository of [source, '']) {
+    const transform = seoPlugin('', repository).transformIndexHtml;
+    assert.ok(typeof transform === 'function');
+    const result = await transform(markup, { path: '/index.html', filename: 'index.html' });
+    assert.ok(typeof result === 'string');
+    const page = renderSeo(result, '/host', false, '');
+    assert.match(page, /<section id="host"[^>]*aria-labelledby="host-title">/);
+    const prompt = page.match(/<textarea id="host-prompt"[^>]*>([\s\S]*?)<\/textarea>/)?.[1];
+    assert.ok(prompt !== undefined);
+    if (repository) {
+      const deploy = 'https://deploy.workers.cloudflare.com/?url=' + encodeURIComponent(source);
+      assert.ok(page.includes(`data-deploy href="${deploy}"`));
+      assert.ok(prompt.includes(source) && prompt.includes(deploy));
+      assert.match(prompt, /SERVICE_ADMIN_KEY/);
+      assert.match(prompt, /Never ask me to share passwords/);
+      assert.match(prompt, /open \/owner/);
+      assert.match(prompt, /room password/);
+      assert.ok(page.includes(`data-source href="${source}"`));
+      assert.match(page, /<details id="host-walkthrough" data-template-copy>/);
+      assert.match(page, /<details id="host-local">/);
+      assert.doesNotMatch(page, /data-host-start hidden/);
+    } else {
+      assert.equal(prompt, '');
+      assert.match(page, /data-host-start hidden/);
+      assert.doesNotMatch(page, /data-deploy href/);
+      assert.match(page, /<details id="host-local" open>/);
+    }
+  }
 });

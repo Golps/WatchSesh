@@ -19,6 +19,7 @@
   let busy = $state(false);
   let message = $state('');
   let field = $state<HTMLElement | null>(null);
+  let changeButton = $state<HTMLButtonElement | null>(null);
 
   const on = $derived(protectedSession || editing);
 
@@ -30,6 +31,7 @@
   }
 
   async function update(value: string | null): Promise<void> {
+    if (busy || disabled || (value !== null && (!editing || value.length < 4))) return;
     busy = true;
     message = '';
     try {
@@ -44,13 +46,17 @@
     }
   }
 
+  function cancelEditing(): void {
+    editing = false;
+    password = '';
+    message = '';
+    void tick().then(() => changeButton?.focus());
+  }
+
   function toggle(next: boolean): void {
     if (next) void startEditing();
     else if (protectedSession) void update(null);
-    else {
-      editing = false;
-      password = '';
-    }
+    else cancelEditing();
   }
 </script>
 
@@ -80,26 +86,32 @@
       maxlength={128}
       autocomplete="new-password"
       required
-      disabled={busy}
+      disabled={busy || disabled}
     />
-    <button type="submit" class="raised tomato" disabled={busy || password.length < 4}>Save</button>
+    {#if protectedSession}
+      <button type="button" class="quiet" disabled={busy} onclick={cancelEditing}>Cancel change</button>
+    {/if}
+    <button type="submit" class="raised tomato" disabled={busy || disabled || password.length < 4}>Save</button>
   </form>
 {:else if protectedSession}
-  <button type="button" class="change quiet" disabled={busy || disabled} onclick={startEditing}>Change password</button>
+  <button bind:this={changeButton} type="button" class="change quiet" disabled={busy || disabled} onclick={startEditing}>Change password</button>
 {/if}
 {#if message}<p class="message" role="status" transition:slide>{message}</p>{/if}
 
 <style>
   form {
     display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
     gap: 8px;
     padding-top: 10px;
   }
+  form :global(.reveal) { flex: 1 1 164px; }
   form :global(.password-field) {
     width: 100%;
     min-width: 0;
     height: 38px;
-    padding: 0 10px;
+    padding: 0 44px 0 10px;
     border: 2px solid var(--edge);
     border-radius: 10px;
     background: var(--field);
@@ -118,6 +130,7 @@
     border-radius: 10px;
     font: 700 13px var(--font-body);
   }
+  form .quiet { padding-inline: 6px; }
   .change {
     align-self: flex-start;
     margin: 6px 0 0 -8px;

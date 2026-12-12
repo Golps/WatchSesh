@@ -16,6 +16,7 @@ import {
   type Material,
   type Object3D,
 } from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 export type BotName = 'pip' | 'bun' | 'mo' | 'dot';
 export type Spring = { x: number; v: number };
@@ -140,7 +141,38 @@ export function toyBox() {
     if (outline !== false) addOutline(m, outline);
     return m;
   }
+  // Bake rigid toy parts in their group's local space once. The eyes, hands,
+  // antenna and TV screen retain their own transforms and materials.
+  function batchStatic(group: Group): void {
+    const parts = group.children.filter(
+      (node): node is Mesh => node instanceof Mesh && node.material instanceof MeshPhysicalMaterial,
+    );
+    if (parts.length < 2) return;
+    const layers = new Map<Material, BufferGeometry[]>();
+    for (const surface of parts) {
+      surface.updateMatrix();
+      for (const mesh of [surface, ...surface.children]) {
+        if (!(mesh instanceof Mesh) || Array.isArray(mesh.material)) return;
+        // Only the identity-transform outline lives directly on each surface.
+        if (mesh !== surface && mesh.material !== outlineMat) return;
+        const batch = layers.get(mesh.material) ?? [];
+        batch.push(new BufferGeometry().copy(mesh.geometry).applyMatrix4(surface.matrix));
+        layers.set(mesh.material, batch);
+      }
+    }
+    const combined: Mesh[] = [];
+    for (const [material, shapes] of layers) {
+      const geometry = shapes.length === 1 ? shapes[0]! : mergeGeometries(shapes);
+      if (!geometry) return;
+      const mesh = new Mesh(geometry, material);
+      if (material === outlineMat) mesh.raycast = () => {};
+      combined.push(mesh);
+    }
+    group.remove(...parts);
+    group.add(...combined);
+  }
   return {
+    batchStatic,
     outlineMat,
     toyMats,
     toy,
@@ -400,6 +432,11 @@ export function buildFigure(kit: ToyBox, spec: BotSpec): Figure {
       );
     }
   }
+
+  kit.batchStatic(body);
+  kit.batchStatic(headPivot);
+  kit.batchStatic(antenna);
+  if (box) kit.batchStatic(box);
 
   return {
     name: spec.name,

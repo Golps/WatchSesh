@@ -1,4 +1,4 @@
-// Independent generated camera loops, captured into the real extension call UI.
+// Local prerecorded takes, captured into the real extension call UI.
 import mayaUrl from './media/maya-loop.mp4';
 import alexUrl from './media/alex-loop.mp4';
 import emmaUrl from './media/emma-loop.mp4';
@@ -9,8 +9,6 @@ import { reactions, type Cam } from './cams';
 const ids = ['pip', 'bun', 'mo', 'dot'] as const;
 type Id = (typeof ids)[number];
 const clips = [mayaUrl, alexUrl, emmaUrl, raviUrl];
-const phases = [7.55, 1.35, 2.7, 1.8];
-const rates = [0.78, 1.02, 0.96, 0.87];
 
 async function source(url: string, loop: boolean): Promise<HTMLVideoElement> {
   const response = await fetch(url, { signal: AbortSignal.timeout(15_000) });
@@ -68,17 +66,35 @@ export async function createCams(names: readonly Id[], _dark: boolean, needsTap:
     const context = canvas.getContext('2d');
     if (!context) throw new Error('Camera canvas unavailable');
     const video = videos[index]!;
-    const column = ids.indexOf(name);
-    video.currentTime = phases[column]!;
-    video.playbackRate = rates[column]!;
-    const { nextFrame, ...gestures } = reactions(name, video);
+    const take = reactions(name, video);
+    const resume = () => {
+      if (active && video.paused && !take.resting) play(video);
+    };
     const track = canvas.captureStream(24).getVideoTracks()[0];
     if (!track) throw new Error('Camera track unavailable');
     tracks.push(track);
     return {
-      cam: { name, avatar: avatars[name], track, ...gestures } satisfies Cam,
-      draw() {
-        if (nextFrame()) context.drawImage(video, 0, 0, 480, 270);
+      cam: {
+        name,
+        avatar: avatars[name],
+        track,
+        reset() {
+          take.reset();
+          resume();
+        },
+        react(gesture) {
+          if (!active) return;
+          take.react(gesture);
+          resume();
+        },
+      } satisfies Cam,
+      resume,
+      draw(dt: number) {
+        const opacity = take.frame(dt, resume);
+        if (opacity) {
+          context.globalAlpha = opacity;
+          context.drawImage(video, 0, 0, 480, 270);
+        }
       },
     };
   }
@@ -100,10 +116,8 @@ export async function createCams(names: readonly Id[], _dark: boolean, needsTap:
     const next = requested && !disposed && !suspended && !document.hidden && !calm.matches;
     if (next === active) return;
     active = next;
-    for (const video of videos) {
-      if (active) play(video);
-      else video.pause();
-    }
+    if (active) for (const state of states) state.resume();
+    else for (const video of videos) video.pause();
   }
 
   function hide(event: PageTransitionEvent): void {
@@ -152,18 +166,16 @@ export async function createCams(names: readonly Id[], _dark: boolean, needsTap:
     dispose,
     tapToPlay() {
       if (!active) return;
-      for (const video of videos) {
-        if (video.paused) play(video);
-      }
+      for (const state of states) state.resume();
     },
     setActive(next: boolean) {
       requested = next;
       sync();
     },
     theme(_nextDark: boolean) {},
-    frame(_dt: number) {
+    frame(dt: number) {
       if (!active) return;
-      for (const state of states) state.draw();
+      for (const state of states) state.draw(dt);
     },
   };
 }

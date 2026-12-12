@@ -129,6 +129,8 @@ export type Intent = {
   readonly pressId?: string | undefined;
   /** A queued follow-up applies only to this member's exact previous revision. */
   readonly afterSeq?: number | undefined;
+  /** A reconnect replay must still match the timeline the player checked on rejoin. */
+  readonly replaySeq?: number | undefined;
   /** On navigation this identifies the title being left; on a player command it identifies its target. */
   readonly source?: PlaybackSource | undefined;
   readonly mediaId: string;
@@ -165,6 +167,7 @@ export type RoomInput =
     }
   | { readonly kind: 'leave'; readonly id: string }
   | { readonly kind: 'lost'; readonly id: string }
+  | { readonly kind: 'lostMany'; readonly ids: readonly string[] }
   | { readonly kind: 'intent'; readonly id: string; readonly intent: Intent }
   | { readonly kind: 'wait'; readonly id: string; readonly wait: Wait | null }
   | { readonly kind: 'measure'; readonly id: string; readonly roundTrip: number }
@@ -224,7 +227,9 @@ export function step(room: Room, input: RoomInput, now: number): Room {
     case 'leave':
       return withoutMember(room, input.id, now);
     case 'lost':
-      return lost(room, input.id, now);
+      return lost(room, [input.id], now);
+    case 'lostMany':
+      return lost(room, input.ids, now);
     case 'intent':
       return intent(room, input.id, input.intent, now);
     case 'wait':
@@ -465,25 +470,32 @@ function withoutMember(room: Room, id: string, now: number): Room {
   return settleMembership(room, next, now);
 }
 
-function lost(room: Room, id: string, now: number): Room {
-  const gone = member(room, id);
-  if (!gone || gone.goneSince !== null) return room;
-  // A player that can't report can't hold anyone; if it stays gone past
-  // DROP_OUT_AFTER, `settleGone` marks it dropped.
-  const next = updateMember(room, id, (each) => ({
-    ...each,
-    goneSince: now,
-    wait: null,
-    waitStartedAt: null,
-    waitSince: null,
-    waitSpent: false,
-  }));
-  return settleMembership(room, next, now);
+// Settle once after all known losses. Otherwise a closed but ready player
+// can start a cue as soon as the last unready player is marked gone.
+function lost(room: Room, ids: readonly string[], now: number): Room {
+  let changed = false;
+  const members = room.members.map((each) => {
+    if (each.goneSince !== null || !ids.includes(each.id)) return each;
+    changed = true;
+    return {
+      ...each,
+      goneSince: now,
+      wait: null,
+      waitStartedAt: null,
+      waitSince: null,
+      waitSpent: false,
+    };
+  });
+  return changed ? settleMembership(room, { ...room, members }, now) : room;
 }
 
 // A departure, a fresh disconnect or the first rejoin after an outage can all
 // leave one person watching while someone else has already dropped out.
 function settleMembership(before: Room, next: Room, now: number): Room {
+  // A close can schedule a start for the last viewer just before they leave.
+  // Keep its target for a rejoin. Already running playback is unaffected.
+  if (waitsForStart(next.timeline, now) && !next.members.some((m) => m.goneSince === null))
+    return changeTimeline(next, { ...next.timeline, at: now, rate: 0, hold: true });
   const away = next.members.find((each) => each.dropped);
   if (away && before.timeline.rate === 1 && isHeld(next))
     return holdOrResume(before, next, away.id, now);
@@ -586,6 +598,8 @@ function expireCue(room: Room, now: number): Room {
  * someone is waiting, a start becomes a hold that resumes once they're ready.
  */
 function intent(room: Room, id: string, wish: Intent, now: number): Room {
+  // A newer seek or hold may have reached the room while this replay was in flight.
+  if (wish.replaySeq !== undefined && wish.replaySeq !== room.timeline.seq) return room;
   const observed = Math.abs(wish.at - now) <= CLOCK_TRUST ? wish.at : now;
   const changedMedia = wish.mediaId !== room.timeline.mediaId;
   const since = room.timeline.mediaSince ?? 0;

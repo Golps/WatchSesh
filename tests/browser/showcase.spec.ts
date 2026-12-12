@@ -66,6 +66,10 @@ test('the showcase waits for a tap when the browser refuses to autoplay', async 
   await page.locator('.demo').scrollIntoViewIfNeeded();
   const tap = page.getByRole('button', { name: 'Play the demo' });
   await expect(tap).toBeVisible({ timeout: 20_000 });
+  const restart = page.getByRole('button', { name: 'Restart demo' });
+  await restart.click();
+  await expect(restart).toBeEnabled();
+  await expect(tap).toBeVisible();
   await expect(page.locator('.demo-status')).toBeHidden();
   await tap.click();
   await expect(tap).toBeHidden();
@@ -93,6 +97,18 @@ test('pause and resume control the film, cameras and chat script together', asyn
   await film.scrollIntoViewIfNeeded();
   const position = () => film.evaluate((v: HTMLVideoElement) => v.currentTime);
   await expect.poll(position, { timeout: 20000 }).toBeGreaterThan(0.2);
+  // The decoders stay asleep until the call is on screen.
+  await expect
+    .poll(
+      () =>
+        page.evaluate(
+          () =>
+            (window as Window & { demoCameraElements: Set<HTMLMediaElement> }).demoCameraElements
+              .size,
+        ),
+      { timeout: 20_000 },
+    )
+    .toBe(4);
   const pause = page.getByRole('button', { name: 'Pause demo' });
   await pause.focus();
   await pause.press('Space');
@@ -114,7 +130,19 @@ test('pause and resume control the film, cameras and chat script together', asyn
   expect(await chat.innerText()).toBe(pausedChat);
   await resume.press('Enter');
   await expect.poll(position).toBeGreaterThan(stoppedAt + 0.2);
-  await expect.poll(cameraStates).toEqual([false, false, false, false]);
+  // Deliberate, independent rests mean the four cameras needn't move at once.
+  const resumed = new Set<number>();
+  await expect
+    .poll(
+      async () => {
+        (await cameraStates()).forEach((paused, index) => {
+          if (!paused) resumed.add(index);
+        });
+        return resumed.size;
+      },
+      { timeout: 10_000, intervals: [100, 200] },
+    )
+    .toBe(4);
 });
 
 test('overlapping interruptions respect the last deliberate movie pause', async ({ page }) => {
@@ -227,6 +255,58 @@ test('reduced motion loads no film or camera footage before opting in', async ({
   expect(clips).toEqual([]);
 });
 
+test('the phone hero starts each sentence on a fresh line without clipping', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.goto('/');
+  await page.evaluate(() => document.fonts.ready);
+  for (const width of [320, 360, 390, 420, 430]) {
+    await page.setViewportSize({ width, height: 800 });
+    const layout = await page.locator('.hero-pitch .lede').evaluate((copy) => {
+      const rect = copy.getBoundingClientRect();
+      const first = copy.firstElementChild!.getBoundingClientRect();
+      const second = copy.lastElementChild!.getBoundingClientRect();
+      const line = parseFloat(getComputedStyle(copy).lineHeight);
+      return {
+        separate: second.top >= first.bottom - 1,
+        lines: [first.height, second.height].map((height) => Math.round(height / line)),
+        fits: copy.scrollWidth <= copy.clientWidth && rect.left >= 0 && rect.right <= innerWidth,
+      };
+    });
+    expect(layout).toEqual({ separate: true, lines: [1, 2], fits: true });
+  }
+});
+
+test('the title accent stays beside the first line and inside the hero', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.goto('/');
+  await page.evaluate(() => document.fonts.ready);
+  const title = page.locator('#home-title');
+  await expect(title.locator('svg')).toHaveAttribute('aria-hidden', 'true');
+  for (const width of [320, 390, 420, 720, 721, 768, 844, 951, 1024, 1280, 1600]) {
+    await page.setViewportSize({ width, height: width > 720 && width < 1024 ? 430 : 800 });
+    const layout = await title.evaluate((heading) => {
+      const text = heading.querySelector('.hero-first span')!.getBoundingClientRect();
+      const accent = heading.querySelector('svg')!.getBoundingClientRect();
+      const next = heading.lastElementChild!.getBoundingClientRect();
+      const bounds = heading.getBoundingClientRect();
+      const em = parseFloat(getComputedStyle(heading).fontSize);
+      return {
+        gap: (accent.left - text.right) / em,
+        size: accent.width / em,
+        inside:
+          accent.top >= bounds.top - 1 &&
+          accent.bottom <= next.top &&
+          accent.right <= Math.min(bounds.right + 1, innerWidth),
+        offset: Math.abs((text.left + accent.right - next.left - next.right) / 2),
+      };
+    });
+    expect(layout.gap).toBeCloseTo(0.12, 2);
+    expect(layout.size).toBeCloseTo(0.62, 2);
+    expect(layout.inside).toBe(true);
+    if (width <= 720) expect(layout.offset).toBeLessThan(1);
+  }
+});
+
 test('reduced motion keeps the homepage robots on their still poster', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.goto('/');
@@ -239,6 +319,22 @@ test('reduced motion keeps the homepage robots on their still poster', async ({ 
 
 test('homepage robots share one reply, change TV scenes and pause', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await page.addInitScript(() => {
+    if (window !== window.top || !window.WebGL2RenderingContext) return;
+    const gl = WebGL2RenderingContext.prototype;
+    const draw = gl.drawElements;
+    const samples: { at: number; draws: number }[] = [];
+    Object.defineProperty(window, 'robotFrames', { value: samples });
+    gl.drawElements = function (...args) {
+      if (this.canvas instanceof HTMLCanvasElement && this.canvas.closest('.bots')) {
+        const at = Number(document.timeline.currentTime);
+        const last = samples.at(-1);
+        if (last && last.at === at) last.draws++;
+        else samples.push({ at, draws: 1 });
+      }
+      return draw.apply(this, args);
+    };
+  });
   await page.goto('/');
   const bots = page.locator('.bots');
   await bots.scrollIntoViewIfNeeded();
@@ -250,9 +346,36 @@ test('homepage robots share one reply, change TV scenes and pause', async ({ pag
   await expect(bots.locator('.bot-bubble.is-on')).toHaveCount(1);
   await button('Change TV scene').click();
   await expect(bots).toHaveAttribute('data-sighting', /\S/);
-  await button('Pause robots').click();
-  await button('Resume robots').click();
-  await expect(button('Pause robots')).toBeVisible();
+  const samples = () =>
+    page.evaluate(
+      () => (window as Window & { robotFrames: { at: number; draws: number }[] }).robotFrames,
+    );
+  await expect.poll(async () => (await samples()).length).toBeGreaterThan(6);
+  await expect(bots.getByRole('button')).toHaveCount(4);
+  const tv = button('Change TV scene');
+  await expect(tv).toHaveAccessibleDescription('Press P to pause or resume the robots.');
+  await tv.press('p');
+  await expect(tv).toBeFocused();
+  await expect(bots.getByRole('status')).toHaveText('Robots paused');
+  const frames = await samples();
+  const recent = frames.slice(2);
+  const calls = recent.map((frame) => frame.draws).toSorted((a, b) => a - b);
+  const typical = calls[Math.floor(calls.length / 2)]!;
+  const duration = recent.at(-1)!.at - recent[0]!.at;
+  console.log('Robot scene', { typical, frames: recent.length, duration });
+  expect(typical).toBeLessThan(100);
+  expect(typical).toBeGreaterThan(20);
+  await page.waitForTimeout(250);
+  expect(await samples()).toHaveLength(frames.length);
+  await tv.press('p');
+  await expect.poll(async () => (await samples()).length).toBeGreaterThan(frames.length);
+  await expect(bots.getByRole('status')).toHaveText('Robots playing');
+  await tv.press('p');
+  await button('Tap Pip').press('Enter');
+  await expect(bots.getByRole('status')).toContainText('Pip says');
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await expect(bots).not.toHaveClass(/\bis-live\b/);
+  await expect(bots.getByRole('button')).toHaveCount(0);
 });
 
 test('a failed film download offers a working way back to the demo', async ({ page }) => {
@@ -270,4 +393,52 @@ test('a failed film download offers a working way back to the demo', async ({ pa
     .poll(() => film.evaluate((v: HTMLVideoElement) => v.currentTime), { timeout: 20_000 })
     .toBeGreaterThan(0);
   await expect(page.locator('.demo-status')).toBeHidden();
+});
+
+test('the mobile preview saves avatar choices locally and discards cancelled edits', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 320, height: 640 });
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.goto('/#inside');
+  await page.locator('.demo').scrollIntoViewIfNeeded();
+  const chat = page.frameLocator('.demo-chat');
+  const edit = chat.locator('header').getByRole('button', { name: 'Edit your profile' });
+  await page.locator('.demo-chat').scrollIntoViewIfNeeded();
+  await edit.click();
+  const profile = chat.getByRole('dialog', { name: 'Your profile' });
+  const fits = () =>
+    profile.evaluate((dialog) => {
+      const height = dialog.ownerDocument.documentElement.clientHeight;
+      const fields = dialog.querySelector('.profile-fields')!;
+      return {
+        visible: dialog.getBoundingClientRect().bottom <= height,
+        fits: fields.scrollHeight <= fields.clientHeight + 1,
+        height,
+        bottom: dialog.getBoundingClientRect().bottom,
+      };
+    });
+  await expect.poll(fits).toMatchObject({ visible: true, fits: true });
+  const name = profile.getByLabel('Display name');
+  await name.fill('Taylor');
+  await profile.getByRole('button', { name: 'Your initial' }).click();
+  await profile.getByRole('button', { name: 'Choose color' }).click();
+  await expect.poll(fits).toMatchObject({ visible: true, fits: true });
+  const color = profile.getByLabel('Hex color');
+  await color.fill('#00f000');
+  const initial = profile.locator('.preview .art');
+  await expect(initial).toHaveText('T');
+  await expect(initial).toHaveCSS('color', 'rgb(28, 23, 18)');
+  await profile.getByRole('button', { name: 'Save' }).click();
+  await expect(edit.locator('.art')).toHaveText('T');
+  await edit.click();
+  const robot = profile.getByRole('button', { name: 'Robot', exact: true });
+  await robot.click();
+  await expect(robot).toHaveAttribute('aria-pressed', 'true');
+  await profile.getByRole('button', { name: 'Cancel' }).click();
+  await expect(edit.locator('.art')).toHaveText('T');
+  await edit.click();
+  await expect(name).toHaveValue('Taylor');
+  await expect(robot).toHaveAttribute('aria-pressed', 'false');
+  await profile.press('Escape');
 });

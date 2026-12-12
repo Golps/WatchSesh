@@ -5,7 +5,7 @@ import { browser } from 'wxt/browser';
 import { showTitle } from '../utils/media-title';
 import { PlayerSync, type PlayerControls } from './player-sync';
 import { loadingShow, watchWaits } from './waits';
-import { isSeekGesture } from './seek-gesture';
+import { isPauseGesture, isSeekGesture } from './seek-gesture';
 
 /** What one streaming site's watch page needs to provide. */
 export type PlayerService = {
@@ -26,6 +26,7 @@ export type PlayerService = {
 const EVENTS = [
   'play',
   'pause',
+  'seeking',
   'seeked',
   'loadstart',
   'emptied',
@@ -127,6 +128,17 @@ export function runWatchPage(
   ctx.addEventListener(document, 'pointerdown', manualSeek, { capture: true });
   ctx.addEventListener(document, 'keydown', manualSeek, { capture: true });
 
+  // Capture the activated button before the provider changes its action.
+  // A replacement video can already be in the DOM before bind() runs.
+  const manualPause = (event: Event): void => {
+    if (!follow || !video || !(event.target instanceof Element)) return;
+    if (!(event instanceof KeyboardEvent || event instanceof MouseEvent)) return;
+    if (!isPauseGesture(service.id, event.target, video, event)) return;
+    if (!hidden() && service.video() === video) sync.userPause();
+  };
+  ctx.addEventListener(document, 'click', manualPause, { capture: true });
+  ctx.addEventListener(document, 'keydown', manualPause, { capture: true });
+
   /** Notes when the player has really played the room's media: its clock moved between two ticks. */
   function notePlayed(): void {
     const current = follow && pageMedia() === follow.line.mediaId ? ready() : null;
@@ -163,6 +175,7 @@ export function runWatchPage(
         return;
       case 'loadedmetadata':
       case 'durationchange':
+        if (follow && event.type === 'loadedmetadata') sync.decoderChanged();
         loadedFor = pageMedia();
         checkArrival();
         sync.tick();
@@ -171,13 +184,14 @@ export function runWatchPage(
         sync.rateChanged();
         return;
       default:
-        sync.noticed(event.type as 'play' | 'pause' | 'seeked');
+        sync.noticed(event.type as 'play' | 'pause' | 'seeking' | 'seeked');
     }
   }
 
   function bind(): void {
     const found = service.video();
     if (found === video) return;
+    if (follow) sync.decoderChanged();
     for (const type of EVENTS) video?.removeEventListener(type, onPlayerEvent);
     video = found;
     loadedFor = found && found.readyState >= HAVE_METADATA ? pageMedia() : null;

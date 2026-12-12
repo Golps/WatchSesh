@@ -8,7 +8,9 @@ export function playbackStatus(room: RoomView | null, me: string, reconnecting: 
   const here = room.members.filter((member) => !member.dropped);
   if (room.timeline.hold) {
     const ads = here.filter((member) => member.wait === 'ad');
-    const detail = 'We’ll resume together.';
+    const detail = room.members.some((member) => member.behind || member.dropped)
+      ? 'Waiting to resume.'
+      : 'We’ll resume together.';
     if (ads.length > 1) return { title: `Waiting for ${ads.length} ads`, detail };
     const viewer = ads[0];
     if (viewer) {

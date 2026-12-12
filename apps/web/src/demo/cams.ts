@@ -1,123 +1,143 @@
 import type { BotName } from '../bot-kit';
 
+export type Gesture = 'notice' | 'listen' | 'amused' | 'speak';
 export interface Cam {
   readonly name: BotName;
   readonly track: MediaStreamTrack | null;
   readonly avatar: string;
-  talk(seconds: number): void;
-  feel(expression: string, seconds: number): void;
-  hop(): void;
-  laugh(seconds: number): void;
-  wave(seconds: number): void;
-  lookUp(seconds: number): void;
+  react(gesture: Gesture): void;
+  reset(): void;
 }
 
-type Cue = 'buffering' | 'disconnect' | 'surprise' | 'laugh' | 'relief' | 'talk';
-type Range = readonly [start: number, end: number];
+// Frame numbers in the original 24 fps takes. End on open eyes, before the
+// broad smile. Each cut includes the return to a resting pose where possible.
+type Shot = readonly [first: number, last: number];
+type Take = Record<Gesture, Shot> & { quiet: Shot[]; pace: number };
 
-// Seconds in each bundled 24 fps take. Play the recorded gestures themselves.
-// Loop between similar resting poses so laughter only appears on cue.
-const cuts: Record<BotName, Record<Cue | 'idle', Range>> = {
+const takes: Record<BotName, Take> = {
   pip: {
-    idle: [7.24, 8.81],
-    buffering: [0.87, 2.42], // Maya tilts her head.
-    disconnect: [2.46, 3.82],
-    surprise: [4.1, 5.46],
-    laugh: [4.68, 6.26],
-    relief: [5.72, 7.26],
-    talk: [6.28, 7.68],
+    // Maya watches quietly. Save the long head tilt for a missing friend.
+    quiet: [
+      [178, 205],
+      [196, 214],
+      [182, 202],
+      [193, 208],
+    ],
+    notice: [19, 100],
+    listen: [162, 187],
+    amused: [106, 180],
+    speak: [155, 184],
+    pace: 0.75,
   },
   bun: {
-    idle: [0.1, 4],
-    buffering: [1.25, 2.5], // Alex leans closer.
-    disconnect: [2.36, 3.96],
-    surprise: [4.24, 5.48],
-    laugh: [4.69, 6.46],
-    relief: [6.32, 7.8],
-    talk: [6.85, 8.06],
+    // Alex leans in and follows the action. His is the big, late laugh.
+    quiet: [
+      [27, 62],
+      [42, 89],
+      [55, 101],
+      [13, 57],
+    ],
+    notice: [48, 96],
+    listen: [4, 48],
+    amused: [97, 201],
+    speak: [168, 199],
+    pace: 0.93,
   },
   mo: {
-    idle: [0.3, 3.34],
-    buffering: [2.24, 3.82], // Emma straightens and watches.
-    disconnect: [0.6, 2.24],
-    surprise: [4.68, 5.98],
-    laugh: [5.23, 6.88],
-    relief: [6.18, 7.8],
-    talk: [6.7, 7.88],
+    // Emma straightens, raises an eyebrow and sometimes gives a wry half-smile.
+    quiet: [
+      [51, 94],
+      [91, 117],
+      [78, 113],
+      [39, 73],
+    ],
+    notice: [26, 83],
+    listen: [58, 114],
+    amused: [109, 146],
+    speak: [117, 148],
+    pace: 0.81,
   },
   dot: {
-    idle: [1.6, 4.16],
-    buffering: [2.08, 3.64], // Ravi looks up.
-    disconnect: [0.78, 2.06],
-    surprise: [4.06, 5.42],
-    laugh: [4.56, 6.1],
-    relief: [6.16, 7.7],
-    talk: [6.72, 7.96],
+    // Ravi looks off to the side. His speaking take includes a hand gesture.
+    quiet: [
+      [65, 100],
+      [82, 106],
+      [60, 91],
+      [73, 104],
+    ],
+    notice: [16, 79],
+    listen: [29, 94],
+    amused: [100, 186],
+    speak: [160, 195],
+    pace: 0.89,
   },
 };
 
-/** Use media time so a paused tab cannot run through a reaction in the background. */
-export function reactions(name: BotName, video: HTMLVideoElement) {
-  const take = cuts[name];
-  const [rest, endOfRest] = take.idle;
-  const speed = video.playbackRate;
-  let cue: Cue | null = null;
+export function reactions(name: BotName, video: HTMLVideoElement, random = Math.random) {
+  const take = takes[name];
+  let previous = -1;
+  let end = 0;
   let lastFrame = -1;
+  let rest = 0;
+  let gesture: Gesture | null = null;
+  let transition = 0;
 
-  function play(next: Cue, seconds: number): void {
-    // A line of chat and a gesture often start on the same beat.
-    if (next === cue || (next === 'talk' && cue)) return;
-    const [start, end] = take[next];
-    cue = next;
-    video.playbackRate = Math.max(0.7, Math.min(1.25, (end - start) / seconds));
-    video.currentTime = start;
+  function cut([first, last]: Shot, pace: number): void {
+    rest = 0;
+    end = last;
+    video.playbackRate = pace;
+    if (lastFrame >= first && lastFrame < first + 6) return;
+    transition = lastFrame < 0 ? 0 : 3;
+    video.currentTime = (first + 0.25) / 24;
     lastFrame = -1;
   }
 
-  function reset(): void {
-    cue = null;
-    video.playbackRate = speed;
+  function quiet(): void {
+    gesture = null;
+    // Pick a different length and point of entry each time. Keep blinks
+    // intact and avoid synchronizing the four starts even on a fresh visit.
+    const options = take.quiet.length;
+    const index =
+      (previous + 1 + Math.floor(random() * (options - (previous < 0 ? 0 : 1)))) % options;
+    previous = index;
+    cut(take.quiet[index]!, take.pace * (0.86 + random() * 0.24));
   }
 
+  quiet();
   return {
-    talk: (seconds: number) => play('talk', seconds),
-    laugh: (seconds: number) => play('laugh', seconds),
-    wave: (seconds: number) => play('relief', seconds),
-    lookUp: (seconds: number) => play('buffering', seconds),
-    hop() {
-      if (!cue) play('surprise', 1);
+    reset: quiet,
+    react(next: Gesture): void {
+      if (next === gesture || (gesture && next === 'speak')) return;
+      gesture = next;
+      cut(take[next], 0.91 + random() * 0.15);
     },
-    feel(expression: string, seconds: number) {
-      if (expression === 'wow' || expression === 'surprise') play('surprise', seconds);
-      else if (expression === 'disconnect' || expression === 'buffering') {
-        play(expression, seconds);
-      } else if (expression === 'relief') play('relief', seconds);
-      else if (expression === 'happy') {
-        // Let a reaction to the film play through into the smile.
-        if (cue !== 'surprise') play('relief', seconds);
-      } else if (expression === 'neutral') reset();
+    get resting() {
+      return rest > 0;
     },
-    /** The showcase can paint at 120 Hz, but the source has just 24 frames per second. */
-    nextFrame(): boolean {
-      if (video.readyState < 2 || video.seeking) return false;
-      const time = video.currentTime;
-      if (cue && time < 0.25) reset(); // A slow frame crossed the loop.
-      if (cue && time >= take[cue][1]) {
-        // Let the smile settle at normal speed after a positive reaction.
-        if (cue === 'surprise' || cue === 'laugh') {
-          cue = 'relief';
-          video.playbackRate = 1;
-        } else reset();
+    /** Only spend decode time on actual movement. Rest uses visible demo time. */
+    frame(dt: number, resume: () => void): number {
+      if (rest > 0) {
+        rest -= Math.min(dt, 0.25);
+        if (rest <= 0) {
+          quiet();
+          resume();
+        }
+        return 0;
       }
-      if (!cue && (time < rest - 0.05 || time >= endOfRest)) {
-        video.currentTime = rest;
-        lastFrame = -1;
-        return false;
+      if (video.readyState < 2 || video.seeking) return 0;
+      const frame = Math.floor(video.currentTime * 24);
+      if (frame >= end || (lastFrame >= 0 && frame < lastFrame)) {
+        // The canvas retains the last complete frame, even on a throttled tab.
+        video.pause();
+        rest = gesture ? 0.18 + random() * 0.42 : 0.38 + random() * 1.85;
+        gesture = null;
+        return 0;
       }
-      const frame = Math.floor(time * 24);
-      if (frame === lastFrame) return false;
+      if (frame === lastFrame) return 0;
       lastFrame = frame;
-      return true;
+      // Ease a change of pose over three recorded frames with no extra canvas.
+      if (transition) return 1 / transition--;
+      return 1;
     },
   };
 }

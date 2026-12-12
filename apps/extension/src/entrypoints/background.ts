@@ -230,6 +230,7 @@ async function status(): Promise<ExtensionStatus> {
   return {
     version: browser.runtime.getManifest().version,
     roomControls: true,
+    isHost: !!state.membership && state.room?.hostId === state.membership.memberId,
     link: state.link,
     code: state.membership?.code ?? null,
     notice: state.notice,
