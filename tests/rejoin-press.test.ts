@@ -23,6 +23,8 @@ const room = shared.viewOf(
   0,
 );
 
+const empty = async () => null;
+
 async function reconnect(when: 'offline' | 'opening' | 'changed') {
   const name = deferred<string>();
   const actions: string[] = [];
@@ -37,7 +39,7 @@ async function reconnect(when: 'offline' | 'opening' | 'changed') {
     ended: null,
     rejoin: null,
   };
-  let link!: Link;
+  const connections: Link[] = [];
   class Link {
     open = true;
     admitted = false;
@@ -46,7 +48,7 @@ async function reconnect(when: 'offline' | 'opening' | 'changed') {
       readonly code: string,
       readonly events: LinkEvents,
     ) {
-      link = this;
+      connections.push(this);
     }
     async opened() {
       this.events.opened();
@@ -85,7 +87,6 @@ async function reconnect(when: 'offline' | 'opening' | 'changed') {
       if (!openOnly) playing = false;
     }
   }
-  const empty = async () => null;
   const { Sesh: Session } = loadRuntime<{ Sesh: typeof Sesh }>(
     new URL('../apps/extension/src/sesh/sesh.ts', import.meta.url),
     {
@@ -110,6 +111,7 @@ async function reconnect(when: 'offline' | 'opening' | 'changed') {
   );
   const session = new Session();
   await session.join(room.code, async () => 7);
+  const link = connections[0]!;
   link.open = false;
   link.admitted = false;
   link.events.dropped();
