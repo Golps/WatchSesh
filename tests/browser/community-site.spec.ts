@@ -76,9 +76,7 @@ for (const width of [390, 1280]) {
   );
 }
 
-test('the AI setup prompt matches the preview and handles clipboard denial', async ({
-  page,
-}) => {
+test('the AI setup prompt matches the preview and handles clipboard denial', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 740 });
   await page.goto('/host?from=private-test#room=ABC234DEFG');
   const deploy = page.locator('[data-deploy][href]');
