@@ -5,6 +5,7 @@ import {
   matchesPlaybackSource,
   type PlaybackSource,
   positionAt,
+  waitsForStart,
   setPhotos,
   WatchSeshError,
   withPhotos,
@@ -231,7 +232,7 @@ export class Sesh {
 
   async intent(
     args: ArgsOf<'intent'>,
-    via: 'tab' | 'remote' = 'tab',
+    via: 'tab' | 'remote' | 'replay' = 'tab',
     pressedAt = Date.now(),
   ): Promise<void> {
     const link = this.#link;
@@ -267,6 +268,8 @@ export class Sesh {
     else if (
       version === this.#intentVersion &&
       args.afterSeq === undefined &&
+      // Only a genuine reconnect retry may recheck the timeline on a later connection.
+      (args.replaySeq === undefined || via === 'replay') &&
       (reply.code === 'N04' || reply.code === 'N02') &&
       source.mediaId === args.mediaId
     )
@@ -331,7 +334,7 @@ export class Sesh {
         rolling: state.playing && !rebase,
         at,
       },
-      'tab',
+      'replay',
       unsent.at,
     );
     return undefined;
@@ -420,12 +423,16 @@ export class Sesh {
       throw new WatchSeshError('J09');
     const line = room.timeline;
     const at = link.clock.now();
+    // The lobby has no rolling decoder. A pending start stays at its target.
+    const pending = waitsForStart(line, at);
+    const pos = pending ? line.pos : positionAt(line, at);
     const step = press === 'back' ? -SKIP_SEC : press === 'forward' ? SKIP_SEC : 0;
     await this.intent(
       {
         mediaId: line.mediaId,
         source: playbackSource(room),
-        pos: Math.max(0, positionAt(line, at) + step),
+        pos: Math.max(0, pos + step),
+        ...(pending && press === 'pause' && { replaySeq: line.seq }),
         // Seeking during an ad, buffering or a cue keeps the pending start.
         playing: press === 'play' || (press !== 'pause' && (line.rate === 1 || line.hold)),
         rolling: false,

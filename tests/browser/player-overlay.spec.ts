@@ -1,5 +1,6 @@
 import { test, expect, type Locator, type Page, type Worker } from '@playwright/test';
 import sharp from 'sharp';
+import type { RoomView } from '../../packages/shared/src/wire';
 import { SERVICES } from '../../packages/shared/src/services/index';
 import { hostCurrentVideo, roomKey, saveSettings, withExtension } from './extension';
 import { PLAYERS, servePlayer, type Player } from './players';
@@ -71,6 +72,37 @@ async function timeline(worker: Worker) {
       }
     ).chrome;
     return (await api.storage.local.get(key))[key]?.room?.timeline;
+  }, roomKey());
+}
+
+// Extend just the watch tab's start window so the click cannot race a CI timer.
+// Keep the real room, sequence, background authorization and Worker acknowledgement.
+async function scheduleStart(worker: Worker) {
+  return worker.evaluate(async (key) => {
+    type Sesh = { room: RoomView; tabId: number };
+    const api = (
+      globalThis as unknown as {
+        chrome: {
+          storage: { local: { get(key: string): Promise<Record<string, Sesh>> } };
+          tabs: { sendMessage(id: number, message: unknown): Promise<unknown> };
+        };
+      }
+    ).chrome;
+    const { room, tabId } = (await api.storage.local.get(key))[key]!;
+    const line = room.timeline;
+    await api.tabs.sendMessage(tabId, {
+      id: Date.now(),
+      timestamp: Date.now(),
+      type: 'sync:follow',
+      data: {
+        line: { ...line, at: Date.now() + 30_000, pos: 1 },
+        source: { code: room.code, mediaId: line.mediaId, since: line.mediaSince ?? 0 },
+        offset: 0,
+        mayControl: true,
+        alone: false,
+      },
+    });
+    return line.seq;
   }, roomKey());
 }
 
@@ -419,6 +451,32 @@ for (const player of PLAYERS) {
             );
             await message.fill('');
           });
+          if (player.id === 'netflix' && playing) {
+            await test.step('only a viewer Pause cancels a scheduled start', async () => {
+              const worker = context.serviceWorkers()[0]!;
+              const seq = await scheduleStart(worker);
+              await expect
+                .poll(() => video.evaluate((v: HTMLVideoElement) => v.paused && !v.seeking))
+                .toBe(true);
+              const pause = controls.getByRole('button', { name: 'Pause', exact: true });
+              await pause.evaluate(async (button: HTMLButtonElement) => {
+                const movie = document.querySelector('video')!;
+                button.addEventListener('click', () => movie.pause());
+                // A provider can play early and then pause itself.
+                const paused = new Promise((done) => {
+                  movie.addEventListener('pause', done, { once: true });
+                });
+                void movie.play().catch(() => undefined);
+                button.click();
+                await paused;
+              });
+              expect(await timeline(worker)).toMatchObject({ seq, rate: 1 });
+              await pause.click();
+              await expect
+                .poll(() => timeline(worker))
+                .toMatchObject({ seq: seq + 1, rate: 0, pos: 1, hold: false });
+            });
+          }
           if (player.adMarker && theme === 'light') {
             await test.step('an ad holds the room until the visible countdown disappears', async () => {
               const worker = context.serviceWorkers()[0]!;

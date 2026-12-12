@@ -5,7 +5,7 @@ import { browser } from 'wxt/browser';
 import { showTitle } from '../utils/media-title';
 import { PlayerSync, type PlayerControls } from './player-sync';
 import { loadingShow, watchWaits } from './waits';
-import { isSeekGesture } from './seek-gesture';
+import { isPauseGesture, isSeekGesture } from './seek-gesture';
 
 /** What one streaming site's watch page needs to provide. */
 export type PlayerService = {
@@ -127,6 +127,17 @@ export function runWatchPage(
   };
   ctx.addEventListener(document, 'pointerdown', manualSeek, { capture: true });
   ctx.addEventListener(document, 'keydown', manualSeek, { capture: true });
+
+  // Capture the activated button before the provider changes its action.
+  // A replacement video can already be in the DOM before bind() runs.
+  const manualPause = (event: Event): void => {
+    if (!follow || !video || !(event.target instanceof Element)) return;
+    if (!(event instanceof KeyboardEvent || event instanceof MouseEvent)) return;
+    if (!isPauseGesture(service.id, event.target, video, event)) return;
+    if (!hidden() && service.video() === video) sync.userPause();
+  };
+  ctx.addEventListener(document, 'click', manualPause, { capture: true });
+  ctx.addEventListener(document, 'keydown', manualPause, { capture: true });
 
   /** Notes when the player has really played the room's media: its clock moved between two ticks. */
   function notePlayed(): void {

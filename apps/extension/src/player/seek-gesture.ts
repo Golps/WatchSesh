@@ -34,3 +34,46 @@ export function isSeekGesture(
   if (key !== undefined) return seek.keys.test(key);
   return !!target.closest(seek.controls);
 }
+
+const NETFLIX_PAUSE =
+  '.watch-video--bottom-controls-container button[data-uia="control-play-pause-pause"]';
+const IGNORE_PAUSE =
+  'input,textarea,select,[contenteditable],[role="textbox"],:disabled,[aria-disabled="true"]';
+
+// The decoder may already be paused for a scheduled start. Only an explicit
+// Pause identifies the viewer's intent then. A toggle could mean Play.
+export function isPauseGesture(
+  service: ServiceId,
+  target: Pick<Element, 'closest'>,
+  video: Pick<Element, 'closest'>,
+  event: KeyboardEvent | MouseEvent,
+): boolean {
+  if (
+    !event.isTrusted ||
+    event.defaultPrevented ||
+    event.altKey ||
+    event.ctrlKey ||
+    event.metaKey ||
+    event.shiftKey
+  )
+    return false;
+  if ('key' in event) {
+    if (event.type !== 'keydown' || event.key !== 'MediaPause' || event.repeat || event.isComposing)
+      return false;
+  } else if (
+    event.type !== 'click' ||
+    event.button !== 0 ||
+    service !== 'netflix' ||
+    !target.closest(NETFLIX_PAUSE)
+  )
+    return false;
+  const player = SEEK[service].player;
+  const root = target.closest(player);
+  const media = target.closest('video,audio');
+  return (
+    !!root &&
+    root === video.closest(player) &&
+    (!media || media === video) &&
+    !target.closest(IGNORE_PAUSE)
+  );
+}
