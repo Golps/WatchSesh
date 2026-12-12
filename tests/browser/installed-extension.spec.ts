@@ -329,7 +329,7 @@ test('three installed viewers create, join, seek and recover from an ad', async 
     await checkSpread('before ad', 400, 15_000);
     const otherAd = viewers[1]!.video.locator('#movie_player');
     const returning = viewers[2]!.video.locator('video');
-    const waits = async () => (await room(0))!.members.map((m) => m.wait ?? '').sort();
+    const waits = async () => (await room(0))!.members.map((m) => m.wait ?? '').toSorted();
     await otherAd.evaluate((el) => el.classList.add('ad-showing'));
     await viewers[2]!.video.locator('#movie_player').evaluate((p) => p.classList.add('ad-showing'));
     await expect.poll(waits, { timeout: 10_000 }).toEqual(['', 'ad', 'ad']);
