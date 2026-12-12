@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { openRoom, playbackSource, step, type RoomInput } from '../packages/shared/src/index';
 import {
   PlayerSync,
   type SyncHooks,
@@ -334,6 +335,74 @@ test('ordinary movement during a control grant still allows an immediate pause',
   assert.deepEqual(p.intents, [{ pos: 100.21, playing: false }]);
   p.sync.stop();
 });
+
+for (const wait of ['ad', 'buffering'] as const) {
+  test(`explicit Pause before a held Play receipt survives a peer's ${wait}`, (t) => {
+    t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: 10_000 });
+    for (const action of ['automatic', 'resume', 'explicit', 'late event']) {
+      const mediaId = '81234567';
+      let room = openRoom(
+        'QA234DEFGH',
+        { service: 'netflix', mediaId, title: '', pos: 20, playing: false, control: 'everyone' },
+        Date.now(),
+      );
+      const apply = (input: RoomInput) => {
+        room = step(room, input, Date.now());
+      };
+      for (const id of ['host', 'peer']) apply({ kind: 'join', id, key: id, name: id });
+      apply({ kind: 'wait', id: 'peer', wait });
+      const source = playbackSource(room);
+      const video = { currentTime: 20, paused: true, muted: false, volume: 1 };
+      const sent: Parameters<SyncHooks['intent']>[0][] = [];
+      const sync = new PlayerSync(
+        () => video,
+        { play() {}, pause() {}, seek() {}, setRate() {} },
+        { intent: (press) => sent.push(press), ready() {} },
+        () => false,
+        () => true,
+      );
+      const follow = () =>
+        sync.follow({ line: room.timeline, source, mayControl: true, alone: false, offset: 0 });
+      const accept = (index: number) => {
+        apply({ kind: 'intent', id: 'host', intent: { ...sent[index]!, mediaId, source } });
+        follow();
+      };
+      const event = (playing: boolean) => {
+        video.paused = !playing;
+        sync.noticed(playing ? 'play' : 'pause');
+      };
+      follow();
+      event(true);
+      t.mock.timers.tick(65);
+      if (action !== 'automatic') sync.userPause();
+      if (action !== 'late event') event(false);
+      if (action === 'resume') event(true);
+      assert.equal(sent.length, 1);
+      accept(0);
+      assert.ok(room.timeline.hold);
+      follow(); // A duplicate receipt cannot dispatch another Pause.
+      if (action === 'late event') event(false);
+      const pause = action === 'explicit' || action === 'late event';
+      assert.equal(sent.length, pause ? 2 : 1, action);
+      if (pause) {
+        assert.equal(sent[1]!.replaySeq, room.timeline.seq);
+        assert.equal(sent[1]!.pos, room.timeline.pos);
+        assert.equal(sent[1]!.playing, false);
+        accept(1);
+      }
+      apply({ kind: 'wait', id: 'peer', wait: null });
+      follow();
+      assert.equal(room.timeline.hold, false);
+      assert.equal(room.timeline.rate, pause ? 0 : 1, action);
+      if (pause) {
+        event(true);
+        accept(2);
+        assert.equal(room.timeline.rate, 1);
+      }
+      sync.stop();
+    }
+  });
+}
 
 function scheduled() {
   const video: VideoState = { currentTime: 20, paused: true, muted: false, volume: 1 };

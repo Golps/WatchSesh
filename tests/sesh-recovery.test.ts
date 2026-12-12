@@ -444,6 +444,31 @@ test('an old lobby cannot control or leave a new room, even across a queued join
   assert.equal(h.state.membership, null);
 });
 
+test('rapid lobby skips accumulate from the previous acknowledgement', async () => {
+  const h = joiningSession();
+  const { code } = h.room;
+  await h.session.join(code, async () => 7);
+  const first = deferred<void>();
+  const positions: number[] = [];
+  h.io.send = (op, link) => {
+    if (op !== 'intent') return null;
+    const intent = link.sent.at(-1)!.args as shared.Intent;
+    const rev = h.state.room!.rev + 1;
+    positions.push(intent.pos);
+    const timeline = { ...h.room.timeline, seq: rev, pos: intent.pos };
+    return first.promise.then(() => ({ ok: true, value: { ...h.room, rev, timeline } }));
+  };
+  const one = h.session.remote('forward', code);
+  await flush();
+  const two = h.session.remote('forward', code);
+  const back = h.session.remote('back', code);
+  await flush();
+  first.resolve();
+  await Promise.all([one, two, back]);
+  assert.deepEqual(positions, [10, 20, 10]);
+  assert.equal(h.state.room?.timeline.pos, 10);
+});
+
 test('lobby skips preserve a pending restart without unpausing a manual pause', async () => {
   const h = joiningSession();
   const code = h.room.code;
