@@ -467,7 +467,7 @@ for (const success of [true, false]) {
     await Promise.all([first, latest]);
     if (success) {
       assert.equal(h.messages.length, 2);
-      assert.equal((h.messages[1]?.data as Follow).line.seq, 2);
+      assert.equal((h.messages[1]!.data as Follow).line.seq, 2);
       assert.deepEqual(h.navigations, []);
     } else {
       assert.equal(h.messages.length, 1);

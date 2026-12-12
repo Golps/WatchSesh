@@ -642,7 +642,10 @@ test('a late resume from a keyframe never waits for an earlier playback retry', 
   const at = Date.now();
   player.advance(250); // The new start reached this decoder a tick late.
   player.follow(line({ seq: 3, pos: 90, at, rate: 1 }));
-  assert.deepEqual(player.taken().map((call) => call.kind), ['seek']);
+  assert.deepEqual(
+    player.taken().map((call) => call.kind),
+    ['seek'],
+  );
   player.sync.noticed('seeked');
   assert.deepEqual(player.taken(), [{ kind: 'play' }]);
   player.sync.stop();

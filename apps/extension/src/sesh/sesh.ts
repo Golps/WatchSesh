@@ -89,6 +89,8 @@ export class Sesh {
     (tabId) => this.pageLoaded(tabId),
   );
   #link: RoomLink | null = null;
+  // A reopened socket has no seat until its token has been accepted again.
+  #admitted: RoomLink | null = null;
   #queue: Promise<unknown> = Promise.resolve();
   #wait: Wait | null = null;
   #lastSample = 0;
@@ -221,7 +223,10 @@ export class Sesh {
       if (!room || args.mediaId !== room.timeline.mediaId || link !== this.#link) return;
       source = playbackSource(room);
     }
-    const reply = await link.send('intent', { ...args, source });
+    const reply =
+      this.#admitted === link
+        ? await link.send('intent', { ...args, source })
+        : ({ ok: false, code: 'N04' } as const);
     if (link !== this.#link) return;
     if (reply.ok) {
       await this.#show(reply.value);
@@ -363,7 +368,7 @@ export class Sesh {
     const link = this.#link;
     if (!link?.open) return;
     link.keepAlive();
-    if (Date.now() - this.#lastSample < RESAMPLE_EVERY) return;
+    if (this.#admitted !== link || Date.now() - this.#lastSample < RESAMPLE_EVERY) return;
     this.#lastSample = Date.now();
     await link.syncClock();
     if (link.clock.roundTrip !== null)
@@ -392,12 +397,14 @@ export class Sesh {
           firstOpen = false;
           return;
         }
+        if (this.#admitted === link) this.#admitted = null;
         enqueue(async () => {
           if (current === generation) await this.#rejoin(link);
         });
       },
       dropped: () => {
         generation++;
+        if (this.#admitted === link) this.#admitted = null;
         if (!firstOpen) enqueue(() => updateSesh((state) => ({ ...state, link: 'reconnecting' })));
       },
       refused: (why) => enqueue(() => this.#end(why)),
@@ -453,6 +460,7 @@ export class Sesh {
       ...(token ? { token } : {}),
     });
     if (!reply.ok) throw new WatchSeshError(reply.code);
+    if (link.open) this.#admitted = link;
     const { memberId, photos, timing } = reply.value;
     // Older servers still answer a dedicated time request during a rolling update.
     if (timing) {
@@ -490,12 +498,15 @@ export class Sesh {
     // follows once the clock is known.
     await this.#steer(false, undefined, true);
     await clocked;
+    if (this.#admitted !== link) return;
     this.#lastSample = Date.now();
     const roundTrip = link.clock.roundTrip;
+    // Applying the room timeline can immediately reverse a local press. Check
+    // the player first, preserving the existing expiry, source and control guards.
+    if (token) await this.#sendUnsent(link);
     await this.#steer();
     if (roundTrip !== null && link.open)
       void link.send('measure', { roundTrip }).catch(() => undefined);
-    if (token) await this.#sendUnsent(link);
   }
 
   async #hear(event: RoomEvent): Promise<void> {
@@ -605,6 +616,7 @@ export class Sesh {
   async #end(why: ErrorCode | null, rejoin: Rejoin | null = null): Promise<void> {
     this.#link?.close();
     this.#link = null;
+    this.#admitted = null;
     this.#wait = null;
     void rememberWait(null);
     this.#unsent = null;

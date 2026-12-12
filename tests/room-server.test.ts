@@ -451,7 +451,8 @@ for (const gone of ['close', 'restart'] as const) {
     const third = new FakeSocket(newSeat(Date.now()), 'third');
     sockets.push(third);
     const join = await send(server, third, 'join', { code: 'QA234DEFGH', name: 'Third' });
-    const { token } = join?.['value'] as { token: string };
+    assert.ok(join);
+    const { token } = join['value'] as { token: string };
     await press(host, true);
     peer.readyState = 3;
     await server.onClose(peer as never);
