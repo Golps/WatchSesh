@@ -47,21 +47,17 @@ test('movie controls fade, wake for keyboard focus and preserve a deliberate pau
 test.describe('small touch player', () => {
   test.use({ hasTouch: true, viewport: { width: 320, height: 640 } });
 
-  test('the phone demo keeps the film, scenarios and live chat on one scroll surface', async ({
+  test('the phone demo keeps the film and live chat together without scenario controls', async ({
     page,
   }) => {
     test.setTimeout(55_000);
     await playClip(page);
-    const picker = page.getByRole('combobox', { name: 'Try a scenario' });
+    const tools = page.locator('.demo-tools');
     const chat = page.frameLocator('.demo-chat');
     const input = chat.getByRole('textbox', { name: 'Message', exact: true });
     await expect(chat.locator('.call-region.ready')).toBeVisible({ timeout: 20_000 });
-    await expect(page.locator('.experiments')).toBeHidden();
-    await picker.selectOption('ad');
-    await expect(page.locator('.demo-event')).toContainText('Ravi has an ad');
-    await expect(picker.locator('[value="ad"]')).toHaveText('End Ravi’s ad');
-    await picker.selectOption('ad');
-    await expect(page.locator('.demo-event')).toContainText('Everyone is back');
+    await expect(tools).toBeHidden();
+    await expect(page.locator('.demo-picker')).toHaveCount(0);
     await input.fill('Ready to watch');
     await input.press('Enter');
     await expect(input).toHaveValue('');
@@ -73,8 +69,15 @@ test.describe('small touch player', () => {
       [382, 580],
     ] as const) {
       await page.setViewportSize({ width, height });
-      await expect(picker).toBeVisible();
+      await expect(tools).toBeHidden();
+      await expect(page.getByRole('button', { name: 'Ad break' })).toHaveCount(0);
       await expect(chat.locator('.messages > li:visible')).toHaveCount(2);
+      if (width === 420) {
+        // A portrait phone can see the full movie and live room in a single viewport.
+        await expect
+          .poll(() => page.locator('.demo-stage').evaluate((el) => el.offsetHeight))
+          .toBeLessThanOrEqual(height);
+      }
       await expect
         .poll(() =>
           chat.locator('html').evaluate((root) => {
@@ -90,20 +93,31 @@ test.describe('small touch player', () => {
         .poll(() =>
           page.evaluate(() => {
             const actions = document.querySelector('.demo-actions')!.getBoundingClientRect();
-            const menu = document.querySelector('.demo-picker')!.getBoundingClientRect();
-            return menu.height >= 44 && menu.right <= actions.left && actions.right <= innerWidth;
+            const movie = document.querySelector('.demo-player')!.getBoundingClientRect();
+            return (
+              actions.height >= 44 && actions.bottom <= movie.top && actions.right <= innerWidth
+            );
           }),
         )
         .toBe(true);
     }
     await page.setViewportSize({ width: 1100, height: 760 });
-    await expect(picker).toBeHidden();
-    await expect(page.locator('.experiments')).toBeVisible();
+    await expect(tools).toBeVisible();
     await expect(chat.locator('html')).not.toHaveAttribute('data-phone', '');
     await expect(chat.getByText('Ready to watch', { exact: true })).toBeVisible();
+    const ad = page.locator('[data-case="ad"]');
+    await ad.tap();
+    await expect(page.locator('.demo-event')).toContainText('Ravi has an ad');
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expect(tools).toBeHidden();
+    await expect(tools).toHaveJSProperty('inert', true);
+    await page.setViewportSize({ width: 1100, height: 760 });
+    await expect(ad).toHaveAccessibleName('End Ravi’s ad');
+    await ad.tap();
+    await expect(page.locator('.demo-event')).toContainText('Everyone is back');
   });
 
-  test('leaving during a download keeps restart clear of the scenario picker', async ({ page }) => {
+  test('leaving during a download keeps restart usable without scenarios', async ({ page }) => {
     await page.addInitScript(() => {
       const original = window.fetch;
       const waiting = new Promise<void>((resolve) => {
@@ -128,9 +142,10 @@ test.describe('small touch player', () => {
     await expect(page.locator('.demo-event')).toContainText('You left');
     await page.evaluate(() => window.dispatchEvent(new Event('continue-film')));
     await expect(page.locator('.demo-controls')).toHaveJSProperty('hidden', false);
-    await expect(page.locator('.demo-picker')).toBeHidden();
+    await expect(page.locator('.demo-tools')).toBeHidden();
     await page.getByRole('button', { name: 'Restart demo' }).tap();
-    await expect(page.locator('.demo-picker')).toBeVisible();
+    await expect(page.locator('.demo-tools')).toBeHidden();
+    await expect(page.locator('.demo-tools')).toHaveJSProperty('inert', true);
     await expect(panel.getByRole('textbox', { name: 'Message' })).toBeVisible();
   });
 

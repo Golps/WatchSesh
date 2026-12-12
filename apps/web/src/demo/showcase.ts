@@ -19,13 +19,12 @@ const CODE = 'DEMO';
 const ME = 'pip';
 const NAMES: Record<BotName, string> = { pip: 'Maya', bun: 'Alex', mo: 'Emma', dot: 'Ravi' };
 const PEOPLE = ['pip', 'bun', 'mo', 'dot'] as const;
-// The excerpt starts at 7:57 in Tears of Steel (CC BY 3.0, Blender Foundation).
-const OFFSET = 477;
 
 export async function startShowcase(stage: HTMLElement): Promise<void> {
   const find = <T extends HTMLElement = HTMLElement>(selector: string) =>
     stage.querySelector<T>(selector)!;
   const calm = matchMedia('(prefers-reduced-motion: reduce)');
+  const compact = matchMedia('(max-width: 959px), (max-height: 480px)');
   const root = document.documentElement;
   const deviceDark = matchMedia('(prefers-color-scheme: dark)');
   const isDark = () => (root.dataset.theme ? root.dataset.theme === 'dark' : deviceDark.matches);
@@ -40,7 +39,6 @@ export async function startShowcase(stage: HTMLElement): Promise<void> {
   const reveal = find<HTMLButtonElement>('.demo-open');
   const controls = find('.demo-controls');
   const tools = find('.demo-tools');
-  const picker = find<HTMLSelectElement>('.demo-picker');
   const buttons = [...stage.querySelectorAll<HTMLButtonElement>('[data-case]')];
   const feed: CallFeed = { me: null, members: [], speaking: [] };
   const listeners = new Set<() => void>();
@@ -104,7 +102,9 @@ export async function startShowcase(stage: HTMLElement): Promise<void> {
   }
   const cameras = made ?? stillCams();
   const { cams } = cameras;
-  const playback = new DemoPlayback(video, OFFSET, unavailable, needsTap);
+  // The excerpt begins at 7:57 in Tears of Steel (CC BY 3.0, Blender Foundation).
+  // In the demo, chat and the movie controls both start at 0:00.
+  const playback = new DemoPlayback(video, 0, unavailable, needsTap);
   const { paintClock, setPlayback, stopDragging } = movieControls(video, {
     toggle() {
       void command(!desiredPlay);
@@ -232,18 +232,18 @@ export async function startShowcase(stage: HTMLElement): Promise<void> {
       note.textContent = 'You left the preview. Restart the demo to join again.';
     }
   }
-  function commit(next: RoomView): void {
+  function commit(next: RoomView, replay = false): void {
     if (next === room) return;
     // Commit synchronously before queuing UI writes. A second gesture in the
     // same frame must see the first one, even while the chat log is updating.
     const old = room;
     room = next;
-    void chatLog.appendActivity(CODE, describeRoomChange(old, next, ME));
+    if (!replay) void chatLog.appendActivity(CODE, describeRoomChange(old, next, ME));
     void updateSesh((state) => ({ ...state, room: next }));
     syncFeed();
   }
-  function apply(action: DemoAction): void {
-    commit(scenarios.apply(room, action, now, playback.position));
+  function apply(action: DemoAction, replay = false): void {
+    commit(scenarios.apply(room, action, now, playback.position), replay);
     align();
   }
   function align(): void {
@@ -260,7 +260,7 @@ export async function startShowcase(stage: HTMLElement): Promise<void> {
     if (playing && video.ended && target === undefined) target = 0;
     const pos = target ?? video.currentTime;
     seeking = target !== undefined || video.seeking;
-    apply({ kind: 'intent', id: ME, playing, pos: OFFSET + pos });
+    apply({ kind: 'intent', id: ME, playing, pos }, video.ended && target === 0);
     const seq = room.timeline.seq;
     if (seeking) {
       try {
@@ -304,7 +304,6 @@ export async function startShowcase(stage: HTMLElement): Promise<void> {
         : ad
           ? 'End Ravi’s ad'
           : 'Recover Emma';
-    picker.options[buttons.indexOf(control) + 1]!.text = control.textContent;
     // Invalidate old responses even if the visitor ends and repeats a case.
     const view = ++sceneId;
     if (ending) {
@@ -396,8 +395,7 @@ export async function startShowcase(stage: HTMLElement): Promise<void> {
     stopDragging();
     clipTime = 0;
     feed.speaking = [];
-    buttons.forEach((button, index) => {
-      picker.options[index + 1]!.text = button.dataset.label!;
+    buttons.forEach((button) => {
       button.setAttribute('aria-pressed', 'false');
       button.textContent = button.dataset.label!;
     });
@@ -423,7 +421,7 @@ export async function startShowcase(stage: HTMLElement): Promise<void> {
         seq: 1,
         mediaId: 'tears-of-steel',
         title: 'Tears of Steel',
-        pos: OFFSET,
+        pos: 0,
         at: now,
         rate: 1,
         hold: false,
@@ -500,7 +498,8 @@ export async function startShowcase(stage: HTMLElement): Promise<void> {
     find('.demo-motion span').textContent = paused ? 'Resume demo' : 'Pause demo';
     motion.classList.toggle('is-frozen', paused);
     stage.classList.toggle('demo-paused', paused);
-    controls.inert = tools.inert = chat.inert = reveal.disabled = paused;
+    controls.inert = chat.inert = reveal.disabled = paused;
+    tools.inert = paused || compact.matches;
     sync();
   }
   motion.addEventListener('click', () => pauseDemo(!frozen));
@@ -542,14 +541,8 @@ export async function startShowcase(stage: HTMLElement): Promise<void> {
   for (const button of buttons) {
     const kind = button.dataset.case!;
     button.dataset.label = button.textContent!.trim();
-    picker.add(new Option(button.dataset.label, kind));
     button.addEventListener('click', () => experiment(kind));
   }
-  picker.addEventListener('change', () => {
-    const kind = picker.value;
-    picker.selectedIndex = 0;
-    if (kind) experiment(kind);
-  });
 
   // Resizing never remounts an iframe or starts over. A phone can open
   // into two columns while the call, draft and outstanding waits survive.
@@ -609,7 +602,6 @@ export async function startShowcase(stage: HTMLElement): Promise<void> {
   });
   // The desktop sidebar is narrow too. Only the outer page decides whether
   // chat should flow with the page. Observe content, never the frame viewport.
-  const compact = matchMedia('(max-width: 799px), (max-height: 480px) and (pointer: coarse)');
   const doc = chat.contentDocument!;
   const app = doc.getElementById('app')!;
   const fitChat = () => {
@@ -632,6 +624,8 @@ export async function startShowcase(stage: HTMLElement): Promise<void> {
   const dialogs = new MutationObserver(watchDialog);
   const fitMode = () => {
     doc.documentElement.toggleAttribute('data-phone', compact.matches);
+    // Keep the same room and timers on rotation, but retire the scenario controls.
+    tools.inert = compact.matches || frozen;
     dialogs.disconnect();
     contentSize.disconnect();
     observed = null;

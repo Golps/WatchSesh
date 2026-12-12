@@ -173,6 +173,34 @@ test('overlapping interruptions respect the last deliberate movie pause', async 
   await expect.poll(paused).toBe(false);
 });
 
+test('the demo loop preserves chat without reporting a viewer rewind', async ({ page }) => {
+  await page.goto('/#inside');
+  await page.locator('.demo').scrollIntoViewIfNeeded();
+  const film = page.locator('.demo-show');
+  const chat = page.frameLocator('.demo-chat');
+  const activity = chat.locator('body');
+  const draft = chat.getByRole('textbox', { name: 'Message', exact: true });
+  const position = () => film.evaluate((video: HTMLVideoElement) => video.currentTime);
+  await expect.poll(position, { timeout: 20_000 }).toBeGreaterThan(1);
+  await draft.fill('Still here');
+  const scrub = (seconds: number) =>
+    page.locator('.demo-track').evaluate((track: HTMLInputElement, target) => {
+      track.valueAsNumber = target;
+      track.dispatchEvent(new Event('change'));
+    }, seconds);
+  const end = await film.evaluate((video: HTMLVideoElement) => video.duration);
+  await scrub(end - 1.5);
+  await expect(activity).toContainText('You skipped ahead');
+  await expect.poll(position, { timeout: 10_000 }).toBeLessThan(5);
+  await expect.poll(position).toBeGreaterThan(0.3);
+  await expect(activity).not.toContainText('You went back');
+  await expect(draft).toHaveValue('Still here');
+  await scrub(10);
+  await expect(activity).toContainText('You skipped ahead to 0:10');
+  await scrub(1);
+  await expect(activity).toContainText('You went back to 0:01');
+});
+
 test('a disconnect preserves the seat before dropping and rejoining', async ({ page }) => {
   test.setTimeout(55_000);
   await page.goto('/#inside');
@@ -199,7 +227,7 @@ test('the same live call and draft survive folding, rotation and narrow screens'
   const draft = panel.getByRole('textbox', { name: 'Message', exact: true });
   await draft.fill('Save my seat');
   for (const [width, height] of [
-    // Safari 27.1 on iPhone Duo, with the browser bars expanded and collapsed.
+    // Folded, unfolded and rotated viewport sizes, with browser bars at both heights.
     [382, 618],
     [594, 368],
     [594, 406],
@@ -214,6 +242,14 @@ test('the same live call and draft survive folding, rotation and narrow screens'
     [626, 890],
     [320, 640],
     [390, 844],
+    [430, 932],
+    [719, 900],
+    [720, 900],
+    [844, 390],
+    [932, 430],
+    [959, 680],
+    [960, 680],
+    [1280, 800],
     [466, 678],
   ] as const) {
     await page.setViewportSize({ width, height });
@@ -222,16 +258,65 @@ test('the same live call and draft survive folding, rotation and narrow screens'
     const layout = await page.evaluate(() => {
       const player = document.querySelector('.demo-player')!.getBoundingClientRect();
       const bounds = document.querySelector('.demo-chat')!.getBoundingClientRect();
-      const tools = document.querySelector('.demo-tools')!.getBoundingClientRect();
+      const stacked = bounds.top >= player.bottom - 1;
       return {
-        closeToPlayer: tools.top >= player.bottom - 1 && tools.bottom <= bounds.top + 1,
-        stacked: bounds.top >= player.bottom - 1,
+        stacked,
+        gap: stacked ? bounds.top - player.bottom : bounds.left - player.right,
         overflow: document.documentElement.scrollWidth - window.innerWidth,
       };
     });
-    expect(layout.stacked).toBe(width < 800);
-    if (width < 800) expect(layout.closeToPlayer).toBe(true);
+    expect(layout.stacked).toBe(width < 720);
+    expect(Math.abs(layout.gap)).toBeLessThanOrEqual(1);
     expect(layout.overflow).toBeLessThanOrEqual(1);
+    const compact = width < 960 || height <= 480;
+    const tools = page.locator('.demo-tools');
+    await expect(tools).toHaveJSProperty('inert', compact);
+    await expect(tools).toBeVisible({ visible: !compact });
+    await expect(page.getByRole('combobox', { name: 'Try a scenario' })).toHaveCount(0);
+    const scenarios = page.getByRole('group', { name: 'Simulate playback events' });
+    await expect(scenarios).toHaveCount(compact ? 0 : 1);
+    if (compact) {
+      await expect
+        .poll(() =>
+          panel.locator('body').evaluate((body) => {
+            const root = body.ownerDocument.documentElement;
+            return root.scrollHeight - root.clientHeight;
+          }),
+        )
+        .toBeLessThanOrEqual(1);
+    }
+  }
+});
+
+test('touch controls and the chat launcher work together on a phone', async ({ browser }) => {
+  const context = await browser.newContext({
+    baseURL: process.env['TEST_URL'] ?? 'http://127.0.0.1:8788',
+    viewport: { width: 390, height: 844 },
+    hasTouch: true,
+    reducedMotion: 'reduce',
+  });
+  try {
+    const page = await context.newPage();
+    await page.goto('/#inside');
+    const button = (name: string) => page.getByRole('button', { name, exact: true });
+    const panel = page.frameLocator('.demo-chat');
+    await button('Play the demo').tap();
+    const film = page.locator('.demo-show');
+    const time = () => film.evaluate((video: HTMLVideoElement) => video.currentTime);
+    await expect.poll(time, { timeout: 20_000 }).toBeGreaterThan(0.2);
+    await button('Pause movie').tap();
+    const paused = await time();
+    await page.locator('.demo-forward').tap();
+    await expect.poll(time).toBeGreaterThan(paused + 4.5);
+    await page.locator('.demo-back').tap();
+    await expect.poll(time).toBeLessThan(paused + 0.5);
+    await panel.getByRole('button', { name: 'Hide chat' }).tap();
+    await button('Show chat').tap();
+    await expect(panel.getByRole('textbox', { name: 'Message', exact: true })).toBeVisible();
+    await button('Play movie').tap();
+    await expect.poll(time).toBeGreaterThan(paused + 0.5);
+  } finally {
+    await context.close();
   }
 });
 
