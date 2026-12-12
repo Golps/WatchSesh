@@ -104,6 +104,7 @@ export class Sesh {
   // Notifications wait behind #enter, but a replay must respect a newer
   // playback instruction as soon as its frame has arrived.
   #heardSeq = 0;
+  #intentVersion = 0;
   #unsent: {
     playing: boolean;
     at: number;
@@ -228,14 +229,20 @@ export class Sesh {
 
   // --- from the watch tab ------------------------------------------------------
 
-  async intent(args: ArgsOf<'intent'>, via: 'tab' | 'remote' = 'tab'): Promise<void> {
+  async intent(
+    args: ArgsOf<'intent'>,
+    via: 'tab' | 'remote' = 'tab',
+    pressedAt = Date.now(),
+  ): Promise<void> {
     const link = this.#link;
     if (!link) return;
+    const version = ++this.#intentVersion;
     let source = args.source;
     if (!source) {
       // A watch tab left open during an extension update may still send old-format player events.
       const { room } = await readSesh();
       if (!room || args.mediaId !== room.timeline.mediaId || link !== this.#link) return;
+      if (version !== this.#intentVersion) return;
       source = playbackSource(room);
     }
     // A newer command takes precedence even while an earlier replay reads the tab.
@@ -255,14 +262,15 @@ export class Sesh {
       if (via === 'remote') throw new WatchSeshError(reply.code);
       await this.#steer();
     }
-    // The link is down. The press still counts once it is back, or the room
-    // would undo it when this player is put back on the room's playback.
+    // A late failure cannot replace a newer press. Repeated drops must not
+    // give the same press another full replay window.
     else if (
+      version === this.#intentVersion &&
       args.afterSeq === undefined &&
       (reply.code === 'N04' || reply.code === 'N02') &&
       source.mediaId === args.mediaId
     )
-      this.#unsent = { playing: args.playing, at: Date.now(), source, pressId: args.pressId };
+      this.#unsent = { playing: args.playing, at: pressedAt, source, pressId: args.pressId };
   }
 
   /** Passes on a play or pause pressed while the link was down, from where the player is now. */
@@ -271,6 +279,8 @@ export class Sesh {
     if (!unsent || !link.open) return undefined;
     const { tabId, room, membership } = await readSesh();
     if (this.#unsent !== unsent || this.#admitted !== link) return undefined;
+    // Every discarded replay releases only its matching player receipt.
+    // A retry or a superseding press still owns its own acknowledgement.
     if (
       !room ||
       !membership ||
@@ -280,7 +290,7 @@ export class Sesh {
       !this.#followFor(room, membership.memberId).mayControl
     ) {
       this.#unsent = null;
-      return undefined;
+      return unsent.pressId;
     }
     const state = await this.tab.read(tabId);
     const current = await readSesh();
@@ -288,19 +298,14 @@ export class Sesh {
     // Keep the original timestamp if another connection must retry.
     if (this.#unsent !== unsent || this.#admitted !== link || !link.open) return undefined;
     this.#unsent = null;
+    const line = room.timeline;
     if (
       current.tabId !== tabId ||
       current.membership?.memberId !== membership.memberId ||
       current.room?.rev !== room.rev ||
-      Date.now() - unsent.at > PRESS_KEPT_FOR
-    )
-      return undefined;
-    // Changed since (or off the show): what the player does now speaks for itself.
-    if (!state || state.mediaId !== room.timeline.mediaId) return undefined;
-    // A reverted press never reaches the room. Release just its pending
-    // acknowledgement so the next gesture can start a new request.
-    const line = room.timeline;
-    if (
+      Date.now() - unsent.at > PRESS_KEPT_FOR ||
+      !state ||
+      state.mediaId !== line.mediaId ||
       state.playing !== unsent.playing ||
       state.playing === (line.rate === 1) ||
       this.#heardSeq > line.seq ||
@@ -315,16 +320,20 @@ export class Sesh {
       line.by !== null &&
       line.by !== membership.memberId;
     const at = link.clock.now();
-    await this.intent({
-      ...state,
-      ...(rebase && { pos: positionAt(line, Math.max(at, line.at)) }),
-      source: unsent.source,
-      replaySeq: line.seq,
-      // PlayerSync uses this receipt to send a reversal made during the replay.
-      ...(unsent.pressId && { pressId: unsent.pressId }),
-      rolling: state.playing && !rebase,
-      at,
-    });
+    await this.intent(
+      {
+        ...state,
+        ...(rebase && { pos: positionAt(line, Math.max(at, line.at)) }),
+        source: unsent.source,
+        replaySeq: line.seq,
+        // PlayerSync uses this receipt to send a reversal made during the replay.
+        ...(unsent.pressId && { pressId: unsent.pressId }),
+        rolling: state.playing && !rebase,
+        at,
+      },
+      'tab',
+      unsent.at,
+    );
     return undefined;
   }
 

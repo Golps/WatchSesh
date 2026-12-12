@@ -26,6 +26,8 @@ const empty = async () => null;
 const pressId = '3105ef86-7be4-45b1-90fd-a8063ea186ba';
 
 type Scenario =
+  | 'retry'
+  | 'late-failure'
   | 'clock'
   | 'clock-miss'
   | 'clock-error'
@@ -40,12 +42,17 @@ type Scenario =
   | 'peer-cue'
   | 'peer-hold'
   | 'reversed'
+  | 'missing-read'
+  | 'wrong-title'
+  | 'expired-before-read'
+  | 'expired-read'
   | 'restoring';
 
 async function reconnect(when: Scenario, advance: () => void = () => {}) {
   const name = deferred<string>();
   const actions: string[] = [];
   const reading = deferred<void>();
+  const lateFailure = deferred<void>();
   const chat = deferred<void>();
   const peerSeek = { ...room.timeline, by: 'peer', seq: 2, pos: 42, at: Date.now() };
   const peerHeld = { ...peerSeek, hold: true };
@@ -122,12 +129,23 @@ async function reconnect(when: Scenario, advance: () => void = () => {}) {
         };
       }
       if (op === 'intent') {
+        if (when === 'late-failure' && !args.playing) {
+          actions.push('pending pause');
+          await lateFailure.promise;
+          return { ok: false, code: 'N02' };
+        }
+        if (when === 'retry' && !actions.includes('dropped play')) {
+          actions.push('dropped play');
+          this.open = false;
+          this.admitted = false;
+          this.events.dropped();
+          return { ok: false, code: 'N02' };
+        }
         if (when === 'peer-seek') {
           assert.equal(args.replaySeq, peerSeek.seq);
           actions.push(`position ${args.pos}`);
         }
-        if (when !== 'reversed' && args.playing && args.pressId !== pressId)
-          actions.push('lost receipt');
+        if (!sync && args.playing && args.pressId !== pressId) actions.push('lost receipt');
         actions.push(this.admitted ? (args.playing ? 'play' : 'pause') : 'not admitted');
         if (!this.admitted) return { ok: false, code: 'J09' };
         if (when === 'restoring')
@@ -152,6 +170,8 @@ async function reconnect(when: Scenario, advance: () => void = () => {}) {
         pos: 0,
       };
       await reading.promise;
+      if (when === 'missing-read') return null;
+      if (when === 'wrong-title') return { ...page, mediaId: '81234568' };
       return page;
     }
     async follow(_room: unknown, follow: Follow, openOnly: boolean) {
@@ -189,7 +209,13 @@ async function reconnect(when: Scenario, advance: () => void = () => {}) {
     },
   );
   const session = new Session();
-  if (when === 'reversed') {
+  if (
+    when === 'reversed' ||
+    when === 'missing-read' ||
+    when === 'wrong-title' ||
+    when === 'expired-before-read' ||
+    when === 'expired-read'
+  ) {
     sync = new PlayerSync(
       () => video,
       { play() {}, pause() {}, seek() {}, setRate() {} },
@@ -223,6 +249,17 @@ async function reconnect(when: Scenario, advance: () => void = () => {}) {
     return actions;
   }
   const link = connections[0]!;
+  const pending =
+    when === 'late-failure'
+      ? session.intent({
+          mediaId: room.timeline.mediaId,
+          source: shared.playbackSource(room),
+          pos: 0,
+          playing: false,
+          rolling: false,
+          at: Date.now(),
+        })
+      : undefined;
   link.open = false;
   link.admitted = false;
   link.events.dropped();
@@ -255,21 +292,32 @@ async function reconnect(when: Scenario, advance: () => void = () => {}) {
       at: Date.now(),
     });
   }
+  if (pending) {
+    lateFailure.resolve();
+    await pending;
+  }
+  if (when === 'retry') advance();
   if (when === 'changed') playing = false;
   if (when !== 'opening' && when !== 'restoring') await reopen();
   if (when === 'reopen') {
     link.events.dropped();
     await reopen();
   }
+  if (when === 'expired-before-read') advance();
   name.resolve('Guest');
   await flush();
   if (when === 'replace') state = { ...state, tabId: 8 };
   if (when === 'peer-cue') link.events.event({ ev: 'timeline', rev: 2, timeline: peerHeld });
   if (when === 'remote') await session.remote('pause', room.code);
-  if (when === 'expire') advance();
+  if (when === 'expire' || when === 'expired-read') advance();
   reading.resolve();
   chat.resolve();
   await flush();
+  if (when === 'retry') {
+    assert.equal(state.link, 'reconnecting');
+    advance();
+    await reopen();
+  }
   assert.equal(state.link, 'live');
   if (when === 'restoring') {
     assert.equal(state.room?.rev, room.rev + 1);
@@ -317,11 +365,39 @@ test('reversing Play offline leaves the next Play free to send after reconnect',
   assert.deepEqual(await reconnect('reversed'), ['join', 'rejoin', 'play']);
 });
 
+test('a missing, mismatched or expired read leaves the next Play free to send', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: 10_000 });
+  const expected = ['join', 'rejoin', 'play'];
+  assert.deepEqual(await reconnect('missing-read'), expected);
+  assert.deepEqual(await reconnect('wrong-title'), expected);
+  const expire = () => t.mock.timers.tick(15_001);
+  assert.deepEqual(await reconnect('expired-before-read', expire), expected);
+  assert.deepEqual(await reconnect('expired-read', expire), expected);
+});
+
 test('an offline pause respects a peer seek and never cancels a newer cue', async (t) => {
   t.mock.timers.enable({ apis: ['Date'], now: 10_000 });
   assert.deepEqual(await reconnect('peer-seek'), ['join', 'rejoin', 'position 42', 'pause']);
   assert.deepEqual(await reconnect('peer-cue'), ['join', 'rejoin']);
   assert.deepEqual(await reconnect('peer-hold'), ['join', 'rejoin']);
+});
+
+test('a second disconnect keeps the original press deadline', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: 10_000 });
+  const retry = (firstDelay: number) => {
+    let delay = firstDelay;
+    return reconnect('retry', () => {
+      t.mock.timers.tick(delay);
+      delay = 6_000;
+    });
+  };
+  const attempts = ['join', 'rejoin', 'dropped play', 'rejoin'];
+  assert.deepEqual(await retry(4_000), [...attempts, 'play']);
+  assert.deepEqual(await retry(14_000), attempts);
+});
+
+test('a late failed pause cannot overwrite a newer offline play', async () => {
+  assert.deepEqual(await reconnect('late-failure'), ['join', 'pending pause', 'rejoin', 'play']);
 });
 
 test('a host seek arriving before an in-flight replay keeps the new position', () => {
