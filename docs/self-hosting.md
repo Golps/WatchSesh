@@ -44,6 +44,12 @@ If you prefer the terminal, authenticate to your Cloudflare account with Wrangle
 
 If you install multiple independent copies in one Cloudflare account, give each copy distinct numeric `namespace_id` values in the `ratelimits` section of `wrangler.jsonc`. Copies with matching IDs can share request counters. A single installation can keep the defaults. [Cloudflare rate limiting](https://developers.cloudflare.com/workers/runtime-apis/bindings/rate-limit/)
 
+## Room size and upgrades
+
+Each room has ten playback seats including the host. The first person to connect a player becomes the room host. Website chat has ten separate places. A disconnected viewer has up to a minute to reclaim their seat. A full room can still accept a website chat guest if the chat has space.
+
+Upgrade the Worker and install the new extension on each viewer’s device to get the new capacity, call pages and room-specific playback controls. Older servers still admit four players. Downloading an extension does not upgrade a self-hosted server.
+
 ## Optional voice and video
 
 Start with playback and chat. To enable calls later, configure the host’s Realtime SFU application ID and token, TURN key ID and token, Cloudflare account ID, and read-only Realtime analytics token as Worker secrets. The bindings are `REALTIME_SFU_APP_ID`, `REALTIME_SFU_APP_TOKEN`, `REALTIME_TURN_KEY_ID`, `REALTIME_TURN_KEY_TOKEN`, `REALTIME_ACCOUNT_ID`, and `REALTIME_ANALYTICS_TOKEN`. Then open the owner page and enable calls. The descriptor reports whether calls are enabled. The token reads aggregate call bandwidth from your account so WatchSesh can pause new media before you exhaust your allowance. You can leave all six secrets unset if you only want chat and playback. Cloudflare metering can lag behind actual usage.
@@ -53,3 +59,7 @@ Start with playback and chat. To enable calls later, configure the host’s Real
 Point `WATCHSESH_TEMPLATE_URL` at the reviewed public GitHub or GitLab source repository when building the website, or set the public repository URL as the root package homepage. The site uses that URL for its Cloudflare deployment button. For absolute social preview URLs on a custom domain, set the optional website build variable `WATCHSESH_PUBLIC_SITE_URL` to that HTTPS origin. Enter store listing URLs only after those listings exist. The browser code, images, and scripts are packaged with the extension. The connected server supplies room data.
 
 The repository’s root Wrangler config is the installable template. Keep any existing hosted deployment, deployment credentials, Git history, operations notes, and private release workflow out of a new public source repository. Check the actual source and archives before publishing them.
+
+On a call with more than four people, the player requests the smaller video layer for at most four visible cameras. Audio stays connected across pages. The movie still comes from each viewer’s streaming service. If playback stalls, incoming call video can pause to protect playback.
+
+For planning, the server conservatively estimates a two-hour call with ten microphones and ten cameras at about 19.4 GB of outbound traffic if every track reaches every other viewer. The estimate allows for older clients. Actual usage varies with page selection, network conditions, retries and relays. Check [Cloudflare Realtime pricing](https://developers.cloudflare.com/realtime/sfu/platform/pricing/) and monitor the account’s combined SFU and TURN usage. WatchSesh applies a rolling 31-day allowance, cutting video first at 900 GB and voice at 950 GB. These checks cannot guarantee a zero bill.

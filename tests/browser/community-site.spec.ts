@@ -169,6 +169,58 @@ test('an owner creates a room and a guest joins with its code and chats', async 
   }
 });
 
+test('a full video room offers password-protected web chat only by choice', async ({
+  page,
+  browser,
+}) => {
+  if (!key) throw new Error('Use the local community server.');
+  await page.goto('/owner');
+  await page.getByLabel('Owner key').fill(key);
+  await page.getByRole('button', { name: 'Unlock' }).click();
+  await page.getByRole('button', { name: 'Create a room', exact: true }).click();
+  await page.locator('#member-name').fill('Host');
+  await page.locator('#video-url').fill('https://www.youtube.com/watch?v=aqz-KE-bpKQ');
+  await page.locator('#sesh-password').fill('chat-fixture');
+  await page.locator('#submit-room').click();
+  await expect(page.locator('#room')).toBeVisible({ timeout: 15000 });
+  const guest = await browser.newContext({ reducedMotion: 'reduce' });
+  try {
+    const friend = await guest.newPage();
+    let sockets = 0;
+    friend.on('websocket', () => sockets++);
+    await friend.setViewportSize({ width: 390, height: 600 });
+    // Only the extension's full-video response is simulated. Chat uses the local room.
+    await friend.addInitScript(() => {
+      let joins = 0;
+      window.addEventListener('message', (event) => {
+        if (event.source !== window || event.data?.source !== 'watchsesh:site') return;
+        const { command, id } = event.data;
+        if (command.do === 'join') document.documentElement.dataset['joins'] = String(++joins);
+        const status = { link: 'off', version: 'test', code: null, name: null, notice: null };
+        const answer = command.do === 'status' ? { ok: true, status } : { ok: false, code: 'J02' };
+        window.postMessage({ source: 'watchsesh:extension', id, answer }, location.origin);
+      });
+    });
+    await friend.goto(page.url());
+    const chat = friend.getByRole('button', { name: 'Join chat only' });
+    await expect(chat).toBeVisible();
+    expect(sockets).toBe(0);
+    await friend.locator('#member-name').fill('Guest');
+    await chat.click();
+    const password = friend.locator('#sesh-password');
+    await expect(password).toBeVisible();
+    await password.fill('chat-fixture');
+    await password.press('Enter');
+    await expect(friend.locator('#chat-input')).toBeVisible();
+    await expect(friend.locator('html')).toHaveAttribute('data-joins', '1');
+    await friend.locator('#chat-input').fill('Here for chat');
+    await friend.locator('#chat-input').press('Enter');
+    await expect(page.locator('#messages')).toContainText('Here for chat');
+  } finally {
+    await guest.close();
+  }
+});
+
 test('both join fields require review before opening an invite on another host', async ({
   page,
 }) => {

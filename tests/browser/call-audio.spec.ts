@@ -157,8 +157,8 @@ test('Chrome can send and hear a voice inside the watch page, mute, and leave', 
       await expect(call.getByRole('button', { name: 'Turn camera on' })).toHaveText('Video off');
       await expect(call.getByRole('button', { name: 'Leave call' })).toHaveText('Hang up');
       await expect.poll(() => published, { timeout: 15000 }).toBe(true);
-      // Advertise the echo peer just as a second member's call update would.
-      await helper.evaluate(async (key) => {
+      // One real echo track and up to eight additional silent callers.
+      const roster = await helper.evaluateHandle(async (key) => {
         const storage = (
           globalThis as unknown as {
             chrome: {
@@ -185,10 +185,18 @@ test('Chrome can send and hear a voice inside the watch page, mute, and leave', 
             muted: false,
           },
         };
-        await storage.set({
-          [key]: { ...sesh, room: { ...sesh.room, members: [...sesh.room.members, guest] } },
-        });
+        return async (count: number) => {
+          const silent = Array.from({ length: count - 2 }, (_, i) => ({
+            ...guest,
+            id: `silent-${i}`,
+            name: `Caller ${i + 3}`,
+            call: { muted: true, audio: null, video: null },
+          }));
+          const members = [...sesh.room.members, guest, ...silent];
+          await storage.set({ [key]: { ...sesh, room: { ...sesh.room, members } } });
+        };
       }, roomKey());
+      await roster.evaluate((show) => show(2));
       const energy = () =>
         relay.evaluate(async (pc) => {
           const stats = await pc.getStats();
@@ -216,6 +224,39 @@ test('Chrome can send and hear a voice inside the watch page, mute, and leave', 
           }),
         )
         .toBe(true);
+      // Paging changes the visible cameras, never the voice connections.
+      await roster.evaluate((show) => show(10));
+      const pages = call.getByRole('group', { name: 'Call pages' });
+      const next = pages.getByRole('button', { name: 'Next call page' });
+      const tiles = call.locator('.tile');
+      await expect(call.getByText('10 in call')).toBeVisible();
+      await expect(tiles).toHaveCount(4);
+      await next.click();
+      await expect(pages).toHaveText('2 / 3');
+      await expect(tiles.first()).toContainText('Caller 5');
+      await expect(call.locator('.speaker')).toContainText('guest');
+      await next.click();
+      await expect(pages).toHaveText('3 / 3');
+      await expect(tiles).toHaveCount(2);
+      await expect(tiles.last()).toContainText('Caller 10');
+      await call.getByRole('button', { name: 'Volume for each person' }).click();
+      const voices = call.getByRole('region', { name: 'What you hear' });
+      await expect(voices.getByRole('slider')).toHaveCount(9);
+      await voices.getByRole('button', { name: 'Mute Caller 10' }).click();
+      await expect(voices.getByRole('slider', { name: 'Caller 10 volume' })).toHaveValue('0');
+      await call.getByRole('button', { name: 'Hide volume' }).click();
+      await next.click();
+      await expect(pages).toHaveText('1 / 3');
+      await pages.getByRole('button', { name: 'Previous call page' }).click();
+      await expect(pages).toHaveText('3 / 3');
+      await roster.evaluate((show) => show(5));
+      await expect(pages).toHaveText('2 / 2');
+      await expect(tiles).toHaveCount(1);
+      await roster.evaluate((show) => show(2));
+      await expect(pages).toBeHidden();
+      await expect(tiles).toHaveCount(2);
+      await expect(call.locator('.tile.speaking').filter({ hasText: 'guest' })).toBeVisible();
+      await roster.dispose();
       await page.bringToFront();
       await page.locator(player.player).evaluate((element) => element.requestFullscreen());
       await expect(chat.locator('.call-region')).toHaveClass(/ready/);

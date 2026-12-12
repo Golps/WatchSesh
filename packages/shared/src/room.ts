@@ -412,7 +412,7 @@ function join(
   // A solo viewer's ad or buffering now matters to a second player. Anchor
   // the hold where the wait began so the time spent waiting isn't skipped.
   const waiting = joined.members.find((each) => each.goneSince === null && each.wait !== null);
-  if (!waiting) return resumeIfClear(joined, now);
+  if (!waiting) return settleMembership(room, joined, now);
   const since = waiting.waitStartedAt ?? waiting.waitSince ?? now;
   return holdOrResume(room, joined, waiting.id, now, since);
 }
@@ -462,12 +462,7 @@ function withoutMember(room: Room, id: string, now: number): Room {
   // where it is, for someone still here to press play.
   if (gone.dropped && heldNow(room) && !isHeld(next))
     next = changeTimeline(next, { ...room.timeline, hold: false, by: null });
-  // Their leaving can leave one person watching while someone else is dropped
-  // out: that lone watcher is held like any other.
-  const away = members.find((each) => each.dropped);
-  if (away && room.timeline.rate === 1 && isHeld(next))
-    return holdOrResume(room, next, away.id, now);
-  return resumeIfClear(settleCue(next, now), now);
+  return settleMembership(room, next, now);
 }
 
 function lost(room: Room, id: string, now: number): Room {
@@ -483,6 +478,15 @@ function lost(room: Room, id: string, now: number): Room {
     waitSince: null,
     waitSpent: false,
   }));
+  return settleMembership(room, next, now);
+}
+
+// A departure, a fresh disconnect or the first rejoin after an outage can all
+// leave one person watching while someone else has already dropped out.
+function settleMembership(before: Room, next: Room, now: number): Room {
+  const away = next.members.find((each) => each.dropped);
+  if (away && before.timeline.rate === 1 && isHeld(next))
+    return holdOrResume(before, next, away.id, now);
   return resumeIfClear(settleCue(next, now), now);
 }
 

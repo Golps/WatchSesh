@@ -4,6 +4,7 @@ import {
   DROP_OUT_AFTER,
   WAIT_LIMIT,
   openRoom,
+  positionAt,
   step,
   viewOf,
   type Room,
@@ -1424,3 +1425,187 @@ test('ten players start and recover together across an ad, buffering and a rejoi
   dispatch({ kind: 'wait', id: 'player-9', wait: null });
   startTogether(81);
 });
+
+// Replay one failure with WATCHSESH_SYNC_SEED=<seed>. Increase WATCHSESH_SYNC_SEEDS
+// for a longer local run. All players advance on one synthetic clock.
+test('ten players converge after overlapping transport changes and delayed deliveries', (t) => {
+  const replay = process.env['WATCHSESH_SYNC_SEED'];
+  const first = Number(replay ?? 1);
+  const count = Number(process.env['WATCHSESH_SYNC_SEEDS'] ?? (replay === undefined ? 128 : 1));
+  assert.ok(Number.isSafeInteger(first) && first >= 0 && first <= 0xffff_ffff);
+  assert.ok(Number.isSafeInteger(count) && count > 0);
+  for (let i = 0; i < count; i++) exerciseRoom(t, (first + i) >>> 0);
+});
+
+function exerciseRoom(t: TestContext, seed: number): void {
+  let state = seed;
+  const draw = (n: number) => {
+    state = (Math.imul(state, 1664525) + 1013904223) >>> 0;
+    return Math.floor((state / 0x1_0000_0000) * n);
+  };
+  const players = Array.from({ length: 10 }, (_, i) => ({
+    ...fakePlayer(t, { currentTime: draw(60) }, (draw(41) - 20) / 1000),
+    id: `viewer-${i}`,
+    delay: 25 + draw(8) * 25,
+    offset: 0,
+    speed: 1,
+    online: true,
+    generation: 0,
+  }));
+  type Peer = (typeof players)[number];
+  const origin = Date.now();
+  let room = openRoom(
+    'QA234DEFGH',
+    { service: 'netflix', mediaId: MOVIE, title: '', control: 'everyone', playing: false, pos: 0 },
+    origin,
+  );
+  const history: string[] = [];
+  let withholdReady = false;
+  const pending: { due: number; run: () => void }[] = [];
+  function later(peer: Peer, ms: number, run: () => void) {
+    const generation = peer.generation;
+    pending.push({
+      due: Date.now() + ms,
+      run: () => {
+        if (peer.online && peer.generation === generation) run();
+      },
+    });
+  }
+  function deliver(peer: Peer, line: Timeline) {
+    const follow = () =>
+      peer.sync.follow({ line, offset: peer.offset, mayControl: true, alone: false });
+    later(peer, peer.delay + draw(60), follow);
+    // A delayed duplicate can reach the tab after a newer timeline.
+    if (draw(4) === 0) later(peer, 500 + draw(500), follow);
+  }
+  function apply(input: RoomInput) {
+    const before = room.timeline.seq;
+    room = step(room, input, Date.now());
+    if (before !== room.timeline.seq) {
+      for (const peer of players) if (peer.online) deliver(peer, room.timeline);
+    }
+    if (input.kind !== 'ready' && input.kind !== 'measure')
+      history.push(`${Date.now() - origin}ms ${JSON.stringify(input)}`);
+  }
+  function join(peer: Peer) {
+    peer.online = true;
+    apply({ kind: 'join', id: peer.id, name: peer.id, key: peer.id });
+    apply({ kind: 'measure', id: peer.id, roundTrip: 2 * peer.delay });
+    deliver(peer, room.timeline);
+  }
+  function advance(ms: number) {
+    for (let elapsed = 0; elapsed < ms; elapsed += 25) {
+      for (const peer of players) {
+        if (!peer.video.paused) peer.video.currentTime += 0.025 * peer.speed;
+      }
+      t.mock.timers.tick(25);
+      for (let i = 0; i < pending.length; ) {
+        if (pending[i]!.due <= Date.now()) pending.splice(i, 1)[0]!.run();
+        else i++;
+      }
+      if (room.cue && room.cue.until <= Date.now()) apply({ kind: 'tick' });
+      for (const peer of players) {
+        if (!peer.online) continue;
+        if ((Date.now() - origin) % 250 === 0) peer.sync.tick();
+        if (!peer.calls.length) continue;
+        for (const call of peer.taken()) {
+          if (call.kind === 'seek') {
+            later(peer, 25 + draw(300), () => peer.sync.noticed('seeked'));
+          } else if (call.kind === 'ready') {
+            // Sometimes the room must rely on its cue deadline.
+            if (withholdReady && peer === players[0]) continue;
+            later(peer, peer.delay, () => apply({ kind: 'ready', id: peer.id, seq: call.seq }));
+          } else if (call.kind === 'rate') peer.speed = call.rate;
+          else if (call.kind === 'intent') assert.fail(`${peer.id} echoed a remote command`);
+          else peer.sync.noticed(call.kind);
+        }
+      }
+    }
+  }
+  function press(playing: boolean, pos: number) {
+    apply({
+      kind: 'intent',
+      id: players[0]!.id,
+      intent: { mediaId: MOVIE, playing, rolling: false, pos, at: Date.now() },
+    });
+  }
+  function check(playing: boolean, target: number) {
+    assert.equal(room.timeline.hold, false);
+    assert.equal(room.timeline.rate, playing ? 1 : 0);
+    assert.equal(room.timeline.pos, target);
+    assert.equal(room.cue, null);
+    assert.equal(room.members.length, 10);
+    assert.ok(room.members.every((m) => m.wait === null && m.goneSince === null));
+    const expected = positionAt(room.timeline, Date.now());
+    for (const peer of players) {
+      assert.equal(peer.video.paused, !playing, peer.id);
+      const drift = Math.abs(peer.video.currentTime - expected);
+      assert.ok(drift <= 0.1, `${peer.id} drifted ${drift}s`);
+      assert.equal(peer.intents.length, 0, peer.id);
+    }
+  }
+
+  try {
+    for (const peer of players) join(peer);
+    history.length = 0;
+    for (let round = 0; round < 3; round++) {
+      const guests = players.slice(1);
+      const pick = () => guests.splice(draw(guests.length), 1)[0]!;
+      const first = pick();
+      const second = pick();
+      const lost = pick();
+      const adFirst = draw(2) === 0;
+      const seekFirst = draw(2) === 0;
+      const target = 100 + draw(1_200);
+      withholdReady = draw(4) === 0;
+      for (const peer of players) peer.offset = draw(81) - 40;
+      press(true, target + 60);
+      advance(25 + draw(1_800));
+      apply({ kind: 'wait', id: first.id, wait: adFirst ? 'ad' : 'buffering' });
+      advance(25 + draw(375));
+      if (seekFirst) press(true, target);
+      apply({ kind: 'wait', id: second.id, wait: adFirst ? 'buffering' : 'ad' });
+      if (!seekFirst) press(true, target);
+      advance(25 + draw(475));
+      lost.online = false;
+      lost.generation++;
+      lost.sync.stop();
+      lost.video.paused = true;
+      apply({ kind: 'lost', id: lost.id });
+      const pause = draw(3) === 0;
+      if (pause) press(false, target);
+      const early = draw(2) ? first : second;
+      const late = early === first ? second : first;
+      apply({ kind: 'wait', id: early.id, wait: null });
+      advance(750 + draw(750));
+      assert.equal(room.timeline.rate, 0, 'one wait still active');
+      for (const peer of players) assert.ok(peer.video.paused, peer.id);
+      if (draw(2)) join(lost);
+      apply({ kind: 'wait', id: late.id, wait: null });
+      advance(100 + draw(650));
+      if (!lost.online) join(lost);
+      // A fresh clock sample may retime a scheduled start without changing its sequence.
+      for (const peer of players) {
+        peer.offset = 0;
+        deliver(peer, room.timeline);
+      }
+      // All healthy decoders should be in the right transport state after
+      // the cue timeout, even if a late rejoin is still correcting its drift.
+      advance(4_000);
+      assert.equal(room.cue, null);
+      for (const peer of players) assert.equal(peer.video.paused, pause, peer.id);
+      // A gap just under the 1.5 s seek threshold closes at up to 10% extra speed.
+      advance(14_000);
+      check(!pause, target);
+      if (pause) {
+        press(true, target);
+        advance(1_500);
+        check(true, target);
+      }
+    }
+  } catch (cause) {
+    throw new Error(`WATCHSESH_SYNC_SEED=${seed}\n${history.join('\n')}`, { cause });
+  } finally {
+    for (const peer of players) peer.sync.stop();
+  }
+}

@@ -27,12 +27,14 @@ import { LatestWriter } from '../utils/latest-writer';
 import { SpeakingMeter } from './speaking';
 import { takeCallStart } from './frame-messages';
 import {
+  CALL_PAGE_SIZE,
   initialQuality,
   LinkStats,
   QUALITY_SAMPLE_MS,
   stepQuality,
   VIDEO_LAYER,
   type CallQuality,
+  type QualityState,
 } from './quality';
 
 // Small tiles beside the player, sent as two simulcast layers so each viewer
@@ -63,6 +65,7 @@ export type CallPeer = {
   readonly id: string;
   readonly name: string;
   readonly muted: boolean;
+  readonly cameraOn: boolean;
   readonly audio: MediaStreamTrack | null;
   readonly video: MediaStreamTrack | null;
 };
@@ -91,6 +94,7 @@ export class CallSession {
   cameraOn = $state(false);
   localVideo: MediaStreamTrack | null = $state(null);
   peers: CallPeer[] = $state([]);
+  videoPage = $state(0);
   /** How much call video this viewer receives; drops first when the movie needs the bandwidth. */
   quality: CallQuality = $state('high');
   /** Someone shows video that this viewer isn't receiving to keep the movie smooth. */
@@ -156,6 +160,8 @@ export class CallSession {
   readonly #linkStats = new LinkStats();
   #connection: RTCPeerConnection | null = null;
   #qualityTimer: ReturnType<typeof setInterval> | null = null;
+  #receivingPage = 0;
+  #pageTimer: ReturnType<typeof setTimeout> | null = null;
   #heartbeat: ReturnType<typeof setInterval> | null = null;
 
   constructor(options: { withVideo: boolean }) {
@@ -457,7 +463,36 @@ export class CallSession {
     return true;
   }
 
-  /** Pulls every other member's tracks and drops tracks nobody sends anymore. */
+  setVideoPage(page: number): void {
+    if (this.status !== 'live' || !Number.isInteger(page)) return;
+    const last = Math.floor(this.peers.length / CALL_PAGE_SIZE);
+    const next = Math.max(0, Math.min(last, page));
+    if (next === this.videoPage) return;
+    this.videoPage = next;
+    // Show the next set of avatars immediately. Coalesce quick taps before
+    // renegotiating video with the SFU. Voice stays attached across pages.
+    if (this.#pageTimer) clearTimeout(this.#pageTimer);
+    this.#pageTimer = setTimeout(() => {
+      this.#pageTimer = null;
+      this.#receivingPage = this.videoPage;
+      this.#syncPeers();
+    }, 150);
+  }
+
+  #applyQuality(next: QualityState, peerCount: number): void {
+    // A second page means more voices and up to four incoming cameras.
+    // Start on the small layer and keep it as the ceiling for this group.
+    // Ignoring a step up must not reset the cooldown for a real step down.
+    this.#qualityState =
+      peerCount >= CALL_PAGE_SIZE && next.quality === 'high'
+        ? { ...this.#qualityState, quality: 'low' }
+        : next;
+    if (this.quality === this.#qualityState.quality) return;
+    this.quality = this.#qualityState.quality;
+    if (this.quality !== 'audio') this.#videoLayer$.next(VIDEO_LAYER[this.quality]);
+  }
+
+  /** Receive everyone's voice and only the cameras on the current page. */
   #syncPeers(): void {
     const identity = this.#identity;
     const partyTracks = this.#partyTracks;
@@ -471,43 +506,45 @@ export class CallSession {
       this.error = null;
     }
 
-    const wanted = new Set<string>();
-    const peers: CallPeer[] = [];
-    let videoPaused = false;
-    for (const member of this.#room.members) {
-      if (member.id === identity.memberId) {
-        // The room lost what we send (a reconnect as a fresh record): say it again.
-        if (this.#wanted && !member.call) {
-          this.#sent = null;
-          this.#publish();
-        }
-        continue;
-      }
-      if (!member.call) continue;
-      const audio = member.call.audio
-        ? this.#pull(partyTracks, member.id, 'audio', member.call.audio, wanted)
-        : null;
-      const video =
-        member.call.video && this.quality !== 'audio'
-          ? this.#pull(partyTracks, member.id, 'video', member.call.video, wanted)
-          : null;
-      if (member.call.video && !video && this.quality === 'audio') videoPaused = true;
-      peers.push({
-        id: member.id,
-        name: member.name,
-        muted: member.call.muted,
-        audio,
-        video,
-      });
+    const members = this.#room.members;
+    const me = members.find((member) => member.id === identity.memberId);
+    if (me && this.#wanted && !me.call) {
+      // The room lost what we send (a reconnect as a fresh record): say it again.
+      this.#sent = null;
+      this.#publish();
     }
+    const callers = members.flatMap((member) =>
+      member.id !== identity.memberId && member.call ? [{ member, call: member.call }] : [],
+    );
+    const last = Math.floor(callers.length / CALL_PAGE_SIZE);
+    this.videoPage = Math.min(this.videoPage, last);
+    this.#receivingPage = Math.min(this.#receivingPage, last);
+    this.#applyQuality(this.#qualityState, callers.length);
 
+    // Drop old subscriptions before opening new ones so a page change never
+    // needs two pages of video. Tile zero is the local viewer.
+    const wanted = new Set<string>();
+    const selected = callers.map(({ member, call }, index) => {
+      const visible = Math.floor((index + 1) / CALL_PAGE_SIZE) === this.#receivingPage;
+      const video = visible && this.quality !== 'audio' ? call.video : null;
+      if (call.audio) wanted.add(trackKey(call.audio));
+      if (video) wanted.add(trackKey(video));
+      return { member, call, video };
+    });
     for (const [key, pull] of this.#pulls) {
       if (wanted.has(key)) continue;
       pull.subscription.unsubscribe();
       this.#pulls.delete(key);
     }
-    this.peers = peers;
-    this.videoPaused = videoPaused;
+    this.peers = selected.map(({ member, call, video }) => ({
+      id: member.id,
+      name: member.name,
+      muted: call.muted,
+      cameraOn: !!call.video,
+      audio: call.audio ? this.#pull(partyTracks, member.id, 'audio', call.audio) : null,
+      video: video ? this.#pull(partyTracks, member.id, 'video', video) : null,
+    }));
+    this.videoPaused = this.quality === 'audio' && callers.some(({ call }) => call.video);
   }
 
   #pull(
@@ -515,10 +552,8 @@ export class CallSession {
     memberId: string,
     kind: 'audio' | 'video',
     track: CallTrack,
-    wanted: Set<string>,
   ): MediaStreamTrack | null {
-    const key = `${track.sessionId}/${track.trackName}`;
-    wanted.add(key);
+    const key = trackKey(track);
     const existing = this.#pulls.get(key);
     if (existing) return existing.track;
 
@@ -571,17 +606,16 @@ export class CallSession {
     const connection = this.#connection;
     if (!connection || this.status !== 'live') return;
     const link = await this.#linkStats.read(connection).catch(() => null);
-    if (!link || this.status !== 'live') return;
+    if (!link || this.status !== 'live' || connection !== this.#connection) return;
     const me = this.#room?.members.find((member) => member.id === this.#identity?.memberId);
     const previous = this.quality;
-    this.#qualityState = stepQuality(
+    const next = stepQuality(
       this.#qualityState,
       { ...link, movieStalled: me?.wait === 'buffering' },
       Date.now(),
     );
-    this.quality = this.#qualityState.quality;
+    this.#applyQuality(next, this.peers.length);
     if (this.quality === previous) return;
-    if (this.quality !== 'audio') this.#videoLayer$.next(VIDEO_LAYER[this.quality]);
     // Voice only stops pulling video entirely; leaving it pulls video again.
     if (this.quality === 'audio' || previous === 'audio') this.#syncPeers();
   }
@@ -643,6 +677,7 @@ export class CallSession {
     window.removeEventListener('pagehide', this.#sendLeaveBeacon);
     if (this.#qualityTimer) clearInterval(this.#qualityTimer);
     if (this.#heartbeat) clearInterval(this.#heartbeat);
+    if (this.#pageTimer) clearTimeout(this.#pageTimer);
     this.#stopWatching?.();
     this.#stopVolumes?.();
     this.#cameraPush?.unsubscribe();
@@ -657,6 +692,10 @@ export class CallSession {
     this.peers = [];
     this.localVideo = null;
   }
+}
+
+function trackKey(track: CallTrack): string {
+  return `${track.sessionId}/${track.trackName}`;
 }
 
 function toCallTrack(metadata: TrackMetadata): CallTrack {

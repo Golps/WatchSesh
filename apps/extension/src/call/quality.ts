@@ -13,6 +13,8 @@ const LEVELS: readonly CallQuality[] = ['high', 'low', 'audio'];
 // the SFU to fall back down the alphabet, so a missing layer degrades gracefully.
 export const VIDEO_LAYER: Record<Exclude<CallQuality, 'audio'>, string> = { high: 'a', low: 'b' };
 
+// Page zero includes the local tile. Every other page has four remote tiles.
+export const CALL_PAGE_SIZE = 4;
 export const QUALITY_SAMPLE_MS = 2_000;
 // Give a step down time to take effect before judging it.
 const STEP_DOWN_GAP_MS = 4_000;
@@ -67,25 +69,33 @@ type Counters = { lost: number; received: number };
 
 /** Reads loss and round trip from the call connection, as deltas since the last read. */
 export class LinkStats {
-  #last: Counters | null = null;
+  #last = new Map<string, Counters>();
+  #connection: RTCPeerConnection | null = null;
 
   async read(connection: RTCPeerConnection): Promise<Omit<QualitySample, 'movieStalled'>> {
-    const counters: Counters = { lost: 0, received: 0 };
+    const counters = new Map<string, Counters>();
+    let lost = 0;
+    let received = 0;
     let roundTripSec: number | null = null;
     const report = await connection.getStats();
     for (const stat of report.values()) {
       if (stat.type === 'inbound-rtp') {
-        counters.lost += Math.max(0, stat.packetsLost ?? 0);
-        counters.received += stat.packetsReceived ?? 0;
+        // Count only streams present in both samples. Adding or removing a
+        // page of cameras must not look like sudden loss on the remaining link.
+        const current = { lost: stat.packetsLost ?? 0, received: stat.packetsReceived ?? 0 };
+        counters.set(stat.id, current);
+        const last = connection === this.#connection ? this.#last.get(stat.id) : null;
+        if (last && current.received >= last.received) {
+          lost += Math.max(0, current.lost - last.lost);
+          received += current.received - last.received;
+        }
       } else if (stat.type === 'candidate-pair' && stat.nominated && stat.state === 'succeeded') {
         roundTripSec = stat.currentRoundTripTime ?? roundTripSec;
       }
     }
-    const last = this.#last;
     this.#last = counters;
-    if (!last) return { loss: 0, roundTripSec };
-    const lost = Math.max(0, counters.lost - last.lost);
-    const total = lost + Math.max(0, counters.received - last.received);
+    this.#connection = connection;
+    const total = lost + received;
     return { loss: total > 0 ? lost / total : 0, roundTripSec };
   }
 }

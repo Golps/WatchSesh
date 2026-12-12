@@ -8,6 +8,7 @@ type CallPeer = {
   readonly id: string;
   readonly name: string;
   readonly muted: boolean;
+  readonly cameraOn: boolean;
   readonly audio: MediaStreamTrack | null;
   readonly video: MediaStreamTrack | null;
 };
@@ -20,6 +21,7 @@ export class CallSession {
   localVideo: MediaStreamTrack | null = $state(null);
   peers: CallPeer[] = $state([]);
   videoPaused = $state(false);
+  videoPage = $state(0);
   audioBlocked = $state(false);
   peerVolumes: Record<string, number> = $state({});
   readonly speaking = { active: new SvelteSet<string>() };
@@ -41,6 +43,7 @@ export class CallSession {
         id,
         name,
         video,
+        cameraOn: !!video,
         audio: null,
         muted: false,
       }));
@@ -61,6 +64,10 @@ export class CallSession {
   setCamera(on: boolean): void {
     this.cameraOn = on;
     this.localVideo = on ? (demoHost().call.read().me?.video ?? null) : null;
+  }
+
+  setVideoPage(page: number): void {
+    this.videoPage = page;
   }
 
   setPeerVolume(memberId: string, value: number): void {

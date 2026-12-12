@@ -224,6 +224,34 @@ function goHome(): void {
 
 /* ---------- Start / join ---------- */
 
+// Only a full extension join offers chat. The website still has its own admission checks.
+const otherJoin = document.createElement('button');
+otherJoin.type = 'submit';
+otherJoin.className = 'button button-light button-block';
+otherJoin.hidden = true;
+element('submit-room').after(otherJoin);
+let chatOffer: { code: string; url: string; chat: boolean } | null = null;
+function updateJoinButtons(): void {
+  const submit = element('submit-room');
+  otherJoin.hidden = !chatOffer;
+  if (!chatOffer) {
+    submit.textContent = mode === 'create' ? 'Create room' : 'Join room';
+    return;
+  }
+  // Keep Enter on the user's choice when a name or password is still needed.
+  submit.textContent = chatOffer.chat ? 'Join chat only' : 'Retry video';
+  otherJoin.textContent = chatOffer.chat ? 'Retry video' : 'Join chat only';
+}
+input('invite-code').addEventListener('input', () => {
+  if (mode !== 'join') return;
+  chatOffer = null;
+  updateJoinButtons();
+  input('sesh-password').value = '';
+  concealPassword(input('sesh-password'));
+  element('password-field').hidden = true;
+  setFormError('');
+});
+
 function openSetup(next: Mode, code = ''): void {
   mode = next;
   document.body.dataset['setupMode'] = next;
@@ -250,7 +278,8 @@ function openSetup(next: Mode, code = ''): void {
         ? 'Pick a name to chat here. For synced playback, open the invite on a computer with the WatchSesh extension.'
         : 'Pick the name the room will see. You can connect your video once you’re in.';
   element('setup-help').hidden = !create;
-  element('submit-room').textContent = create ? 'Create room' : 'Join room';
+  chatOffer = null;
+  updateJoinButtons();
   element('create-fields').hidden = !create;
   element('control-field').hidden = !create;
   element('join-fields').hidden = create;
@@ -394,7 +423,8 @@ function renderRoom(next: RoomView): void {
   element('watching-service').textContent = `Watching on ${SERVICES[next.service].name}`;
   element('empty-members').textContent =
     `Nobody has connected ${SERVICES[next.service].name} yet. Open your video with the extension to start.`;
-  element('member-count').textContent = `${next.members.length} / ${next.playerLimit ?? PLAYER_LIMIT}`;
+  element('member-count').textContent =
+    `${next.members.length} / ${next.playerLimit ?? PLAYER_LIMIT}`;
   element('empty-members').hidden = next.members.length !== 0;
   const members = element('members');
   members.replaceChildren();
@@ -628,7 +658,7 @@ async function enterRoom(code: string, name: string, create?: NewSesh): Promise<
   history.replaceState(null, '', `/join#room=${code}`);
   element('invite-panel').hidden = !create;
   show('room');
-  selectRoomPanel(!create && !extension && narrow.matches ? 'chat' : 'room', false);
+  selectRoomPanel(!create && narrow.matches ? 'chat' : 'room', false);
   void checkExtension();
 }
 
@@ -885,6 +915,13 @@ element<HTMLFormElement>('room-form').addEventListener('submit', async (event) =
       );
     }
   }
+  if (chatOffer && (chatOffer.code !== code || chatOffer.url !== location.href))
+    return followCurrentInvite();
+  if (event.submitter === otherJoin) {
+    if (!chatOffer) return;
+    chatOffer.chat = !chatOffer.chat;
+    updateJoinButtons();
+  }
   if (!name) return setFormError('Choose a display name.', input('member-name'));
   const password = input('sesh-password').value;
   if (password && password.length < 4)
@@ -935,7 +972,7 @@ element<HTMLFormElement>('room-form').addEventListener('submit', async (event) =
         proof: grant.proof,
         ...(password ? { password } : {}),
       });
-    } else await joinRoom(code, name, password);
+    } else await joinRoom(code, name, password, chatOffer?.chat);
   } catch (error) {
     show('setup', false);
     // A code that didn't work has to be editable again.
@@ -948,7 +985,7 @@ element<HTMLFormElement>('room-form').addEventListener('submit', async (event) =
     showError(element('form-error'), error, 'S01');
   } finally {
     submit.disabled = false;
-    submit.textContent = mode === 'create' ? 'Create room' : 'Join room';
+    updateJoinButtons();
   }
 });
 
@@ -1189,14 +1226,21 @@ async function openInvite(code: string): Promise<void> {
     showError(element('form-error'), error, 'S01');
   }
 }
-async function joinRoom(code: string, name?: string, password?: string): Promise<void> {
+async function joinRoom(
+  code: string,
+  name?: string,
+  password?: string,
+  chatOnly = false,
+): Promise<void> {
   const requested = location.href;
   show('loading');
   // On a direct /join visit the paired bridge can already be marked before our observer runs.
-  await checkExtension();
+  if (!chatOnly) await checkExtension();
   if (requested !== location.href) return followCurrentInvite();
+  const viaExtension = !chatOnly && !!extension;
   try {
-    if (extension) await joinInThisTab(code, name, password);
+    if (name && chatOffer && !chatOnly && !viaExtension) throw new WatchSeshError('E05');
+    if (viaExtension) await joinInThisTab(code, name, password);
     else if (name) await enterRoom(code, name);
     else {
       openSetup('join', code);
@@ -1205,6 +1249,17 @@ async function joinRoom(code: string, name?: string, password?: string): Promise
   } catch (error) {
     // A replacement invite takes precedence over the first room's password prompt or error.
     if (requested !== location.href) return followCurrentInvite();
+    if (viaExtension && toUserError(error, 'S01').code === 'J02') {
+      if (name) show('setup', false);
+      else openSetup('join', code);
+      element('join-fields').hidden = false;
+      chatOffer = { code, url: requested, chat: false };
+      updateJoinButtons();
+      setFormError('Video seats are full. Try chat only, or retry video when someone leaves.');
+      if (input('member-name').value.trim()) otherJoin.focus();
+      else input('member-name').focus();
+      return;
+    }
     throw error;
   }
 }
