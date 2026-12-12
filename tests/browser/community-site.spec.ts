@@ -27,7 +27,17 @@ for (const width of [390, 1280]) {
       await expect(page.getByRole('heading', { name: 'Host your own.' })).toBeVisible();
       await expect(page.locator('#host-local summary')).toBeVisible();
       const deploy = page.getByRole('link', { name: 'Set up with Cloudflare' });
-      if (await deploy.count()) {
+      await expect(page.locator('.host-welcome .lede')).toHaveText(
+        'Only the host needs a Cloudflare account. Guests join with your link.',
+      );
+      if (await page.locator('[data-deploy][href]').count()) {
+        const advanced = page.locator('#host-advanced');
+        await expect(advanced).toHaveJSProperty('open', false);
+        await expect(deploy).toHaveCount(0);
+        await expect(page.locator('#copy-host-prompt')).toBeHidden();
+        await page.locator('#host-advanced > summary').press('Enter');
+        await expect(deploy).toBeVisible();
+        await expect(advanced).toContainText('build and update your site');
         await expect(deploy).toHaveAttribute(
           'href',
           /^https:\/\/deploy\.workers\.cloudflare\.com\/\?url=https%3A%2F%2F/,
@@ -95,6 +105,7 @@ test('the AI setup prompt matches the preview and handles clipboard denial', asy
       },
     });
   });
+  await page.locator('#host-advanced > summary').click();
   const copy = page.getByRole('button', { name: 'Copy AI setup prompt' });
   const prompt = page.locator('#host-prompt');
   await expect(prompt).toBeHidden();
@@ -127,7 +138,9 @@ test('host setup stays usable at 320px with JavaScript off', async ({ browser })
     const host = page.locator('#host');
     await expect(host).toBeVisible();
     const setup = host.getByRole('link', { name: 'Set up with Cloudflare' });
-    if (await setup.count()) {
+    if (await host.locator('[data-deploy][href]').count()) {
+      await expect(setup).toHaveCount(0);
+      await host.locator('#host-advanced > summary').click();
       await expect(setup).toBeInViewport();
       await expect(setup).toHaveAttribute('href', /^https:\/\/deploy\.workers\.cloudflare\.com\//);
       await expect(host.locator('#copy-host-prompt')).toBeHidden();
@@ -259,7 +272,8 @@ test('an owner creates a room and a guest joins with its code and chats', async 
       field.value = 'One message';
       form.requestSubmit();
       form.requestSubmit();
-      field.value = 'Next draft';
+      // Keep typing at the caret while the first message is still in flight.
+      field.setRangeText('Next draft', field.value.length, field.value.length, 'end');
       return form.querySelector('button')!.disabled;
     });
     expect(busy).toBe(true);

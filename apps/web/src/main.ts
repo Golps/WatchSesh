@@ -1110,12 +1110,16 @@ element<HTMLFormElement>('chat-form').addEventListener('submit', async (event) =
   if (!text || !client || sendingChat || field.disabled) return;
   const sending = client;
   sendingChat = sending;
+  // The next keystroke belongs to a new draft, even before the server replies.
+  field.value = '';
   updateComposer();
   try {
     await sending.chat(text);
-    if (client === sending && field.value === draft) field.value = '';
   } catch (error) {
-    if (client === sending && view === 'room') notifyError(error, 'S01');
+    if (client === sending && view === 'room') {
+      if (!field.value) field.value = draft;
+      notifyError(error, 'S01');
+    }
   } finally {
     if (sendingChat === sending) {
       sendingChat = null;

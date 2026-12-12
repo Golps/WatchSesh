@@ -1491,93 +1491,39 @@ body[data-view='home'] {
 .experiments .button {
   min-height: 44px;
 }
-.demo-picker,
 .demo-actions svg,
 .demo-motion.is-frozen .pause-mark,
 .demo-motion:not(.is-frozen) .resume-mark {
   display: none;
 }
-@media (max-width: 799px), (max-height: 480px) and (pointer: coarse) {
+/* The desktop experiments need their own row. On smaller screens keep the
+   movie and the live extension in one frame, with only the page scrolling. */
+@media (max-width: 959px), (max-height: 480px) {
   #inside {
     scroll-margin-top: calc(42px + env(safe-area-inset-top));
   }
-  /* Keep the live call mounted across rotation. Only the page scrolls.
-     The two demo controls sit next to the single native scenario picker. */
-  .showcase {
+  .demo-heading {
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto;
-    column-gap: 12px;
-  }
-  .demo-stage,
-  .demo-heading {
-    display: contents;
-  }
-  .demo-heading > div:first-child,
-  .demo-player,
-  .demo-chat,
-  .demo-event,
-  .showcase figcaption {
-    grid-column: 1 / -1;
-    min-width: 0;
-  }
-  .demo-heading > div:first-child {
-    text-align: center;
-    margin-bottom: 18px;
+    gap: 8px;
+    margin-bottom: 12px;
   }
   #inside-title {
-    font-size: clamp(29px, 8vw, 40px);
+    font-size: clamp(26px, 6.4vw, 36px);
   }
   .demo-heading p {
-    margin-top: 12px;
+    margin-top: 6px;
+    font-size: 15px;
     text-wrap: balance;
   }
   .demo-heading p span,
-  .demo-tools .text-link,
-  .experiments {
+  .demo-tools,
+  .demo-event:empty {
     display: none;
   }
-  .demo-player,
-  .demo-chat {
-    border: 2px solid var(--edge);
-    border-radius: 16px;
-    box-shadow: 3px 4px 0 var(--edge);
-  }
-  .demo-player {
-    grid-row: 2;
-    aspect-ratio: 16 / 9;
-    width: 100%;
-  }
-  .demo-actions,
-  .demo-tools {
-    grid-row: 3;
-    align-self: center;
-    margin: 14px 0 0;
-    gap: 6px;
-  }
-  .demo-tools {
-    grid-column: 1;
-    min-width: 0;
-  }
   .demo-actions {
-    grid-column: 2;
-  }
-  .demo-paused .demo-tools {
-    opacity: 0.55;
-  }
-  .demo-picker {
-    display: block;
-    width: 100%;
-    max-width: 240px;
-    min-width: 0;
-    min-height: 44px;
-    padding: 0 8px;
-    font: inherit;
-    font-size: 16px;
-    font-weight: 700;
-    color: var(--text);
-    background-color: var(--card);
-    border: 2px solid var(--edge);
-    border-radius: 12px;
+    flex-wrap: nowrap;
+    gap: 4px;
   }
   .demo-actions .button {
     width: 44px;
@@ -1597,7 +1543,7 @@ body[data-view='home'] {
     clip-path: inset(50%);
     overflow: hidden;
   }
-  /* If the film fails or the visitor leaves, name the recovery action. */
+  /* Name the recovery action after a load failure or a deliberate exit. */
   .showcase:has(.demo-motion[hidden]):has(.demo-tap[hidden]) .demo-actions {
     grid-column: 1 / -1;
     justify-content: center;
@@ -1613,23 +1559,64 @@ body[data-view='home'] {
     height: auto;
     clip-path: none;
   }
-  .demo-event {
-    grid-row: 4;
-    margin: 8px 0 12px;
-    font-size: 14px;
-    overflow-wrap: anywhere;
+  .demo-stage {
+    grid-template-rows: auto;
+    border-radius: 16px;
+    border-width: 2px;
+    box-shadow: 3px 4px 0 var(--edge);
   }
-  .demo-event:empty {
+  .demo-player {
+    min-width: 0;
     min-height: 0;
+  }
+  .demo-show {
+    position: absolute;
+    inset: 0;
+  }
+  .demo-stage.chat-closed .demo-player {
+    width: 100%;
+    aspect-ratio: 16 / 9;
   }
   .demo-chat {
     height: var(--room-height, 400px);
-    grid-row: 5;
+  }
+  .demo-event {
+    font-size: 14px;
+    overflow-wrap: anywhere;
   }
   .showcase figcaption {
-    grid-row: 6;
     text-wrap: balance;
     font-size: 14px;
+  }
+}
+/* Below this width a 300px sidebar would leave too little room for the film. */
+@media (max-width: 719px) {
+  .showcase {
+    max-width: 480px;
+    margin-inline: auto;
+  }
+  .demo-stage {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .demo-player {
+    aspect-ratio: 16 / 9;
+    width: 100%;
+    max-height: 70svh;
+  }
+  .demo-chat {
+    border-left: 0;
+    border-top: 2px solid var(--edge);
+  }
+}
+@media (max-width: 479px) {
+  .demo-heading > div:first-child {
+    display: contents;
+  }
+  #inside-title {
+    grid-column: 1 / -1;
+  }
+  .demo-heading p {
+    margin: 0;
   }
 }
 @media (max-height: 480px) {
@@ -1641,11 +1628,8 @@ body[data-view='home'] {
   #how {
     scroll-margin-top: 0;
   }
-  .demo-player {
-    max-height: 70svh;
-  }
 }
-@media (min-width: 800px) and (max-height: 700px) {
+@media (min-width: 960px) and (min-height: 481px) and (max-height: 700px) {
   .demo-stage {
     grid-template-rows: clamp(400px, 74svh, 510px);
   }
@@ -3540,7 +3524,25 @@ body[data-view='home'] {
 .host-start {
   grid-area: start;
   align-self: start;
-  margin-top: 8px;
+  min-width: 0;
+}
+#host-advanced {
+  margin-top: 16px;
+}
+#host-advanced > summary {
+  cursor: pointer;
+  font-weight: 700;
+  font-size: 17px;
+  min-height: 44px;
+  padding-block: 10px;
+  text-wrap: balance;
+}
+#host-advanced > summary:hover {
+  text-decoration: underline var(--marigold) 0.14em;
+  text-underline-offset: 0.2em;
+}
+#host-advanced > p {
+  margin-bottom: 18px;
 }
 .host-start .button {
   min-height: 54px;
@@ -3585,9 +3587,8 @@ body[data-view='home'] {
   resize: vertical;
 }
 .host-start p {
-  margin-top: 4px;
-  font-size: 15px;
-  max-width: 38ch;
+  font-size: 16px;
+  max-width: 42ch;
   color: var(--muted);
   text-wrap: pretty;
 }
