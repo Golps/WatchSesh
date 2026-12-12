@@ -46,25 +46,37 @@ for (const name of ['netflix', 'youtube', 'disneyplus', 'hulu', 'primevideo']) {
 // Never load the animated robots behind another page or for reduced motion.
 const botsStage = document.querySelector<HTMLElement>('.bots');
 if (botsStage) {
-  botsStage.addEventListener('contextmenu', (event) => event.preventDefault());
   const calm = matchMedia('(prefers-reduced-motion: reduce)');
-  const loadBots = () => void import('./bots').then(({ startBots }) => startBots(botsStage));
+  let onscreen = false;
+  let loading = false;
+  const start = async () => {
+    if (loading || !onscreen || document.hidden || calm.matches) return;
+    loading = true;
+    try {
+      const { startBots } = await import('./bots');
+      if (!onscreen || document.hidden || calm.matches) {
+        loading = false;
+        return;
+      }
+      visible.disconnect();
+      calm.removeEventListener('change', start);
+      document.removeEventListener('visibilitychange', start);
+      startBots(botsStage);
+    } catch {
+      // The static illustration remains usable if the optional scene cannot load.
+    }
+  };
   const visible = new IntersectionObserver(([entry]) => {
-    if (!entry?.isIntersecting || calm.matches) return;
-    visible.disconnect();
-    calm.removeEventListener('change', observe);
-    loadBots();
+    onscreen = !!entry?.isIntersecting;
+    void start();
   });
-  function observe(): void {
-    visible.disconnect();
-    visible.observe(botsStage!);
-  }
-  calm.addEventListener('change', observe);
-  observe();
+  calm.addEventListener('change', start);
+  document.addEventListener('visibilitychange', start);
+  visible.observe(botsStage);
 }
 
 // The sesh demo loads as it nears the screen: it runs the extension's chat and call
-// in frames, with the bots on video.
+// in frames, with prerecorded video.
 const demo = document.querySelector<HTMLElement>('.demo');
 if (demo) {
   const near = new IntersectionObserver(
@@ -790,7 +802,10 @@ if (__COMMUNITY__)
 for (const button of document.querySelectorAll<HTMLElement>('[data-action="home"]'))
   button.addEventListener('click', goHome);
 const reviewInvite = element<HTMLDialogElement>('review-invite');
-reviewInvite.addEventListener('close', () => element('open-host-invite').removeAttribute('href'));
+reviewInvite.addEventListener('close', () => {
+  // A queued close from Escape can arrive after a second invitation opens.
+  if (!reviewInvite.open) element('open-host-invite').removeAttribute('href');
+});
 document.addEventListener('keydown', (event) => {
   if (event.key === 'Escape' && view === 'setup' && !reviewInvite.open) goHome();
 });

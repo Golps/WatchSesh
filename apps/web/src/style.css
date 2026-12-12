@@ -1117,11 +1117,50 @@ body[data-view='home'] {
   height: 100%;
   display: block;
   opacity: 0;
-  touch-action: pan-y;
+  touch-action: pan-y pinch-zoom;
   transition: opacity 0.5s var(--ease-out);
 }
-.bots canvas.is-hover {
+.bot-target,
+.bot-pause {
+  background: transparent;
+  border: 0;
+  color: var(--muted);
+  padding: 0;
   cursor: pointer;
+  min-width: 44px;
+  min-height: 44px;
+}
+.bot-target {
+  position: absolute;
+  translate: -50% -50%;
+  border-radius: 42%;
+  touch-action: pan-y pinch-zoom;
+}
+.bot-pause {
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+}
+.bot-pause svg {
+  width: 16px;
+  height: 16px;
+  stroke: currentColor;
+  stroke-width: 2.75;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  fill: currentColor;
+}
+.bots:not(.is-paused) .bot-pause path:last-child,
+.bots.is-paused .bot-pause path:first-child,
+.bots:not(.is-live) :is(.bot-target, .bots-tip) {
+  display: none;
+}
+.bot-answer {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
 }
 .bots.is-live canvas,
 .bots.is-live .bots-tip {
@@ -1136,6 +1175,9 @@ body[data-view='home'] {
   left: 0;
   right: 0;
   top: 81%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
   margin: 0;
   text-align: center;
   font-size: 14px;

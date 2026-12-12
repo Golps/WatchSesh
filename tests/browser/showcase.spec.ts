@@ -118,12 +118,16 @@ test('pause and resume control the film, cameras and chat script together', asyn
 });
 
 test('overlapping interruptions respect the last deliberate movie pause', async ({ page }) => {
+  await page.clock.install();
   await page.goto('/#inside');
   const movie = page.locator('.demo-show');
   const paused = () => movie.evaluate((video: HTMLVideoElement) => video.paused);
   const button = (name: string) => page.getByRole('button', { name, exact: true });
   const status = page.frameLocator('.demo-chat').locator('.summary');
   await expect.poll(paused, { timeout: 20_000 }).toBe(false);
+  // Hold the demo clock still while Playwright drives several real controls.
+  // Slow CI mustn't auto-recover Emma in the middle of the sequence.
+  await page.clock.pauseAt(new Date((await page.evaluate(() => Date.now())) + 500));
   await button('Buffering').click();
   await expect(status).toContainText('Waiting for video');
   await expect.poll(paused).toBe(true);
@@ -137,6 +141,7 @@ test('overlapping interruptions respect the last deliberate movie pause', async 
   await expect(button('Play movie')).toBeVisible();
   expect(await paused()).toBe(true);
   await button('Play movie').click();
+  await page.clock.resume();
   await expect.poll(paused).toBe(false);
 });
 
@@ -220,4 +225,32 @@ test('reduced motion loads no film or camera footage before opting in', async ({
   await page.getByRole('button', { name: 'Show chat' }).click();
   await expect(panel.getByRole('textbox', { name: 'Message' })).toBeVisible();
   expect(clips).toEqual([]);
+});
+
+test('reduced motion keeps the homepage robots on their still poster', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.goto('/');
+  const bots = page.locator('.bots');
+  await expect(bots).toBeVisible();
+  await expect(bots).not.toHaveClass(/\bis-live\b/);
+  await expect(bots.getByRole('button')).toHaveCount(0);
+  await expect(bots.locator('.bot-bubble')).toHaveCount(0);
+});
+
+test('homepage robots share one reply, change TV scenes and pause', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await page.goto('/');
+  const bots = page.locator('.bots');
+  await bots.scrollIntoViewIfNeeded();
+  const webgl = await page.evaluate(() => !!document.createElement('canvas').getContext('webgl2'));
+  test.skip(!webgl, 'The animated robots require WebGL 2.');
+  await expect(bots).toHaveClass(/\bis-live\b/, { timeout: 15_000 });
+  const button = (name: string) => bots.getByRole('button', { name, exact: true });
+  for (const name of ['Tap Pip', 'Tap Bun', 'Tap Mo']) await button(name).click();
+  await expect(bots.locator('.bot-bubble.is-on')).toHaveCount(1);
+  await button('Change TV scene').click();
+  await expect(bots).toHaveAttribute('data-sighting', /\S/);
+  await button('Pause robots').click();
+  await button('Resume robots').click();
+  await expect(button('Pause robots')).toBeVisible();
 });
