@@ -4,7 +4,8 @@ import { MOVED_SEC, STALL_AFTER } from './waits';
 
 /** The player controls a service offers. */
 export type PlayerControls = {
-  play(): void;
+  /** A blocked autoplay will never send its expected play event. */
+  play(onBlocked?: () => void): void;
   pause(): void;
   /** Seeks without changing whether the player is playing. */
   seek(sec: number): void;
@@ -51,6 +52,8 @@ const PLAY_RETRY_MS = 1_000;
 const PLAY_REFUSED_AFTER = 2_500;
 // A seek whose `seeked` never comes stops blocking sync after this long.
 const SEEK_GIVE_UP_MS = 5_000;
+// A short seek can land before its queued pause and seeked events are delivered.
+const SEEK_EVENT_GRACE_MS = 300;
 // An intent whose answer never comes stops blocking sync after this long.
 const INTENT_GIVE_UP_MS = 3_000;
 // Services start their own player for a while after it loads (autoplay, a
@@ -118,11 +121,12 @@ export class PlayerSync {
   #unavailable = false;
   #needsGroupAlignment = true;
   #viewerSeekUntil = 0;
+  #viewerSeekFrom: { pos: number; at: number; observed: boolean } | null = null;
   #viewerSeekPlaying: boolean | null = null;
   /** Playback command still awaiting its matching native event. */
-  #asked: { playing: boolean; staleEvent: boolean } | null = null;
+  #asked: { playing: boolean; staleEvent: boolean; previous: boolean } | null = null;
   #seekingSince: number | null = null;
-  #lastNativeSeekAt = -Infinity;
+  #settledSince: number | null = null;
   /** How long this player's seeks take, learned as they happen. */
   #seekMs = 800;
   #lastPlayTry = -Infinity;
@@ -146,6 +150,7 @@ export class PlayerSync {
   #awaiting: {
     seq: number;
     since: number;
+    seekPos?: number;
     press?: { id: string; playing: boolean; latest: boolean };
   } | null = null;
   /** Catch-up seeks made while playing since the player was last in sync. */
@@ -184,6 +189,37 @@ export class PlayerSync {
     const firstPeer = previous?.alone && !next.alone;
     if (!previous) this.#settleUntil = Date.now() + SETTLE_MS;
     this.#follow = next;
+    // A ready player already positioned. During playback, let speed correction
+    // handle a nearby start when a positioning seek would likely miss it.
+    const now = Date.now() + next.offset;
+    const readyHere =
+      previous?.line.hold &&
+      previous.line.seq === this.#readySent &&
+      previous.line.pos === next.line.pos;
+    const shortLead =
+      previous?.line.rate === 1 && previous.line.at <= now && next.line.at - now <= this.#seekMs;
+    if (
+      sameRoom &&
+      previous &&
+      (readyHere || shortLead) &&
+      previous.line.mediaId === next.line.mediaId &&
+      previous.line.mediaSince === next.line.mediaSince &&
+      waitsForStart(next.line, now)
+    ) {
+      // A service can replace its paused decoder between ready and start.
+      const video = this.video();
+      if (
+        video &&
+        !video.seeking &&
+        // A running decoder may not pause before the start. It must also
+        // stay within nudging range if it keeps advancing until then.
+        (readyHere ||
+          (!video.paused && video.currentTime - positionAt(next.line, now) <= SEEK_SEC)) &&
+        Math.abs(video.currentTime - next.line.pos) <= SEEK_SEC
+      ) {
+        this.#seekedFor = next.line.seq;
+      }
+    }
     const pending = this.#awaiting;
     if (
       !sameRoom ||
@@ -219,6 +255,7 @@ export class PlayerSync {
     this.#follow = null;
     this.#needsGroupAlignment = true;
     this.#viewerSeekUntil = 0;
+    this.#viewerSeekFrom = null;
     this.#viewerSeekPlaying = null;
     this.#unavailable = false;
     this.#awaiting = null;
@@ -259,7 +296,9 @@ export class PlayerSync {
         ? !video.paused
         : !video.paused || !!line?.hold || line?.rate === 1
       : null;
-    this.#viewerSeekUntil = Date.now() + SEEK_GIVE_UP_MS;
+    const at = Date.now();
+    this.#viewerSeekFrom = video ? { pos: video.currentTime, at, observed: false } : null;
+    this.#viewerSeekUntil = at + SEEK_GIVE_UP_MS;
     this.#seekingSince = null;
     this.#awaiting = null;
   }
@@ -273,10 +312,18 @@ export class PlayerSync {
       this.#unavailable = true;
       return;
     }
+    // A queued completion from the previous seek cannot finish a newer one.
+    if (event === 'seeked' && video.seeking) return;
     const playing = !video.paused;
     if (event !== 'seeked') {
       const eventPlaying = event === 'play';
       const asked = this.#asked;
+      // The previous command already took effect, but its event can arrive
+      // just after a new opposite command and before that command lands.
+      if (asked?.previous && eventPlaying !== asked.playing) {
+        asked.previous = false;
+        return;
+      }
       if (eventPlaying !== playing) {
         // The decoder moved on before this event was delivered. Its current
         // state cannot be attributed to this old event.
@@ -306,6 +353,7 @@ export class PlayerSync {
     }
     if (event === 'seeked' && this.#viewerSeekUntil > 0 && this.#viewerSeekUntil >= Date.now()) {
       this.#viewerSeekUntil = 0;
+      this.#viewerSeekFrom = null;
       if (!follow.mayControl) {
         this.#seekedFor = -1;
         this.tick();
@@ -313,7 +361,7 @@ export class PlayerSync {
       }
       const seekPlaying = this.#viewerSeekPlaying ?? (playing || follow.line.hold);
       this.#viewerSeekPlaying = null;
-      this.#awaiting = { seq: follow.line.seq, since: Date.now() };
+      this.#awaiting = { seq: follow.line.seq, since: Date.now(), seekPos: video.currentTime };
       this.hooks.intent({
         pos: video.currentTime,
         playing: seekPlaying,
@@ -335,10 +383,44 @@ export class PlayerSync {
     }
     if (this.#seekingSince !== null) return;
 
+    // A superseded native seek and a trusted scrub can both deliver seeked
+    // at the same final position before the room acknowledges the scrub.
+    const pendingPos = this.#awaiting?.seekPos;
+    if (event === 'seeked' && pendingPos !== undefined && video.currentTime === pendingPos) return;
+
     const now = Date.now() + follow.offset;
     const want = targetAt(follow.line, now);
+    const jumped = Math.abs(video.currentTime - want.pos) > SEEK_SEC;
+    // A service pause can arrive after the scrub landed but before seeked.
+    // A gesture without a seek must still allow ordinary playback controls.
+    if (event !== 'seeked' && this.#viewerSeekUntil > Date.now()) {
+      const from = this.#viewerSeekFrom;
+      if (video.seeking || from?.observed) return;
+      if (from) {
+        // Compare against the decoder at the gesture, allowing ordinary playback
+        // or a stall. The room may already be outside this player's seekable range.
+        const elapsed = Math.max(0, Date.now() - from.at);
+        const rate = Math.max(1 + NUDGE.maxChange, video.playbackRate ?? 1);
+        const movement = video.currentTime - from.pos;
+        if (movement < -PAUSED_SEC || movement > (elapsed * rate) / 1000 + PAUSED_SEC) return;
+        // A short scrub can finish between ticks. Give its queued seeked a
+        // chance to arrive before treating the service pause as a viewer press.
+        if (event === 'pause' && want.playing && elapsed < SEEK_EVENT_GRACE_MS) {
+          setTimeout(() => {
+            if (
+              this.#viewerSeekFrom === from &&
+              this.#follow?.line.seq === follow.line.seq &&
+              this.video() === video &&
+              video.paused
+            )
+              this.noticed('pause');
+          }, SEEK_EVENT_GRACE_MS);
+          return;
+        }
+      }
+    }
     let changed: boolean;
-    if (event === 'seeked') changed = Math.abs(video.currentTime - want.pos) > SEEK_SEC;
+    if (event === 'seeked') changed = jumped;
     else if (this.#awaiting?.press) changed = playing !== this.#awaiting.press.latest;
     else if (playing === want.playing) changed = false;
     // A player waiting for a scheduled start that plays early is only early.
@@ -394,9 +476,13 @@ export class PlayerSync {
     }
     if (this.#unavailable) this.#recover();
     const clock = Date.now();
-    if (video.seeking && this.#viewerSeekUntil > 0) this.#viewerSeekUntil = clock + SEEK_GIVE_UP_MS;
+    if (video.seeking && this.#viewerSeekUntil > 0) {
+      this.#viewerSeekUntil = clock + SEEK_GIVE_UP_MS;
+      if (this.#viewerSeekFrom) this.#viewerSeekFrom.observed = true;
+    }
     if (this.#viewerSeekUntil > clock) return;
     this.#viewerSeekUntil = 0;
+    this.#viewerSeekFrom = null;
     this.#viewerSeekPlaying = null;
     this.rateChanged();
     if (!video.paused || !targetAt(follow.line, clock + follow.offset).playing)
@@ -406,9 +492,14 @@ export class PlayerSync {
     if (this.#seekingSince !== null) {
       // A slow native seek still belongs to this client. Do not restart its network
       // request or turn its late completion into a seek for the entire room.
-      if (video.seeking) this.#lastNativeSeekAt = clock;
-      if (clock - this.#seekingSince < SEEK_GIVE_UP_MS || clock - this.#lastNativeSeekAt < 500)
+      if (video.seeking) {
+        this.#settledSince = null;
         return;
+      }
+      // Give the queued seeked event time from the first settled observation.
+      // In a hidden tab the previous tick alone can be seconds old.
+      this.#settledSince ??= clock;
+      if (clock - this.#seekingSince < SEEK_GIVE_UP_MS || clock - this.#settledSince < 500) return;
       this.#seekingSince = null;
     }
 
@@ -466,7 +557,7 @@ export class PlayerSync {
       if (reachable) {
         // Hidden players catch up when visible. If the room position is outside a
         // moving window, keep playing locally and recheck the window next tick.
-        if (this.hidden() || !this.#mayCatchUp(clock)) return;
+        if (this.hidden() || !this.#mayCatchUp(clock, video.paused)) return;
         this.#seekedFor = line.seq;
         const lead = containsTime(video.buffered, want.pos)
           ? 0
@@ -532,10 +623,15 @@ export class PlayerSync {
   }
 
   #command(playing: boolean): void {
-    this.#asked = { playing, staleEvent: false };
+    const older = this.#asked;
+    const previous = older !== null && !older.staleEvent && older.playing !== playing;
+    const asked = { playing, staleEvent: false, previous };
+    this.#asked = asked;
     if (playing) {
       this.#lastPlayTry = Date.now();
-      this.controls.play();
+      this.controls.play(() => {
+        if (this.#asked === asked) this.#asked = null;
+      });
     } else this.controls.pause();
   }
 
@@ -548,9 +644,11 @@ export class PlayerSync {
     return !video.paused && last !== null && clock - this.#moved!.at >= STALL_AFTER;
   }
 
-  #mayCatchUp(clock: number): boolean {
+  #mayCatchUp(clock: number, starting: boolean): boolean {
     const { last } = this.#catchUps;
-    const count = clock - last > RESEEK_BACKOFF.forgetMs ? 0 : this.#catchUps.count;
+    // A paused decoder gets one positioning seek for this start. Backoff from
+    // a previous run must not leave it paused while everyone else plays.
+    const count = starting || clock - last > RESEEK_BACKOFF.forgetMs ? 0 : this.#catchUps.count;
     const wait =
       count === 0 ? 0 : Math.min(RESEEK_BACKOFF.firstMs * 2 ** (count - 1), RESEEK_BACKOFF.maxMs);
     if (clock - last < wait) return false;
@@ -561,7 +659,7 @@ export class PlayerSync {
   #seek(pos: number): void {
     this.#moved = null;
     this.#seekingSince = Date.now();
-    this.#lastNativeSeekAt = -Infinity;
+    this.#settledSince = null;
     this.controls.seek(pos);
   }
 

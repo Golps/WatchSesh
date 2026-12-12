@@ -65,9 +65,12 @@ function harness(url = movie) {
   const messages: { name: string; data: unknown; tabId: number }[] = [];
   const navigations: string[] = [];
   const loaded: number[] = [];
+  let closes = 0;
+  let removed!: (id: number) => void;
   let updated!: (id: number, change: { url?: string; status?: string }) => void;
   let replaced!: (added: number, removed: number) => Promise<void>;
   const io = {
+    read: async () => state,
     navigate: async (_url: string) => {},
     get: async (_id: number) => ({ id: 7, url }),
     send: async (
@@ -80,7 +83,11 @@ function harness(url = movie) {
   };
   const browser = {
     tabs: {
-      onRemoved: { addListener() {} },
+      onRemoved: {
+        addListener(fn: typeof removed) {
+          removed = fn;
+        },
+      },
       onUpdated: {
         addListener(fn: typeof updated) {
           updated = fn;
@@ -106,7 +113,7 @@ function harness(url = movie) {
     '@watchsesh/shared': shared,
     '../messaging': { sendMessage: (...args: Parameters<typeof io.send>) => io.send(...args) },
     './state': {
-      readSesh: async () => state,
+      readSesh: () => io.read(),
       updateSesh: async (fn: (s: typeof state) => typeof state) => {
         state = fn(state);
       },
@@ -116,7 +123,9 @@ function harness(url = movie) {
     },
   }) as { WatchTab: typeof WatchTab };
   const tab = new module.WatchTab(
-    () => undefined,
+    () => {
+      closes++;
+    },
     async (id) => {
       loaded.push(id);
       if (id === state.tabId) await tab.follow(room, follow);
@@ -129,6 +138,10 @@ function harness(url = movie) {
     messages,
     navigations,
     loaded,
+    removed,
+    get closes() {
+      return closes;
+    },
     updated,
     replaced,
     get state() {
@@ -153,6 +166,20 @@ test('invite navigation delivers the timeline on completion; reload and Safari r
   h.replaced(8, 7);
   await flush();
   assert.equal(h.messages.at(-1)?.tabId, 8);
+});
+
+test('old tab events awaiting storage cannot end or mark a replacement session', async () => {
+  const h = harness();
+  const pending = deferred<typeof h.state>();
+  const previous = h.state;
+  h.io.read = () => pending.promise;
+  h.updated(7, { url: 'https://other.example/' });
+  h.removed(7);
+  h.tab.reset();
+  pending.resolve(previous);
+  await flush();
+  assert.equal(h.closes, 0);
+  assert.equal(h.state.notice, null);
 });
 
 test('leaving cancels a follow waiting for the browser and queued follows', async () => {
@@ -403,6 +430,51 @@ test('following another YouTube video uses native routing to retain the call doc
     ['sync:navigate', 'sync:follow'],
   );
 });
+
+test('open-only native routing does not deliver a timeline before the clock is ready', async () => {
+  const h = harness('https://www.youtube.com/watch?v=aqz-KE-bpKQ');
+  const send = h.io.send;
+  h.io.send = async (name, data, target) => {
+    await send(name, data, target);
+    return name === 'sync:navigate';
+  };
+  await h.tab.follow(youtubeRoom, youtubeFollow, true);
+  assert.deepEqual(
+    h.messages.map((message) => message.name),
+    ['sync:navigate'],
+  );
+});
+
+for (const success of [true, false]) {
+  test('newer follows wait for a pending native route, success=' + success, async () => {
+    const h = harness('https://www.youtube.com/watch?v=aqz-KE-bpKQ');
+    const route = deferred<boolean>();
+    const send = h.io.send;
+    h.io.send = async (name, data, target) => {
+      await send(name, data, target);
+      return name === 'sync:navigate' ? route.promise : undefined;
+    };
+    const first = h.tab.follow(youtubeRoom, youtubeFollow);
+    await flush();
+    const next = { ...youtubeRoom, rev: 2, timeline: { ...youtubeRoom.timeline, seq: 2 } };
+    const latest = h.tab.follow(next, { ...youtubeFollow, line: next.timeline });
+    await flush();
+    assert.deepEqual(
+      h.messages.map((message) => message.name),
+      ['sync:navigate'],
+    );
+    route.resolve(success);
+    await Promise.all([first, latest]);
+    if (success) {
+      assert.equal(h.messages.length, 2);
+      assert.equal((h.messages[1]!.data as Follow).line.seq, 2);
+      assert.deepEqual(h.navigations, []);
+    } else {
+      assert.equal(h.messages.length, 1);
+      assert.deepEqual(h.navigations, ['https://www.youtube.com/watch?v=dQw4w9WgXcQ']);
+    }
+  });
+}
 
 test('an unavailable native route still navigates normally', async () => {
   const h = harness('https://www.youtube.com/watch?v=aqz-KE-bpKQ');

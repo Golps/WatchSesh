@@ -40,6 +40,7 @@ function setup() {
 for (const [code, reason] of [
   [1008, 'J18'],
   [1013, 'J02'],
+  [1008, 'J04'],
 ] as const) {
   test(`terminal ${reason} immediately settles opening and stops reconnects`, async () => {
     const { link, socket, refused } = setup();
@@ -50,7 +51,33 @@ for (const [code, reason] of [
     assert.equal(refused(), reason);
     assert.equal(socket.closed, true);
   });
+  test(`a terminal ${reason} after open reaches both pending and late joins`, async () => {
+    const { link, socket } = setup();
+    socket.readyState = WebSocket.OPEN;
+    socket.dispatchEvent(new Event('open'));
+    const args = { code: link.code, name: 'Guest' };
+    const admission = link.send('join', args);
+    socket.readyState = WebSocket.CLOSED;
+    socket.dispatchEvent(Object.assign(new Event('close'), { code, reason }));
+    assert.deepEqual(await admission, { ok: false, code: reason });
+    assert.deepEqual(await link.send('join', args), { ok: false, code: reason });
+  });
 }
+test('a transient drop still reports a lost request and allows a new opening', async () => {
+  const { link, socket } = setup();
+  socket.readyState = WebSocket.OPEN;
+  socket.dispatchEvent(new Event('open'));
+  const admission = link.send('join', { code: link.code, name: 'Guest' });
+  socket.readyState = WebSocket.CLOSED;
+  socket.dispatchEvent(Object.assign(new Event('close'), { code: 1006, reason: '' }));
+  assert.deepEqual(await admission, { ok: false, code: 'N02' });
+  assert.deepEqual(await link.send('time'), { ok: false, code: 'N04' });
+  socket.readyState = WebSocket.OPEN;
+  socket.dispatchEvent(new Event('open'));
+  assert.deepEqual(await link.opened(), { ok: true, value: null });
+  link.close();
+});
+
 test('intentional close cancels a pending socket-open wait', async () => {
   const { link } = setup();
   const opening = link.opened();
