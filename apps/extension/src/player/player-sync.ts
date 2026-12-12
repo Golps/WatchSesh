@@ -121,7 +121,7 @@ export class PlayerSync {
   #viewerSeekUntil = 0;
   #viewerSeekPlaying: boolean | null = null;
   /** Playback command still awaiting its matching native event. */
-  #asked: { playing: boolean; staleEvent: boolean } | null = null;
+  #asked: { playing: boolean; staleEvent: boolean; previous: boolean } | null = null;
   #seekingSince: number | null = null;
   #settledSince: number | null = null;
   /** How long this player's seeks take, learned as they happen. */
@@ -147,6 +147,7 @@ export class PlayerSync {
   #awaiting: {
     seq: number;
     since: number;
+    seekPos?: number;
     press?: { id: string; playing: boolean; latest: boolean };
   } | null = null;
   /** Catch-up seeks made while playing since the player was last in sync. */
@@ -185,6 +186,19 @@ export class PlayerSync {
     const firstPeer = previous?.alone && !next.alone;
     if (!previous) this.#settleUntil = Date.now() + SETTLE_MS;
     this.#follow = next;
+    // A ready player has already positioned for this exact scheduled start.
+    // Seeking again can make it miss the start even when it landed within tolerance.
+    if (
+      sameRoom &&
+      previous?.line.hold &&
+      previous.line.seq === this.#readySent &&
+      previous.line.mediaId === next.line.mediaId &&
+      previous.line.mediaSince === next.line.mediaSince &&
+      previous.line.pos === next.line.pos &&
+      waitsForStart(next.line, Date.now() + next.offset)
+    ) {
+      this.#seekedFor = next.line.seq;
+    }
     const pending = this.#awaiting;
     if (
       !sameRoom ||
@@ -280,6 +294,12 @@ export class PlayerSync {
     if (event !== 'seeked') {
       const eventPlaying = event === 'play';
       const asked = this.#asked;
+      // The previous command already took effect, but its event can arrive
+      // just after a new opposite command and before that command lands.
+      if (asked?.previous && eventPlaying !== asked.playing) {
+        asked.previous = false;
+        return;
+      }
       if (eventPlaying !== playing) {
         // The decoder moved on before this event was delivered. Its current
         // state cannot be attributed to this old event.
@@ -295,8 +315,6 @@ export class PlayerSync {
         // A later return to the requested state belongs to a new action.
         this.#asked = null;
       }
-      // Some services pause while scrubbing. Publish only the final landing.
-      if (video.seeking && this.#viewerSeekUntil > Date.now()) return;
     }
     if (this.#unavailable) {
       // The first event after an ad/loading interval belongs to the service,
@@ -318,7 +336,7 @@ export class PlayerSync {
       }
       const seekPlaying = this.#viewerSeekPlaying ?? (playing || follow.line.hold);
       this.#viewerSeekPlaying = null;
-      this.#awaiting = { seq: follow.line.seq, since: Date.now() };
+      this.#awaiting = { seq: follow.line.seq, since: Date.now(), seekPos: video.currentTime };
       this.hooks.intent({
         pos: video.currentTime,
         playing: seekPlaying,
@@ -340,10 +358,20 @@ export class PlayerSync {
     }
     if (this.#seekingSince !== null) return;
 
+    // A superseded native seek and a trusted scrub can both deliver seeked
+    // at the same final position before the room acknowledges the scrub.
+    const pendingPos = this.#awaiting?.seekPos;
+    if (event === 'seeked' && pendingPos !== undefined && video.currentTime === pendingPos) return;
+
     const now = Date.now() + follow.offset;
     const want = targetAt(follow.line, now);
+    const jumped = Math.abs(video.currentTime - want.pos) > SEEK_SEC;
+    // A service pause can arrive after the scrub landed but before seeked.
+    // A gesture without a seek must still allow ordinary playback controls.
+    if (event !== 'seeked' && this.#viewerSeekUntil > Date.now() && (video.seeking || jumped))
+      return;
     let changed: boolean;
-    if (event === 'seeked') changed = Math.abs(video.currentTime - want.pos) > SEEK_SEC;
+    if (event === 'seeked') changed = jumped;
     else if (this.#awaiting?.press) changed = playing !== this.#awaiting.press.latest;
     else if (playing === want.playing) changed = false;
     // A player waiting for a scheduled start that plays early is only early.
@@ -542,7 +570,9 @@ export class PlayerSync {
   }
 
   #command(playing: boolean): void {
-    const asked = { playing, staleEvent: false };
+    const older = this.#asked;
+    const previous = older !== null && !older.staleEvent && older.playing !== playing;
+    const asked = { playing, staleEvent: false, previous };
     this.#asked = asked;
     if (playing) {
       this.#lastPlayTry = Date.now();

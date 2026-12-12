@@ -45,6 +45,15 @@ These requirements apply equally to UI cleanups and backend work. Keep the exten
 
 A bug fix should add a test that fails for the original symptom. Run both room and installed-browser checks even if the change appeared cosmetic when it touches one of these actions. Record live service and physical-device checks separately from local fixtures.
 
+### Replaying timing failures
+
+Every unit run includes a deterministic sample plus known problem sequences. On CI the commit also selects extra cases. `pnpm test:playback:peers` runs the larger sweep. Each failure prints a replay command with its seed.
+
+- `playback-peers.test.ts` connects four to ten simulated players to the shared room rules. It varies control and event delays, clock samples, seek landing and the order of recovery. It checks for commands nobody issued, lost gestures, incorrect holds, and player positions after 20 seconds of uninterrupted recovery. Its 120 ms tolerance is a fixture assertion. Real services may refuse rate changes or land farther from a seek target.
+- `playback-deadlines.test.ts` compares pairs of server rooms receiving an alarm on opposite sides of the same action at the same time. It checks the timeline seen by a lobby viewer against storage as well as control, waiting and reconnect behavior.
+
+To diagnose a new failure, replay the same sequence against the target branch and the proposed change. Keep the smallest failing sequence in the regular suite. Record browser, provider and real-device evidence separately.
+
 ## Verification and handoff
 
 Two GitHub Actions jobs must pass before a pull request can merge into main.
