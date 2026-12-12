@@ -6,7 +6,7 @@ import {
   type VideoState,
 } from '../apps/extension/src/player/player-sync';
 
-function player(playing = true) {
+function player(playing = true, gesture?: () => boolean) {
   let video: VideoState = {
     currentTime: playing ? 100 : 0,
     paused: !playing,
@@ -37,6 +37,7 @@ function player(playing = true) {
       ready: () => undefined,
     },
     () => hidden,
+    gesture,
   );
   const follow: Parameters<PlayerSync['follow']>[0] = {
     source: { code: 'QA234DEFGH', mediaId: '81234567', since: 0 },
@@ -66,9 +67,133 @@ function player(playing = true) {
     replace: () => {
       video = { ...video, currentTime: 0 };
       sync.decoderChanged();
+      return video;
     },
   };
 }
+
+test('ad exit pauses before seeking and keeps the provider clock local', (t) => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: 0 });
+  for (const order of ['held', 'scheduled', 'missing pause event', 'scrub']) {
+    const video: VideoState = {
+      currentTime: 1,
+      paused: false,
+      muted: false,
+      volume: 1,
+    };
+    let ad = true;
+    const calls: string[] = [];
+    const intents: number[] = [];
+    const sync = new PlayerSync(
+      () => (ad ? null : video),
+      {
+        pause: () => calls.push('pause'),
+        play: () => {
+          calls.push('play');
+          video.paused = false;
+        },
+        seek: (pos) => {
+          assert.ok(video.paused, 'positioning must not rewind a running decoder');
+          calls.push('seek');
+          video.currentTime = pos;
+        },
+        setRate: () => undefined,
+      },
+      {
+        ready: () => calls.push('ready'),
+        intent: ({ pos }) => intents.push(pos),
+      },
+      () => false,
+      () => false,
+    );
+    const held: Parameters<PlayerSync['follow']>[0] = {
+      line: {
+        seq: 2,
+        mediaId: '81234567',
+        title: '',
+        pos: 46.9,
+        at: Date.now(),
+        rate: 0,
+        hold: true,
+        by: 'peer',
+      },
+      source: { code: 'QA234DEFGH', mediaId: '81234567', since: 0 },
+      offset: 0,
+      alone: false,
+      mayControl: true,
+    };
+    const start: typeof held = {
+      ...held,
+      line: { ...held.line, seq: 3, at: Date.now() + 800, rate: 1, hold: false },
+    };
+    sync.follow(held);
+    // A seek shortcut during the ad cannot claim the first content timestamp.
+    if (order === 'missing pause event') sync.userSeeking();
+    sync.noticed('seeked');
+    assert.equal(calls.length, 0);
+    ad = false;
+    video.currentTime = 48.224;
+    sync.noticed('play');
+    assert.deepEqual(calls, ['pause']);
+    t.mock.timers.tick(200);
+    if (order === 'scheduled') sync.follow(start);
+    video.currentTime = 48.424;
+    // A queued provider event, before Pause took effect.
+    sync.noticed('seeked');
+    assert.deepEqual(intents, []);
+    const onlyPauses = calls.every((call) => call === 'pause');
+    assert.ok(onlyPauses);
+    if (order === 'scrub') {
+      sync.userSeeking();
+      video.currentTime = 12;
+      sync.noticed('seeked');
+      video.paused = true;
+      sync.noticed('pause');
+      assert.deepEqual(intents, [12]);
+      assert.equal(video.currentTime, 12);
+      sync.stop();
+      continue;
+    }
+    t.mock.timers.tick(125);
+    video.paused = true;
+    if (order === 'missing pause event') {
+      sync.tick();
+    } else {
+      sync.noticed('pause');
+    }
+    assert.equal(video.currentTime, 46.9);
+    assert.equal(calls.at(-1), 'seek');
+    t.mock.timers.tick(300);
+    sync.noticed('seeked');
+    if (order !== 'scheduled') {
+      assert.equal(calls.at(-1), 'ready');
+      sync.follow(start);
+    }
+    assert.ok(video.paused);
+    t.mock.timers.tick(175);
+    sync.noticed('play');
+    assert.equal(video.paused, false);
+    const motion = calls.filter((call) => call === 'play' || call === 'seek');
+    assert.deepEqual(motion, ['seek', 'play']);
+    assert.deepEqual(intents, []);
+    sync.stop();
+  }
+});
+
+test('autoplay after a decoder seek cannot restart a held room', () => {
+  const p = player(false, () => true);
+  p.sync.noticed('seeked');
+  p.sync.follow({ ...p.follow, line: { ...p.follow.line, seq: 2, hold: true } });
+  const current = p.replace();
+  p.sync.tick();
+  p.sync.noticed('seeked');
+  // The browser still reports a recent gesture when canplay triggers autoplay.
+  current.paused = false;
+  p.sync.noticed('play');
+  assert.deepEqual(p.intents, []);
+  assert.equal(current.paused, true);
+  p.sync.stop();
+});
 
 test('a trusted seek can land while the tab sleeps, before or after the first tick', (t) => {
   t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: 0 });

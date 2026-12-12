@@ -148,24 +148,35 @@
       </button>
       {#if error}<p role="alert">{error.message} <ErrorCodeTag code={error.code} /></p>{/if}
     {:else}
-      <button type="button" class="option quiet" onclick={toggleTheme}>
-        {#if theme.dark}<Sun size={16} aria-hidden="true" />Switch to light mode
-        {:else}<Moon size={16} aria-hidden="true" />Switch to dark mode{/if}
-      </button>
-      <section class="preferences-group" aria-labelledby="sound-settings">
-        <h3 id="sound-settings">Sound</h3>
-        <div class="preferences-volume"><span>Video</span><VolumeSlider name="Video" value={movieVolume} onchange={onvolume} /></div>
-        <div class="setting">
-          <label for="chat-ping-switch"><span>Chat ping</span><small>Plays when a message arrives while you’re in another tab</small></label>
-          <Switch id="chat-ping-switch" checked={chatPing} onchange={(next) => void noticeSounds.setValue({ chat: next })} />
-        </div>
-      </section>
-      {#if room && room.hostId === me}
-        <HostSettings control={room.control} passwordProtected={room.passwordProtected} disabled={reconnecting} />
-      {/if}
-      <button type="button" class="option quiet leave" onclick={() => { confirmingLeave = true; closeMenu(); }}>
-        <LogOut size={16} aria-hidden="true" />Leave sesh
-      </button>
+      <div class="settings-body">
+        <fieldset class="appearance">
+          <legend>Theme</legend>
+          <div class="theme-options">
+            <label>
+              <input type="radio" name="theme" value="light" checked={!theme.dark} onchange={() => { if (theme.dark) toggleTheme(); }} />
+              <span><Sun size={16} aria-hidden="true" />Light</span>
+            </label>
+            <label>
+              <input type="radio" name="theme" value="dark" checked={theme.dark} onchange={() => { if (!theme.dark) toggleTheme(); }} />
+              <span><Moon size={16} aria-hidden="true" />Dark</span>
+            </label>
+          </div>
+        </fieldset>
+        <section class="preferences-group" aria-labelledby="sound-settings">
+          <h3 id="sound-settings">Sound</h3>
+          <div class="preferences-volume"><span>Video</span><VolumeSlider name="Video" value={movieVolume} onchange={onvolume} /></div>
+          <div class="setting">
+            <label for="chat-ping-switch"><span>Chat ping</span><small>Plays when a message arrives while you’re in another tab</small></label>
+            <Switch id="chat-ping-switch" checked={chatPing} onchange={(next) => void noticeSounds.setValue({ chat: next })} />
+          </div>
+        </section>
+        {#if room && room.hostId === me}
+          <HostSettings control={room.control} passwordProtected={room.passwordProtected} disabled={reconnecting} />
+        {/if}
+        <button type="button" class="option quiet leave" onclick={() => { confirmingLeave = true; closeMenu(); }}>
+          <LogOut size={16} aria-hidden="true" />Leave sesh
+        </button>
+      </div>
     {/if}
   </dialog>
 {/if}
@@ -317,28 +328,99 @@
     font-size: 17px;
     font-weight: 800;
   }
-  .preferences-group {
-    display: flex;
-    flex-direction: column;
-    gap: 14px;
+  .preferences:not(.sharing) {
+    --tray-top: clamp(14px, calc(100dvh - 510px), 64px);
+    --gutter: clamp(12px, 5vw, 18px);
+    margin-top: var(--tray-top);
+    max-height: calc(100dvh - var(--tray-top) - 16px);
+    padding: 0;
+    gap: 0;
+    overflow: hidden;
   }
-  .preferences-group h3 {
+  .preferences:not(.sharing) .preferences-heading {
+    flex: none;
+    padding: 12px var(--gutter) 10px;
     margin: 0;
+  }
+  .settings-body {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    grid-auto-rows: max-content;
+    min-height: 0;
+    gap: 14px;
+    padding: 2px var(--gutter) 14px;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+    scrollbar-color: var(--muted) transparent;
+    scroll-padding-block: 12px;
+  }
+  .appearance { min-width: 0; border: 0; padding: 0; }
+  .appearance legend, .preferences-group h3 {
+    padding: 0;
     font-size: 12px;
     font-weight: 700;
     color: var(--muted);
   }
-  .preferences-volume {
+  .theme-options {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 4px;
+    margin-top: 8px;
+    padding: 4px;
+    border-radius: 14px;
+    background: var(--sunk);
+  }
+  .theme-options label { position: relative; }
+  .theme-options input {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    opacity: 0;
+    cursor: pointer;
+  }
+  .theme-options span {
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    gap: 7px;
+    min-height: 34px;
+    border: 1.5px solid transparent;
+    border-radius: 10px;
+    color: var(--muted);
+    font-weight: 700;
+    transition: background-color var(--hover) var(--ease-out), color var(--hover) var(--ease-out);
+  }
+  .theme-options input:not(:checked):hover + span { background: var(--hover-fill); color: var(--hover-text); }
+  .theme-options input:checked + span {
+    border-color: var(--ink);
+    background: var(--marigold);
+    color: var(--ink);
+    box-shadow: 1px 2px 0 var(--ink);
+  }
+  .theme-options input:focus-visible + span { outline: 2px solid var(--text); outline-offset: 2px; }
+  .preferences-group, .settings-body :global(.host) {
     display: flex;
     flex-direction: column;
-    gap: 2px;
+    gap: 10px;
+    padding-top: 12px;
+    border-top: 1px solid var(--line);
   }
-  .preferences-volume > span {
+  .preferences-volume {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: center;
+    gap: 12px;
     font-weight: 600;
   }
-  .option { gap: 10px; padding-inline: 0; }
-  .option:hover { text-decoration: underline; }
-  .leave { color: var(--danger); }
+  .leave {
+    justify-content: center;
+    min-height: 38px;
+    border: 1px solid var(--line);
+    color: var(--danger);
+  }
+  .leave:not(:disabled):hover { color: var(--on-tomato); background: var(--tomato-deep); }
   .sharing { gap: 16px; padding: 12px 14px 16px; }
   .room-code { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 18px; color: var(--muted); }
   .room-code strong { font: 700 15px var(--font-mono); letter-spacing: 0.05em; color: var(--text); user-select: all; }

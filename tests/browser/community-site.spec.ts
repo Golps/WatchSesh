@@ -1,4 +1,6 @@
 import { expect, test } from '@playwright/test';
+import { DROP_OUT_AFTER, openRoom, step, viewOf } from '../../packages/shared/src/room';
+import type { RoomView } from '../../packages/shared/src/wire';
 
 const base = new URL(process.env['TEST_URL'] ?? 'http://127.0.0.1:8788');
 const key = process.env['TEST_SERVICE_ADMIN_KEY'];
@@ -24,15 +26,26 @@ for (const width of [390, 1280]) {
       await page.locator('.host-own').click();
       await expect(page.getByRole('heading', { name: 'Host your own.' })).toBeVisible();
       await expect(page.locator('#host-local summary')).toBeVisible();
-      const deploy = page.getByRole('link', { name: 'Deploy to Cloudflare' });
+      const deploy = page.getByRole('link', { name: 'Set up with Cloudflare' });
       if (await deploy.count()) {
         await expect(deploy).toHaveAttribute(
           'href',
           /^https:\/\/deploy\.workers\.cloudflare\.com\/\?url=https%3A%2F%2F/,
         );
-        await expect(page.locator('[data-template-copy]')).toContainText('SERVICE_ADMIN_KEY');
+        await expect(deploy).toHaveAttribute('target', '_blank');
+        const setup = page.locator('[data-template-copy]');
+        const password = setup.getByText('SERVICE_ADMIN_KEY', { exact: true });
+        await expect(password).toBeHidden();
+        await setup.locator('summary').press('Enter');
+        await expect(password).toBeVisible();
+        await expect(setup).toContainText('Never share it with guests');
+        await setup.locator('summary').press('Enter');
+        await expect(password).toBeHidden();
         await expect(page.locator('#host-local')).toHaveJSProperty('open', false);
       }
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+        width + 1,
+      );
       await expect(
         page.getByRole('navigation', { name: 'Footer' }).getByRole('link', { name: 'GitHub' }),
       ).toHaveAttribute('href', 'https://github.com/Golps/WatchSesh');
@@ -62,6 +75,77 @@ for (const width of [390, 1280]) {
     },
   );
 }
+
+test('the AI setup prompt matches the preview and handles clipboard denial', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 740 });
+  await page.goto('/host?from=private-test#room=ABC234DEFG');
+  const deploy = page.locator('[data-deploy][href]');
+  if (!(await deploy.count())) {
+    await expect(page.locator('#copy-host-prompt')).toBeHidden();
+    return;
+  }
+  await page.evaluate(() => {
+    Object.defineProperty(navigator, 'clipboard', {
+      value: {
+        async writeText(value: string) {
+          const data = document.documentElement.dataset;
+          if (data['copied']) throw new Error('Denied');
+          data['copied'] = value;
+        },
+      },
+    });
+  });
+  const copy = page.getByRole('button', { name: 'Copy AI setup prompt' });
+  const prompt = page.locator('#host-prompt');
+  await expect(prompt).toBeHidden();
+  const content = await prompt.inputValue();
+  expect(content).toContain(await deploy.getAttribute('href'));
+  expect(content).not.toMatch(/private-test|ABC234DEFG|127\.0\.0\.1|localhost/);
+  await copy.press('Enter');
+  await expect(page.locator('html')).toHaveAttribute('data-copied', content);
+  await expect(page.locator('#notice')).toContainText('Prompt copied');
+  await copy.click();
+  await expect(prompt).toBeFocused();
+  await expect(prompt).toHaveJSProperty('readOnly', true);
+  await expect(prompt).toHaveJSProperty('selectionStart', 0);
+  await expect(prompt).toHaveJSProperty('selectionEnd', content.length);
+  await expect(page.locator('#notice')).toContainText('Copy the selected text');
+  expect(await page.locator('#notice').evaluate((el) => el.offsetWidth)).toBeGreaterThan(220);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(321);
+});
+
+test('host setup stays usable at 320px with JavaScript off', async ({ browser }) => {
+  const context = await browser.newContext({
+    javaScriptEnabled: false,
+    viewport: { width: 320, height: 740 },
+    colorScheme: 'dark',
+    reducedMotion: 'reduce',
+  });
+  try {
+    const page = await context.newPage();
+    await page.goto(new URL('/host', base).href);
+    const host = page.locator('#host');
+    await expect(host).toBeVisible();
+    const setup = host.getByRole('link', { name: 'Set up with Cloudflare' });
+    if (await setup.count()) {
+      await expect(setup).toBeInViewport();
+      await expect(setup).toHaveAttribute('href', /^https:\/\/deploy\.workers\.cloudflare\.com\//);
+      await expect(host.locator('#copy-host-prompt')).toBeHidden();
+      await host.getByText('Read the prompt').click();
+      await expect(host.locator('#host-prompt')).toHaveValue(/SERVICE_ADMIN_KEY/);
+      const steps = host.locator('[data-template-copy]');
+      await steps.locator('summary').press('Enter');
+      await expect(steps.getByText('SERVICE_ADMIN_KEY', { exact: true })).toBeVisible();
+    } else {
+      await expect(host.getByRole('link', { name: 'manual deployment guide' })).toBeVisible();
+    }
+    await host.getByText('What will it cost?').click();
+    await expect(host.getByRole('link', { name: 'plan limits' })).toBeVisible();
+    expect(await host.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+  } finally {
+    await context.close();
+  }
+});
 
 test('public pages and extension downloads work without a room or personal credential', async ({
   page,
@@ -123,15 +207,21 @@ test('an owner creates a room and a guest joins with its code and chats', async 
     [location.href, ...Object.values(localStorage), ...Object.values(sessionStorage)].join('|'),
   );
   expect(persisted.includes(key)).toBe(false);
-  const guest = await browser.newContext({ baseURL: base.href, reducedMotion: 'reduce' });
+  const guest = await browser.newContext({
+    baseURL: base.href,
+    reducedMotion: 'reduce',
+    hasTouch: true,
+    userAgent: 'Mobile Safari/604.1',
+  });
   try {
     const friend = await guest.newPage();
     await friend.setViewportSize({ width: 390, height: 600 });
     await friend.goto('/');
     await friend.locator('#hero-join-code').fill(code);
     await friend.getByRole('button', { name: 'Join', exact: true }).click();
+    await expect(friend.locator('#setup-lede')).toContainText('chat here');
     await friend.locator('#member-name').fill('Guest');
-    await friend.locator('#submit-room').click();
+    await friend.locator('#submit-room').tap();
     await expect(friend.locator('#room')).toBeVisible({ timeout: 15000 });
     await expect(friend.locator('#tab-chat')).toHaveAttribute('aria-selected', 'true');
     await expect(friend.locator('#chat-input')).toBeInViewport({ ratio: 1 });
@@ -141,7 +231,10 @@ test('an owner creates a room and a guest joins with its code and chats', async 
     await friend.setViewportSize({ width: 390, height: 600 });
     await friend.locator('#tab-room').click();
     await expect(friend.locator('#room-main')).toBeVisible();
-    await friend.locator('#tab-chat').click();
+    await expect(friend.locator('#extension-detail')).toContainText('on a computer');
+    await expect(friend.locator('#controls-hint')).toContainText('connected computer');
+    await expect(friend.locator('#playback-status')).not.toContainText('Connect your video');
+    await friend.locator('#tab-chat').tap();
     await expect(friend.locator('#invite-link')).toBeHidden();
     await friend.evaluate(() => {
       Object.defineProperty(navigator, 'clipboard', {
@@ -159,6 +252,22 @@ test('an owner creates a room and a guest joins with its code and chats', async 
     await friend.locator('#chat-input').fill('Ready to watch');
     await friend.locator('#chat-input').press('Enter');
     await expect(page.locator('#messages')).toContainText('Ready to watch');
+    const send = friend.getByRole('button', { name: 'Send message' });
+    await expect(send).toBeEnabled();
+    const busy = await friend.locator('#chat-input').evaluate((field: HTMLInputElement) => {
+      const form = field.form!;
+      field.value = 'One message';
+      form.requestSubmit();
+      form.requestSubmit();
+      field.value = 'Next draft';
+      return form.querySelector('button')!.disabled;
+    });
+    expect(busy).toBe(true);
+    await expect(send).toBeEnabled();
+    await expect(friend.locator('#chat-input')).toHaveValue('Next draft');
+    await send.tap();
+    await expect(page.locator('#messages')).toContainText('Next draft');
+    await expect(page.getByText('One message', { exact: true })).toHaveCount(1);
     await expect(friend.locator('.chat-note')).toContainText('last 50 messages');
     await friend.locator('#chat-input').fill('Private draft');
     await friend.locator('#leave').click();
@@ -627,4 +736,159 @@ test('mobile setup keeps the invitation and the chosen step through resizing', a
   }
   await page.reload();
   await expect(page.locator('#install-guide')).toBeHidden();
+});
+
+test('host-only lobby controls follow the paired video tab and handle a change of host', async ({
+  page,
+}) => {
+  // Exercise role changes in an existing room. Owner authentication and
+  // room creation have independent end-to-end tests on the local Worker.
+  const room = openRoom(
+    'ABC234DEFG',
+    {
+      service: 'youtube',
+      mediaId: 'aqz-KE-bpKQ',
+      title: 'Film',
+      playing: false,
+      pos: 0,
+      control: 'host',
+    },
+    0,
+  );
+  const joined = step(room, { kind: 'join', id: 'host', name: 'Alex', key: 'host' }, 0);
+  const active = step(joined, { kind: 'join', id: 'guest', name: 'Viewer', key: 'guest' }, 0);
+  await page.routeWebSocket('**/*', (socket) => {
+    socket.onMessage((message) => {
+      const { id, op } = JSON.parse(String(message));
+      if (op === 'watch')
+        socket.send(JSON.stringify({ re: id, ok: true, value: viewOf(active, 2, 0) }));
+    });
+  });
+  await page.goto('/join#room=' + room.code);
+  await page.locator('#member-name').fill('Viewer');
+  // The extension can report the old host until its next status refresh.
+  await page.evaluate(() => {
+    const data = document.documentElement.dataset;
+    data['role'] = 'guest';
+    window.addEventListener('message', (event) => {
+      if (event.source !== window || event.data?.source !== 'watchsesh:site') return;
+      if (document.body.dataset['view'] !== 'room') return;
+      const { command, id } = event.data;
+      const code = new URLSearchParams(location.hash.slice(1)).get('room');
+      const status = {
+        code,
+        version: 'test',
+        link: 'live',
+        roomControls: true,
+        ...(data['role'] !== 'legacy' && { isHost: data['role'] === 'host' }),
+      };
+      if (command.do === 'remote') data['role'] = 'guest';
+      const answer = command.do === 'remote' ? { ok: false, code: 'J12' } : { ok: true, status };
+      window.postMessage({ source: 'watchsesh:extension', id, answer }, location.origin);
+    });
+  });
+  await page.locator('#submit-room').click();
+  await expect(page.locator('#room')).toBeVisible({ timeout: 15000 });
+  await expect(page.locator('#controls-hint')).toContainText('Only the host');
+  const toggle = page.locator('[data-control="toggle"]');
+  for (const control of ['back', 'toggle', 'forward'])
+    await expect(page.locator(`[data-control="${control}"]`)).toBeDisabled();
+  await expect(page.locator('#leave')).toBeEnabled();
+  const refresh = (role: string) =>
+    page.evaluate((value) => {
+      document.documentElement.dataset['role'] = value;
+      document.dispatchEvent(new Event('visibilitychange'));
+    }, role);
+  await refresh('host');
+  await expect(toggle).toBeEnabled();
+  await toggle.click();
+  await expect(page.locator('#notice')).toHaveAttribute('data-support-code', 'J12');
+  await expect(toggle).toBeDisabled();
+  // Older paired extensions still support room-scoped commands.
+  await refresh('legacy');
+  await expect(toggle).toBeEnabled();
+});
+
+test('a wide mobile invite leads to chat and keeps playback on desktop', async ({ page }) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, 'platform', { value: 'MacIntel' });
+    Object.defineProperty(navigator, 'maxTouchPoints', { value: 5 });
+  });
+  const room = openRoom(
+    'ABC234DEFG',
+    {
+      service: 'youtube',
+      mediaId: 'aqz-KE-bpKQ',
+      title: 'Film',
+      playing: true,
+      pos: 80,
+      control: 'everyone',
+    },
+    0,
+  );
+  const active = step(room, { kind: 'join', id: 'host', name: 'Alex', key: 'host' }, 0);
+  await page.routeWebSocket('**/*', (socket) => {
+    socket.onMessage((message) => {
+      const { id, op } = JSON.parse(String(message));
+      if (op === 'watch')
+        socket.send(JSON.stringify({ re: id, ok: true, value: viewOf(active, 1, 0) }));
+    });
+  });
+  await page.setViewportSize({ width: 951, height: 580 });
+  await page.goto('/join#room=' + room.code);
+  await expect(page.locator('#setup-lede')).toContainText('chat here');
+  await page.locator('#member-name').fill('Guest');
+  await page.locator('#submit-room').click();
+  await expect(page.locator('#chat-input')).toBeVisible();
+  await expect(page.locator('#playback-status')).toHaveText('YouTube');
+  await expect(page.locator('#connect-video')).toContainText('Desktop setup');
+  await expect(page.locator('[data-control]:disabled')).toHaveCount(3);
+  await page.setViewportSize({ width: 390, height: 680 });
+  await page.locator('#tab-chat').click();
+  await expect(page.locator('#chat-input')).toBeInViewport({ ratio: 1 });
+  await page.locator('#leave').click();
+  await expect(page.locator('#room')).toBeHidden();
+});
+
+test('the lobby distinguishes automatic restarts from play presses', async ({ page }) => {
+  const code = 'ABC234DEFG';
+  let room = openRoom(
+    code,
+    {
+      service: 'youtube',
+      mediaId: 'aqz-KE-bpKQ',
+      title: 'Film',
+      playing: true,
+      pos: 40,
+      control: 'everyone',
+    },
+    0,
+  );
+  for (const id of ['Alex', 'Sam', 'Jo'])
+    room = step(room, { kind: 'join', id, name: id, key: id }, 0);
+  room = step(room, { kind: 'lost', id: 'Jo' }, 100);
+  const at = 100 + DROP_OUT_AFTER;
+  room = step(room, { kind: 'tick' }, at);
+  let publish!: (view: RoomView) => void;
+  await page.routeWebSocket('**/*', (socket) => {
+    publish = (view) => socket.send(JSON.stringify({ ev: 'room', room: view }));
+    socket.onMessage((message) => {
+      const { id, op } = JSON.parse(String(message));
+      if (op === 'watch')
+        socket.send(JSON.stringify({ re: id, ok: true, value: viewOf(room, 1, at) }));
+    });
+  });
+  await page.goto('/join#room=' + code);
+  await page.locator('#member-name').fill('Guest');
+  await page.locator('#submit-room').click();
+  await expect(page.locator('#playback-label')).toHaveText('Playing');
+  room = step(room, { kind: 'wait', id: 'Sam', wait: 'ad' }, at + 1);
+  publish(viewOf(room, 2, at + 1));
+  const status = page.locator('#playback-status');
+  await expect(status).toHaveText('Waiting for Sam’s ad to end.');
+  room = step(room, { kind: 'wait', id: 'Sam', wait: null }, at + 2);
+  publish(viewOf(room, 3, at + 2));
+  await expect(page.locator('#messages')).toContainText('Playback resumed');
+  await expect(page.locator('#messages')).not.toContainText('Sam pressed play');
+  await expect(status).toHaveText('Watch in your video tab.');
 });

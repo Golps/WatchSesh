@@ -127,6 +127,7 @@ test('three installed viewers create, join, seek and recover from an ad', async 
                     <video class="html5-main-video" src="/fixture.mp4" muted preload="auto"></video>
                     <div class="ytp-chrome-bottom">
                       <span class="ytp-time-duration"></span>
+                      <button class="fixture-play" onclick="document.querySelector('video').play()">Play</button>
                       <button class="fixture-pause" onclick="document.querySelector('video').pause()">Pause</button>
                       <button class="ytp-progress-bar" data-seek="20"
                         onclick="document.querySelector('video').currentTime=Number(this.dataset.seek)">Seek to 20</button>
@@ -278,6 +279,7 @@ test('three installed viewers create, join, seek and recover from an ad', async 
         ),
       ),
     );
+    console.log('Settled decoder events', JSON.stringify(interventions));
     for (const counts of interventions) {
       expect(counts.pauses, 'a settled viewer must not pause the room').toBe(0);
       expect(counts.seeks, 'a settled viewer must not repeatedly reposition').toBeLessThan(2);
@@ -324,25 +326,66 @@ test('three installed viewers create, join, seek and recover from an ad', async 
         )
         .toBeGreaterThanOrEqual(19);
     }
+    await checkSpread('before ad', 400, 15_000);
+    const otherAd = viewers[1]!.video.locator('#movie_player');
+    const returning = viewers[2]!.video.locator('video');
+    const waits = async () => (await room(0))!.members.map((m) => m.wait ?? '').toSorted();
+    await otherAd.evaluate((el) => el.classList.add('ad-showing'));
     await viewers[2]!.video.locator('#movie_player').evaluate((p) => p.classList.add('ad-showing'));
-    await expect.poll(async () => (await room(0))?.timeline.hold, { timeout: 10_000 }).toBe(true);
-    await viewers[2]!.video.locator('video').evaluate((v) => {
+    await expect.poll(waits, { timeout: 10_000 }).toEqual(['', 'ad', 'ad']);
+    const held = (await room(0))!.timeline;
+    expect(held.hold).toBe(true);
+    expect(held.pos).toBeGreaterThanOrEqual(19);
+    // The ad marker disappears before the old clock does. The second ad
+    // keeps the room held through both the stale clock and movie autoplay.
+    await returning.evaluate(async (v: HTMLVideoElement) => {
+      v.pause();
+      const landed = new Promise<void>((resolveSeek) => {
+        v.addEventListener('seeked', () => resolveSeek(), { once: true });
+      });
+      v.currentTime = 1;
+      await landed;
       document.querySelector('#movie_player')!.classList.remove('ad-showing');
-      (v as HTMLVideoElement).src = '/content-return.mp4';
     });
+    await expect.poll(waits, { timeout: 10_000 }).toEqual(['', 'ad', 'buffering']);
+    expect((await room(0))!.timeline).toEqual(held);
+    await returning.evaluate((v: HTMLVideoElement) => {
+      v.addEventListener(
+        'canplay',
+        () => {
+          void v.play().catch(() => undefined);
+        },
+        { once: true },
+      );
+      v.addEventListener(
+        'play',
+        () => {
+          v.dataset['autoplayed'] = 'yes';
+        },
+        { once: true },
+      );
+      v.src = '/content-return.mp4';
+    });
+    await expect(returning).toHaveAttribute('data-autoplayed', 'yes');
     await expect
       .poll(() =>
-        viewers[2]!.video.locator('video').evaluate((v) => (v as HTMLVideoElement).readyState),
+        returning.evaluate(
+          (v: HTMLVideoElement, pos) => ({
+            paused: v.paused,
+            seeking: v.seeking,
+            playable: v.readyState >= 3,
+            aligned: Math.abs(v.currentTime - pos) <= 0.1,
+          }),
+          held.pos,
+        ),
       )
-      .toBeGreaterThanOrEqual(3);
-    await viewers[2]!.video
-      .locator('#movie_player')
-      .evaluate((p) => p.classList.remove('ad-showing'));
-    await viewers[2]!.video.locator('video').evaluate((v) => {
-      v.dispatchEvent(new Event('loadedmetadata'));
-      v.dispatchEvent(new Event('canplay'));
-    });
+      .toEqual({ paused: true, seeking: false, playable: true, aligned: true });
+    await expect.poll(waits).toEqual(['', '', 'ad']);
+    expect((await room(0))!.timeline).toEqual(held);
+    await otherAd.evaluate((el) => el.classList.remove('ad-showing'));
     await expect.poll(async () => (await room(0))?.timeline.hold, { timeout: 15_000 }).toBe(false);
+    await checkSpread('ad recovery', 400, 15_000);
+    expect((await room(0))!.timeline).toMatchObject({ seq: held.seq + 1, rate: 1 });
     // A marker-only ad can reuse the already decoded content and its duration.
     const summary = typingChat.locator('header .summary');
     const chatPosition = () =>
@@ -397,9 +440,29 @@ test('three installed viewers create, join, seek and recover from an ad', async 
       .poll(() => viewers[2]!.video.locator('video').evaluate((v: HTMLVideoElement) => v.paused))
       .toBe(true);
     expect((await room(0))!.members.some((m) => m.wait === 'buffering')).toBe(true);
+    // Start the recovery clock when the delayed movie can actually play.
+    await guestDecoder.evaluate((video: HTMLVideoElement) => {
+      video.addEventListener(
+        'canplay',
+        () => {
+          video.dataset['playable'] = String(Date.now());
+        },
+        { once: true },
+      );
+    });
     viewers[1]!.releaseMedia();
     await expect.poll(async () => (await room(0))?.timeline.hold, { timeout: 15_000 }).toBe(false);
     await checkSpread('buffer recovery', 400, 15_000);
+    const playable = Number(await guestDecoder.getAttribute('data-playable'));
+    expect(playable).toBeGreaterThan(0);
+    const samples: number[] = [];
+    const elapsed: number[] = [];
+    for (let i = 0; i < 10; i++) {
+      samples.push(await playerSpread());
+      elapsed.push(Date.now() - playable);
+      if (i < 9) await viewers[0]!.video.waitForTimeout(200);
+    }
+    console.log('Recovery samples (ms)', JSON.stringify({ elapsed, samples }));
     // Reloading a watch page must retain membership instead of creating a fourth viewer.
     await viewers[2]!.video.reload();
     await expect.poll(async () => (await room(2))?.members.length).toBe(3);
@@ -469,11 +532,28 @@ test('three installed viewers create, join, seek and recover from an ad', async 
     expect(await requested).toBeCloseTo(20, 0);
     await expect.poll(guestClock).toBeCloseTo(3, 0);
     expect((await room(0))!.timeline.seq).toBe(paused.seq);
+    await viewers[0]!.video.bringToFront();
+    await viewers[0]!.video.getByRole('button', { name: 'Play', exact: true }).click();
+    await expect.poll(async () => (await room(1))?.timeline.rate).toBe(1);
+    await expect.poll(guestClock, { timeout: 10_000 }).toBeGreaterThan(3.5);
     for (const index of [2, 1]) {
       await send(index, 'sesh:leave', {});
       await expect.poll(async () => (await room(0))?.members.length).toBe(index);
     }
-    await send(0, 'sesh:leave', {});
+    await settings.click();
+    await chat.getByRole('button', { name: 'Leave sesh' }).click();
+    const leave = chat.getByRole('dialog', { name: 'Leave this sesh?' });
+    for (const dismiss of ['Stay', 'Escape']) {
+      if (dismiss === 'Stay') await leave.getByRole('button', { name: 'Stay' }).click();
+      else await leave.press('Escape');
+      await expect(leave).toHaveCount(0);
+      await expect(settings).toBeFocused();
+      expect((await room(0))?.code).toBe(code);
+      await settings.click();
+      await chat.getByRole('button', { name: 'Leave sesh' }).click();
+    }
+    await leave.getByRole('button', { name: 'Leave sesh' }).click();
+    await expect.poll(() => room(0)).toBeFalsy();
     const traffic = await viewers[2]!.popup.request.get(fixtureOrigin() + '/__fixture/traffic');
     expect(traffic.ok()).toBe(true);
     const { uplink, downlink } = await traffic.json();

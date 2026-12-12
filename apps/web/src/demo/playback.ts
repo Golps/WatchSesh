@@ -23,7 +23,16 @@ export class DemoPlayback {
   }
 
   get advancing(): boolean {
-    return this.paused || (!this.video.paused && !this.video.seeking && this.video.readyState >= 2);
+    // A deliberate room hold still runs the recovery timers. Otherwise wait
+    // for playback to start and allow brief repeats of a rounded media clock.
+    return (
+      this.paused ||
+      (!this.video.paused &&
+        !this.video.seeking &&
+        this.video.readyState >= 3 &&
+        this.#lastPosition > 0 &&
+        this.#stalledFor < 0.25)
+    );
   }
 
   setActive(active: boolean): void {
@@ -85,16 +94,17 @@ export class DemoPlayback {
   }
 
   /**
-   * Visible time only; background tabs, intentional pauses and a refused start
-   * never time out. A stall that long on a slow connection is buffering, not
-   * a broken film: the clock waits for it, and only a media error gives up.
+   * Only a visible stall counts toward the 30-second timeout. Background
+   * tabs, intentional pauses and a refused start never time out.
    */
   update(elapsed: number): void {
     if (!this.active || this.failed || this.paused || this.refused) return;
     if (this.video.error || this.video.ended) return this.fail();
-    if (this.video.currentTime > this.#lastPosition + 0.01) this.#stalledFor = 0;
+    // At 120 Hz even uninterrupted playback advances by less than 10 ms per frame.
+    const position = this.video.currentTime;
+    if (position > this.#lastPosition) this.#stalledFor = 0;
     else this.#stalledFor += elapsed;
-    this.#lastPosition = this.video.currentTime;
+    this.#lastPosition = position;
     if (this.#stalledFor >= 30) this.fail();
   }
 

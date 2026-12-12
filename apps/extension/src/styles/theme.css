@@ -62,6 +62,12 @@ dialog:focus {
   outline: none;
 }
 
+/* Dialog actions use small white labels. Keep their contrast above 4.5:1 on hover, too. */
+dialog .raised.tomato {
+  --tomato: var(--tomato-deep);
+  --tomato-hover: color-mix(in srgb, var(--tomato-deep) 92%, var(--ink));
+}
+
 /* A setting: what it is on the left, with a short hint under it, and its
    control on the right. The label toggles the control. */
 .setting {

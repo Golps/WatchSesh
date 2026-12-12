@@ -128,6 +128,8 @@ export function targetAt(line: Timeline, now: number): Target {
 export class PlayerSync {
   #follow: Follow | null = null;
   #unavailable = false;
+  /** Reconcile a new or returning decoder before accepting its automatic events. */
+  #returning = false;
   #needsGroupAlignment = true;
   #viewerSeekUntil = 0;
   #viewerSeekMayPublish = false;
@@ -291,6 +293,7 @@ export class PlayerSync {
 
   stop(): void {
     this.#follow = null;
+    this.#returning = false;
     this.#needsGroupAlignment = true;
     this.#discardViewerSeek();
     this.#unavailable = false;
@@ -377,19 +380,19 @@ export class PlayerSync {
 
   /** A trusted gesture on the service's seek controls, before its seeked event. */
   userSeeking(): void {
-    this.#needsGroupAlignment = false;
     const video = this.video();
+    // A shortcut during an ad must not claim the next movie clock as a scrub.
+    if (!video) return;
+    this.#needsGroupAlignment = false;
     const line = this.#follow?.line;
     // A cued start and a service's scrub gesture can pause the element without
     // changing the room's play intention. An outstanding viewer pause wins.
     this.#viewerSeekMayPublish = !!this.#follow?.mayControl;
-    this.#viewerSeekPlaying = video
-      ? this.#awaiting
-        ? !video.paused
-        : !video.paused || !!line?.hold || line?.rate === 1
-      : null;
+    this.#viewerSeekPlaying = this.#awaiting
+      ? !video.paused
+      : !video.paused || !!line?.hold || line?.rate === 1;
     const at = Date.now();
-    this.#viewerSeekFrom = video ? { pos: video.currentTime, at, phase: 'pending' } : null;
+    this.#viewerSeekFrom = { pos: video.currentTime, at, phase: 'pending' };
     this.#viewerSeekUntil = at + SEEK_GIVE_UP_MS;
     this.#seekingSince = null;
     this.#awaiting = null;
@@ -445,7 +448,10 @@ export class PlayerSync {
       if (asked?.playing === playing) {
         // Consume our command acknowledgement even during a positioning seek.
         this.#asked = null;
-        if (!this.#unavailable) return;
+        if (!this.#unavailable) {
+          if (!playing && this.#returning) this.tick();
+          return;
+        }
       } else if (asked?.staleEvent || asked?.restoredPause) {
         // Our queued event was followed by a confirmed opposite transition.
         // A later return to the requested state belongs to a new action.
@@ -500,7 +506,23 @@ export class PlayerSync {
       if (video.paused) this.tick();
       return;
     }
+    // A hold already promises to resume. A returning decoder can autoplay
+    // on canplay even while a recent click still activates the page.
+    if (
+      event === 'play' &&
+      follow.line.hold &&
+      Date.now() < this.#settleUntil &&
+      !this.#viewerSeekUntil &&
+      !this.#awaiting
+    ) {
+      this.#returning = true;
+      this.#command(false);
+      return;
+    }
     if (this.#seekingSince !== null) return;
+    // A queued provider landing during recovery is not a viewer scrub.
+    // Trusted seeks were handled above.
+    if (event === 'seeked' && this.#returning) return;
 
     // A superseded native seek and a trusted scrub can both deliver seeked
     // before the room answers. A new trusted gesture clears this pending seek.
@@ -658,6 +680,13 @@ export class PlayerSync {
       this.#release();
       this.#moved = null;
       if (!video.paused) this.#command(false);
+      // Autoplay after an ad can beat an asynchronous Pause. A positioning
+      // seek could then rewind running content or cancel the provider's Pause.
+      if (this.#returning && !video.paused) {
+        if (line.rate === 1) this.#scheduleStart(line, follow.offset);
+        return;
+      }
+      this.#returning = false;
       const off = Math.abs(video.currentTime - want.pos);
       if (off > PAUSED_SEC && this.#seekedFor !== line.seq && reachable) {
         this.#seekedFor = line.seq;
@@ -672,6 +701,7 @@ export class PlayerSync {
       return;
     }
 
+    this.#returning = false;
     // Playing. A stalled player is the room's to wait for, not ours to push.
     if (!reachable) this.#release();
     const previousPos = this.#moved?.pos;
@@ -776,6 +806,7 @@ export class PlayerSync {
     this.#startAimMs = INITIAL_SEEK_MS;
     this.#residual = null;
     this.#unavailable = false;
+    this.#returning = true;
     this.#settleUntil = Date.now() + SETTLE_MS;
     this.#lastObservedRate = undefined;
     this.#asked = null;

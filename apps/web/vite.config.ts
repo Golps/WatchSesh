@@ -77,9 +77,14 @@ const repository = checkedLink(
   ['github.com', 'gitlab.com'],
   /^\/[\w.-]+(?:\/[\w.-]+)+\/?$/,
 );
-const deployUrl = repository
-  ? 'https://deploy.workers.cloudflare.com/?url=' + encodeURIComponent(repository)
-  : '';
+if (repository) {
+  const { hostname, pathname } = new URL(repository);
+  if (
+    (hostname === 'github.com' && !/^\/[\w.-]+\/[\w.-]+\/?$/.test(pathname)) ||
+    (hostname === 'gitlab.com' && pathname.includes('/-/'))
+  )
+    throw new Error('Use the GitHub or GitLab repository address for WATCHSESH_TEMPLATE_URL.');
+}
 const stores = {
   chrome: checkedLink(
     process.env.WATCHSESH_CHROME_STORE_URL,
@@ -99,7 +104,7 @@ const stores = {
 };
 export default defineConfig({
   plugins: [
-    seoPlugin(origin),
+    seoPlugin(origin, repository),
     demoStandIns(),
     svelte(),
     {
@@ -120,7 +125,6 @@ export default defineConfig({
     __SITE_ORIGIN__: 'location.origin',
     __PAIR_LOOPBACK__: 'false',
     __COMMUNITY__: JSON.stringify(community),
-    __DEPLOY_URL__: JSON.stringify(deployUrl),
     __STORE_LINKS__: JSON.stringify(stores),
   },
   build: {

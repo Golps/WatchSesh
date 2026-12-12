@@ -93,6 +93,45 @@ test('buffering on a slow connection waits; only a long visible stall times out,
   assert.equal(failures(), 1);
 });
 
+test('high refresh rates do not turn a playing clip into a 30-second stall', () => {
+  for (const hz of [120, 144]) {
+    const { player, video, failures } = fixture();
+    player.setActive(true);
+    player.update(0.5);
+    video.readyState = 4;
+    for (let frame = 1; frame < video.duration * hz; frame++) {
+      video.currentTime = frame / hz;
+      player.update(1 / hz);
+    }
+    assert.equal(failures(), 0);
+    assert.equal(player.advancing, true);
+  }
+});
+
+test('a stalled film suspends demo cues while a deliberate room hold runs its timers', () => {
+  const { player, video } = fixture();
+  player.setActive(true);
+  video.readyState = 4;
+  player.update(1);
+  assert.equal(player.advancing, false, 'the first frame has not moved');
+  video.currentTime = 0.1;
+  player.update(0.1);
+  player.update(0.1);
+  assert.equal(player.advancing, true, 'allow repeated samples from a rounded clock');
+  video.readyState = 2;
+  player.update(0.01);
+  assert.equal(player.advancing, false, 'the decoder has no future frame');
+  video.readyState = 4;
+  player.update(0.25);
+  assert.equal(player.advancing, false, 'ready data alone cannot restart the clock');
+  video.currentTime = 0.2;
+  player.update(0.1);
+  assert.equal(player.advancing, true);
+  player.setPaused(true);
+  player.update(8);
+  assert.equal(player.advancing, true);
+});
+
 test('refused autoplay waits for a tap, which starts the film', async () => {
   const { player, video, failures, tapsAsked } = fixture();
   const play = video.play;
@@ -147,8 +186,8 @@ test('fallback profiles do not require WebGL, media capture, or camera permissio
       cam.avatar.startsWith('data:image/jpeg;base64,'),
       'Fallback retains the same participant identity',
     );
-    cam.feel('happy', 1);
-    cam.wave(1);
+    cam.react('amused');
+    cam.reset();
   }
 });
 

@@ -151,13 +151,45 @@ export function seoArtifacts(indexable: boolean, headers: string, origin: string
   };
 }
 
-export function seoPlugin(origin: string): Plugin {
+// Use the same validated public links as the setup page. Never include runtime URLs or account data.
+function setupPrompt(repository: string, deploy: string): string {
+  return `Help me set up my own WatchSesh site on Cloudflare. Guide me one step at a time in plain language. Wait for me to finish each step.
+
+Use the WatchSesh template at ${repository} and its docs/self-hosting.md guide. Give me this setup link so I can open it myself:
+${deploy}
+
+Walk me through signing in to Cloudflare, connecting GitHub or GitLab, naming a new site and keeping the project at the repository root. I will sign in, authorize access and confirm deployment myself. Leave paid upgrades and optional voice and video calls off.
+
+For SERVICE_ADMIN_KEY, remind me to generate and save 32 random letters and numbers in my password manager and paste it directly into Cloudflare. Never ask me to share passwords, tokens, sign-in codes or screenshots of secrets.
+
+Once deployed, help me bookmark my new HTTPS address, open /owner on that site and enter my saved key privately. Walk me through creating a room, connecting my video first and sending the invite link to friends. If I choose a room password, remind me to share it privately with guests and keep the dashboard key to myself. If a step fails, ask for the error with private details removed.`;
+}
+
+export function seoPlugin(origin: string, repository = ''): Plugin {
   const indexable = process.env.WATCHSESH_INDEXABLE !== 'false';
   return {
     name: 'watchsesh-seo',
     transformIndexHtml(html, { path }) {
       // The embedded demo frames already declare their own titles and noindex.
       if (path.startsWith('/demo/')) return html;
+      // Keep the setup guide usable even if the app script never loads. The repository
+      // was validated in vite.config.ts. Builds without a template show the manual guide.
+      if (repository) {
+        const deploy =
+          'https://deploy.workers.cloudflare.com/?url=' + encodeURIComponent(repository);
+        html = html
+          .replace(/(data-host-start|data-template-copy)(?:="")?\s+hidden(?:="")?/g, '$1')
+          .replace(/data-deploy(?:="")?/, `data-deploy href="${deploy}"`)
+          .replace(
+            /data-source(?:="")?\s+hidden(?:="")?/,
+            `data-source href="${escape(repository)}"`,
+          )
+          .replace(
+            /(<textarea id="host-prompt"[^>]*>)/,
+            `$1${escape(setupPrompt(repository, deploy))}`,
+          )
+          .replace(/id="host-local"\s+open(?:="")?/, 'id="host-local"');
+      }
       return renderSeo(html, '/', indexable, origin);
     },
     async writeBundle(options) {

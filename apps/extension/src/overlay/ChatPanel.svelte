@@ -319,6 +319,9 @@
     const member = bg.membership?.memberId ?? null;
     if (composerMember === member) return;
     composerMember = member;
+    editingProfile = false;
+    viewingProfile = null;
+    peopleOpen = false;
     draft = '';
     replyingTo = null;
     sendError = null;
@@ -509,9 +512,9 @@
           <button type="button" class="quiet" onclick={() => { declinedCall = callerKey; sounds.stopRing(); }}>Not now</button>
         </section>
       {/if}
-      {#if viewingProfile}<ProfileCard code={room?.code} memberId={viewedMember?.id} onremove={viewedMember && room?.hostId === session?.memberId && viewedMember.id !== session?.memberId ? () => sendMessage('sesh:remove', { memberId: viewedMember!.id }) : undefined} name={viewedMember?.name ?? viewingProfile.name} avatar={viewedMember?.avatar ?? null} color={viewedMember?.avatarColor ?? null} status={!viewedMember ? viewingProfile.id === null ? 'Profile unavailable' : 'Left the sesh' : viewedMember.dropped ? 'Away from the sesh' : 'Watching with you'} host={!!viewedMember && viewedMember.id === room?.hostId} inCall={!!viewedMember?.call} muted={viewedMember?.call?.muted ?? false} video={!!viewedMember?.call?.video} onclose={() => viewingProfile = null} />{/if}
+      {#if viewingProfile}<ProfileCard code={room?.code} memberId={viewedMember?.id} onremove={!reconnecting && viewedMember && room?.hostId === session?.memberId && viewedMember.id !== session?.memberId ? () => sendMessage('sesh:remove', { memberId: viewedMember!.id }) : undefined} name={viewedMember?.name ?? viewingProfile.name} avatar={viewedMember?.avatar ?? null} color={viewedMember?.avatarColor ?? null} status={!viewedMember ? viewingProfile.id === null ? 'Profile unavailable' : 'Left the sesh' : viewedMember.dropped ? 'Away from the sesh' : 'Watching with you'} host={!!viewedMember && viewedMember.id === room?.hostId} inCall={!!viewedMember?.call} muted={viewedMember?.call?.muted ?? false} video={!!viewedMember?.call?.video} onclose={() => viewingProfile = null} />{/if}
       {#if peopleOpen}<PeopleList {members} playerLimit={room?.playerLimit} me={session?.memberId} hostId={room?.hostId} onclose={() => peopleOpen = false} onopen={(id, name) => { peopleOpen = false; openProfile(id, name); }} />{/if}
-      {#if editingProfile && me}<ProfileEditor name={me.name} avatar={me.avatar ?? null} color={me.avatarColor ?? null} onclose={() => editingProfile = false} />{/if}
+      {#if editingProfile && me}<ProfileEditor {reconnecting} name={me.name} avatar={me.avatar ?? null} color={me.avatarColor ?? null} onclose={() => editingProfile = false} />{/if}
 
       {#if call}
         <section class="call-region" class:ready={callReady} aria-label="Call"

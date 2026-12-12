@@ -30,7 +30,7 @@ document.querySelector('.skip-link')?.addEventListener('click', (event) => {
   if (!main) return;
   event.preventDefault();
   main.focus({ preventScroll: true });
-  main.scrollIntoView({ block: 'start' });
+  window.scrollTo({ top: 0, behavior: 'instant' });
 });
 // Keep one source of truth for the official artwork in the service guide.
 const strip = document.querySelector('.service-strip');
@@ -122,7 +122,13 @@ let view: View = 'home';
 let mode: Mode = 'create';
 let issueRoom: IssueRoom | undefined;
 let selectedVideo: { url: string; pos: number; playing: boolean } | undefined;
+// A narrow desktop window can still install the extension. On phones and
+// tablets, lead with chat and keep the desktop instructions available.
+const mobile =
+  /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent) ||
+  (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 let client: RoomClient | null = null;
+let sendingChat: RoomClient | null = null;
 let snapshot: RoomView | null = null;
 let extension: ExtensionStatus | null = null;
 let extensionChecked = false;
@@ -273,7 +279,7 @@ function openSetup(next: Mode, code = ''): void {
     ? 'Name yourself, paste what you’re watching, and you’ll get a link to share.'
     : extension
       ? 'What should everyone call you? You’ll only be asked once, then invites open straight into your video.'
-      : narrow.matches
+      : mobile
         ? 'Pick a name to chat here. For synced playback, open the invite on a computer with the WatchSesh extension.'
         : 'Pick the name the room will see. You can connect your video once you’re in.';
   element('setup-help').hidden = !create;
@@ -350,6 +356,13 @@ function mediaFromInput(raw: string): { serviceId: ServiceId; mediaId: string } 
 function memberName(id: string | null, from: RoomView): string | null {
   return from.members.find((member) => member.id === id)?.name ?? null;
 }
+function holdingPlayers(room: RoomView): RoomView['members'] {
+  if (!room.timeline.hold) return [];
+  const here = room.members.filter((member) => !member.dropped);
+  // A dropped player holds only a lone viewer. A seek can also hold with no waiters.
+  if (here.length === 1) return room.members.filter((member) => member.dropped);
+  return here.filter((member) => member.wait !== null);
+}
 function describeWait(member: RoomView['members'][number]): string {
   if (member.dropped) return `${member.name} to reconnect`;
   if (member.wait === 'ad') return `${member.name}’s ad to end`;
@@ -390,7 +403,7 @@ function describeChanges(previous: RoomView, next: RoomView): void {
   const now = next.timeline;
   if (was.rate !== now.rate || was.hold !== now.hold) {
     if (now.hold) {
-      const holding = next.members.filter((member) => member.wait !== null || member.dropped);
+      const holding = holdingPlayers(next);
       if (holding.length) {
         const group =
           holding.length > 2
@@ -398,6 +411,11 @@ function describeChanges(previous: RoomView, next: RoomView): void {
             : holding.map((m) => m.name).join(' and ');
         addEvent(`Waiting for ${group}`, 'pause');
       }
+      return;
+    }
+    // A restart keeps the original hold's author. Nobody pressed play.
+    if (was.hold && now.rate === 1) {
+      if (holdingPlayers(previous).length) addEvent('Playback resumed', 'play');
       return;
     }
     const who = memberName(now.by, next);
@@ -420,8 +438,10 @@ function renderRoom(next: RoomView): void {
   );
 
   element('watching-service').textContent = `Watching on ${SERVICES[next.service].name}`;
-  element('empty-members').textContent =
-    `Nobody has connected ${SERVICES[next.service].name} yet. Open your video with the extension to start.`;
+  const chatOnly = mobile && !extension;
+  element('empty-members').textContent = chatOnly
+    ? 'Anyone who connects their video on a computer will appear here.'
+    : `Nobody has connected ${SERVICES[next.service].name} yet. Open it with the extension.`;
   element('member-count').textContent =
     `${next.members.length} / ${next.playerLimit ?? PLAYER_LIMIT}`;
   element('empty-members').hidden = next.members.length !== 0;
@@ -436,27 +456,28 @@ function renderRoom(next: RoomView): void {
     members.append(item);
   }
 
-  const holding = next.timeline.hold
-    ? next.members.filter((member) => member.wait !== null || member.dropped)
-    : [];
+  const holding = holdingPlayers(next);
   const waiting = next.members.length === 0 || next.timeline.hold;
   const playing = !waiting && next.timeline.rate === 1;
   const dial = element('playback-dial');
   dial.className = `dial ${waiting ? 'is-waiting' : playing ? 'is-playing' : 'is-paused'}`;
   element('playback-label').textContent = waiting ? 'Waiting' : playing ? 'Playing' : 'Paused';
-  const who = memberName(next.timeline.by, next);
+  // A running snapshot alone cannot distinguish a press from an automatic restart.
+  const who = playing ? null : memberName(next.timeline.by, next);
   const status = element('playback-status');
   if (!next.members.length)
-    status.textContent = `Nobody is watching on ${SERVICES[next.service].name} yet. Connect your video to start.`;
+    status.textContent = chatOnly
+      ? 'The movie hasn’t started yet.'
+      : `Nobody is watching on ${SERVICES[next.service].name} yet. Connect your video to start.`;
   else if (holding.length > 2)
     status.textContent = `Waiting for ${holding.length} people to catch up.`;
   else if (holding.length)
     status.textContent = `Waiting for ${holding.map(describeWait).join(' and ')}.`;
   else if (waiting) status.textContent = 'Syncing playback…';
-  else
-    status.textContent = who
-      ? `${playing ? 'Played' : 'Paused'} by ${who}. Watch in your video tab.`
-      : 'Watch in your video tab.';
+  else if (chatOnly) {
+    status.textContent = who ? `Paused by ${who}.` : SERVICES[next.service].name;
+  } else if (who) status.textContent = `Paused by ${who}. Watch in your video tab.`;
+  else status.textContent = 'Watch in your video tab.';
   const toggle = document.querySelector<HTMLButtonElement>('[data-control="toggle"]')!;
   toggle.classList.toggle('is-playing', playing);
   toggle.setAttribute('aria-label', playing ? 'Pause for everyone' : 'Play for everyone');
@@ -524,8 +545,12 @@ function setConnection(status: 'connecting' | 'live' | 'reconnecting'): void {
       : 'Connecting';
   element('connection').dataset['state'] = status === 'connecting' ? '' : status;
   element('reconnect-banner').hidden = !reconnecting;
-  input('chat-input').disabled = reconnecting;
-  element('chat-form').querySelector('button')!.disabled = reconnecting;
+  updateComposer();
+}
+function updateComposer(): void {
+  const offline = !element('reconnect-banner').hidden;
+  input('chat-input').disabled = offline;
+  element('chat-form').querySelector('button')!.disabled = offline || !!sendingChat;
 }
 function updateExtensionUI(): void {
   const service = snapshot ? SERVICES[snapshot.service].name : 'video';
@@ -558,13 +583,24 @@ function updateExtensionUI(): void {
     : extension
       ? `Open ${service} & connect ↗`
       : 'Get the extension ↗';
-  element('controls-hint').textContent = !connected
-    ? 'Controls work once your video tab is connected.'
-    : extension?.roomControls
-      ? 'Controls apply to everyone watching in the sesh.'
-      : 'Use the video tab for playback and the extension to leave. Update to use controls here.';
+  const hostOnly = snapshot?.control === 'host';
+  const hint = element('controls-hint');
+  if (mobile && !extension) {
+    element('extension-heading').textContent = 'You’re in the chat';
+    detail.textContent = 'To watch in sync, open this invite on a computer with WatchSesh.';
+    element('connect-video').textContent = 'Desktop setup ↗';
+    hint.textContent = 'Playback controls are available on a connected computer.';
+  } else if (!connected) hint.textContent = 'Controls work once your video tab is connected.';
+  else if (!extension?.roomControls)
+    hint.textContent =
+      'Use the video tab for playback and the extension to leave. Update to use controls here.';
+  else if (hostOnly && !extension.isHost)
+    hint.textContent = 'Only the host can play, pause or skip.';
+  else hint.textContent = 'Controls apply to everyone watching in the sesh.';
+  // Older extensions know the room code but do not report their role.
   for (const button of document.querySelectorAll<HTMLButtonElement>('[data-control]'))
-    button.disabled = !connected || !extension?.roomControls;
+    button.disabled =
+      !connected || !extension?.roomControls || (hostOnly && extension.isHost === false);
 }
 function checkExtension(): Promise<void> {
   bridgeChecking ??= (async () => {
@@ -623,6 +659,7 @@ async function enterRoom(code: string, name: string, create?: NewSesh): Promise<
   const requested = location.href;
   client?.close();
   snapshot = null;
+  sendingChat = null;
   unread = 0;
   input('chat-input').value = '';
   element('chat-unread').hidden = true;
@@ -800,11 +837,6 @@ function initInstallGuide(): void {
   }
   refreshInvite();
   window.addEventListener('hashchange', refreshInvite);
-  // A narrow desktop window can still install the extension. On phones and
-  // tablets, lead with chat and keep the desktop instructions available.
-  const mobile =
-    /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent) ||
-    (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
   if (mobile) {
     element('install-intro').textContent =
       'Join the chat on this device. To watch in sync, open your invite on a computer.';
@@ -1061,7 +1093,10 @@ for (const button of document.querySelectorAll<HTMLButtonElement>('[data-control
             : 'play'
           : (control as 'back' | 'forward');
       const result = await extensionCommand({ do: 'remote', code: snapshot.code, press });
-      if (!result.ok) throw new WatchSeshError(result.code);
+      if (!result.ok) {
+        if (result.code === 'J12') void checkExtension();
+        throw new WatchSeshError(result.code);
+      }
     } catch (error) {
       notifyError(error, 'S01');
     }
@@ -1070,19 +1105,21 @@ for (const button of document.querySelectorAll<HTMLButtonElement>('[data-control
 element<HTMLFormElement>('chat-form').addEventListener('submit', async (event) => {
   event.preventDefault();
   const field = input('chat-input');
-  const text = field.value.trim();
-  if (!text || !client) return;
+  const draft = field.value;
+  const text = draft.trim();
+  if (!text || !client || sendingChat || field.disabled) return;
   const sending = client;
-  field.disabled = true;
+  sendingChat = sending;
+  updateComposer();
   try {
     await sending.chat(text);
-    if (client === sending) field.value = '';
+    if (client === sending && field.value === draft) field.value = '';
   } catch (error) {
     if (client === sending && view === 'room') notifyError(error, 'S01');
   } finally {
-    if (client === sending) {
-      field.disabled = !element('reconnect-banner').hidden;
-      field.focus();
+    if (sendingChat === sending) {
+      sendingChat = null;
+      updateComposer();
     }
   }
 });
@@ -1292,26 +1329,27 @@ window.addEventListener('hashchange', () => {
   element(target).scrollIntoView();
 });
 
-element<HTMLDetailsElement>('host-local').open = !__DEPLOY_URL__;
-if (__DEPLOY_URL__) {
-  const sourceUrl = new URL(__DEPLOY_URL__).searchParams.get('url');
-  if (sourceUrl) {
-    const source = document.querySelector<HTMLAnchorElement>('[data-source]')!;
-    source.href = sourceUrl;
-    source.textContent = 'View the source';
-    source.hidden = false;
-  }
-  document.querySelector<HTMLElement>('[data-template-copy]')!.hidden = false;
-}
-for (const link of document.querySelectorAll<HTMLAnchorElement>('[data-deploy]')) {
-  if (__DEPLOY_URL__) {
-    link.href = __DEPLOY_URL__;
-    link.hidden = false;
-  }
-}
 if (/^\/host\/?$/.test(location.pathname)) {
   show('host', false);
   document.title = 'Host your own — WatchSesh';
+  const prompt = element<HTMLTextAreaElement>('host-prompt');
+  if (prompt.defaultValue) {
+    const copy = element<HTMLButtonElement>('copy-host-prompt');
+    copy.hidden = false;
+    copy.addEventListener('click', async () => {
+      try {
+        await navigator.clipboard.writeText(prompt.defaultValue);
+      } catch {
+        if (view !== 'host') return;
+        element<HTMLDetailsElement>('host-prompt-preview').open = true;
+        prompt.focus();
+        prompt.select();
+        notify('Copy the selected text and paste it into your AI assistant.');
+        return;
+      }
+      if (view === 'host') notify('Prompt copied. Paste it into your AI assistant.');
+    });
+  }
 } else if (/^\/owner\/?$/.test(location.pathname)) {
   show('owner', false);
   document.title = 'Host dashboard — WatchSesh';

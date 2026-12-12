@@ -10,6 +10,8 @@ import {
 } from '../../../extension/src/overlay/frame-messages';
 import { installHost, type CallFeed } from './host';
 import { DemoPlayback } from './playback';
+import { ensemble } from './ensemble';
+import { movieControls } from './movie-controls';
 import { stillCams } from './still-cams';
 import { DemoScenarios, type DemoAction } from './scenarios';
 
@@ -19,7 +21,6 @@ const NAMES: Record<BotName, string> = { pip: 'Maya', bun: 'Alex', mo: 'Emma', d
 const PEOPLE = ['pip', 'bun', 'mo', 'dot'] as const;
 // The excerpt starts at 7:57 in Tears of Steel (CC BY 3.0, Blender Foundation).
 const OFFSET = 477;
-const IMPACT = 17.1;
 
 export async function startShowcase(stage: HTMLElement): Promise<void> {
   const find = <T extends HTMLElement = HTMLElement>(selector: string) =>
@@ -36,12 +37,10 @@ export async function startShowcase(stage: HTMLElement): Promise<void> {
   const tap = find<HTMLButtonElement>('.demo-tap');
   const motion = find<HTMLButtonElement>('.demo-motion');
   const restart = find<HTMLButtonElement>('.demo-restart');
-  const scrub = find<HTMLInputElement>('.demo-track');
-  const clock = find('.demo-time');
-  const play = find<HTMLButtonElement>('.demo-play');
   const reveal = find<HTMLButtonElement>('.demo-open');
   const controls = find('.demo-controls');
   const tools = find('.demo-tools');
+  const picker = find<HTMLSelectElement>('.demo-picker');
   const buttons = [...stage.querySelectorAll<HTMLButtonElement>('[data-case]')];
   const feed: CallFeed = { me: null, members: [], speaking: [] };
   const listeners = new Set<() => void>();
@@ -66,6 +65,7 @@ export async function startShowcase(stage: HTMLElement): Promise<void> {
   let lineId = 0;
   let started = false;
   let frozen = false;
+  let left = false;
   let visible = false;
   let running = false;
   let closed = false;
@@ -77,15 +77,18 @@ export async function startShowcase(stage: HTMLElement): Promise<void> {
   let clipTime = 0;
   let seeking = false;
   let seekVersion = 0;
-  let dragging = false;
   let desiredPlay = true;
   const timers: { due: number; run: () => void }[] = [];
   const schedule = (ms: number, run: () => void) => timers.push({ due: now + ms, run });
   const active = new Map<string, number>();
-  const announced = new Set<string>();
+  const cast = ensemble();
+  let sceneId = 0;
+  let turn = 0;
+  let lastReply = -Infinity;
+  let speaker = 0;
 
   function needsTap(): void {
-    if (closed || frozen) return;
+    if (closed || frozen || left) return;
     tap.hidden = false;
     motion.hidden = true;
     sync();
@@ -102,6 +105,14 @@ export async function startShowcase(stage: HTMLElement): Promise<void> {
   const cameras = made ?? stillCams();
   const { cams } = cameras;
   const playback = new DemoPlayback(video, OFFSET, unavailable, needsTap);
+  const { paintClock, setPlayback, stopDragging } = movieControls(video, {
+    toggle() {
+      void command(!desiredPlay);
+      if (active.size) describe();
+      else note.textContent = '';
+    },
+    seek: (seconds) => void command(desiredPlay, seconds),
+  });
   function unavailable(): void {
     if (closed) return;
     closed = true;
@@ -109,13 +120,19 @@ export async function startShowcase(stage: HTMLElement): Promise<void> {
     cameras.dispose();
     if (filmUrl) URL.revokeObjectURL(filmUrl);
     motion.hidden = tap.hidden = controls.hidden = tools.hidden = true;
+    chat.inert = reveal.disabled = false;
     restart.hidden = false;
-    restart.textContent = 'Reload page';
+    find('.demo-restart span').textContent = 'Reload page';
     status.textContent = 'Playback unavailable · Room preview';
     status.hidden = false;
   }
 
+  function syncCameras(): void {
+    made?.setActive(running && inCall && !box.classList.contains('chat-closed'));
+  }
   function syncFeed(): void {
+    syncCameras();
+    feed.speaking = feed.speaking.filter((id) => inCall && !offline(id));
     feed.me = inCall ? { id: ME, name: NAMES.pip, video: cams.pip.track } : null;
     feed.members = inCall
       ? room.members
@@ -146,11 +163,13 @@ export async function startShowcase(stage: HTMLElement): Promise<void> {
   }
   function speak(id: BotName, seconds: number): void {
     if (!inCall || offline(id)) return;
-    cams[id].talk(seconds);
+    const current = ++speaker;
+    cams[id].react('speak');
     feed.speaking = [id];
     publishFeed();
     schedule(seconds * 1000, () => {
-      feed.speaking = feed.speaking.filter((other) => other !== id);
+      if (current !== speaker) return;
+      feed.speaking = [];
       publishFeed();
     });
   }
@@ -166,10 +185,18 @@ export async function startShowcase(stage: HTMLElement): Promise<void> {
           ? { id: entry.id, name: entry.name, text: entry.text }
           : undefined,
       );
-      if (!frozen && !closed)
-        schedule(1300, () => {
-          if (!active.size) say('dot', desiredPlay ? 'Did you catch that?' : 'Ready when you are!');
-        });
+      const version = ++turn;
+      if (frozen || closed || active.size) return;
+      const view = sceneId;
+      schedule(1000 + Math.random() * 950, () => {
+        if (version !== turn || view !== sceneId || active.size || now - lastReply < 3500) return;
+        const answer = cast.reply(text, desiredPlay);
+        if (!answer) return;
+        lastReply = now;
+        cast.quietUntil(now + 4800);
+        if (answer.line) say(answer.who, answer.line);
+        if (answer.gesture) cams[answer.who].react(answer.gesture);
+      });
     } else if (type === 'sesh:profile') {
       const profile = data as Pick<RoomView['members'][number], 'name' | 'avatar' | 'avatarColor'>;
       commit({
@@ -191,6 +218,7 @@ export async function startShowcase(stage: HTMLElement): Promise<void> {
         return 'See link below';
       }
     } else if (type === 'sesh:leave') {
+      left = true;
       inCall = false;
       syncFeed();
       await browser.storage.local.set({
@@ -198,8 +226,9 @@ export async function startShowcase(stage: HTMLElement): Promise<void> {
         'watchsesh-chat-open': false,
       });
       pauseDemo(true);
-      motion.hidden = tap.hidden = true;
+      motion.hidden = tap.hidden = tools.hidden = true;
       restart.hidden = false;
+      restart.focus();
       note.textContent = 'You left the preview. Restart the demo to join again.';
     }
   }
@@ -221,13 +250,11 @@ export async function startShowcase(stage: HTMLElement): Promise<void> {
     const line = room.timeline;
     const paused = seeking || line.rate === 0 || line.at > now;
     if (paused !== playback.paused) playback.setPaused(paused);
-    // A deliberate pause during a wait must override the scheduled resume.
-    play.classList.toggle('is-paused', !desiredPlay);
-    const label = desiredPlay ? 'Pause movie' : 'Play movie';
-    if (play.getAttribute('aria-label') !== label) play.setAttribute('aria-label', label);
+    setPlayback(desiredPlay, paused);
   }
   async function command(playing: boolean, target?: number): Promise<void> {
     if (closed || frozen) return;
+    ++sceneId;
     desiredPlay = playing;
     const version = ++seekVersion;
     if (playing && video.ended && target === undefined) target = 0;
@@ -277,29 +304,33 @@ export async function startShowcase(stage: HTMLElement): Promise<void> {
         : ad
           ? 'End Ravi’s ad'
           : 'Recover Emma';
+    picker.options[buttons.indexOf(control) + 1]!.text = control.textContent;
+    // Invalidate old responses even if the visitor ends and repeats a case.
+    const view = ++sceneId;
     if (ending) {
+      if (loss) cams.bun.reset();
       if (!active.size) {
-        cams[id].feel('relief', 1.5);
-        schedule(650, () => {
-          if (!active.size) cams.pip.feel('happy', 1.2);
+        schedule(750 + Math.random() * 500, () => {
+          if (sceneId !== view || active.size || now - lastReply < 1800) return;
+          say(id, cast.line(loss ? 'lost' : ad ? 'clear' : 'back'));
+          lastReply = now;
         });
       }
-      if (loss) say('bun', 'Back now. What did I miss?');
-      else if (!active.size) say(id, ad ? 'Ad’s over!' : 'Got it, thanks for waiting.');
-    } else if (loss) {
-      cams.pip.feel('disconnect', 1.4);
-      schedule(950, () => {
-        if (active.has(kind)) cams.dot.lookUp(1.3);
-      });
-    } else if (ad) {
-      cams.dot.lookUp(1.35);
-      say('dot', 'Quick ad on my end.');
     } else {
-      cams.mo.feel('buffering', 1.55);
-      schedule(620, () => {
-        if (active.has(kind)) cams.pip.lookUp(1.1);
+      // People need a moment to notice. The disconnected camera disappears.
+      const observer = loss ? 'pip' : id;
+      schedule(450 + Math.random() * 500, () => {
+        if (view === sceneId && active.has(kind)) cams[observer].react('notice');
       });
+      if (!loss) {
+        schedule(ad ? 1150 : 2200, () => {
+          if (view !== sceneId || !active.has(kind) || now - lastReply < 2200) return;
+          say(id, cast.line(ad ? 'ad' : 'buffering'));
+          lastReply = now;
+        });
+      }
     }
+    cast.quietUntil(now + 5500);
     describe();
   }
   function describe(): void {
@@ -317,32 +348,16 @@ export async function startShowcase(stage: HTMLElement): Promise<void> {
   function filmscript(): void {
     if (seeking || video.seeking || video.readyState < 2 || playback.paused) return;
     const frame = video.currentTime;
-    // Only react to a scene the viewer actually saw. Scrubbing past it
-    // doesn't trigger lines, and a replay has a different response.
-    if (clipTime < IMPACT && frame >= IMPACT && frame < IMPACT + 0.65 && !active.size) {
-      const replay = announced.has('impact');
-      announced.add('impact');
-      if (!replay) {
-        cams.pip.feel('surprise', 1.35);
-        cams.dot.lookUp(1.1);
-        schedule(400, () => {
-          if (!active.size && !seeking && video.currentTime >= IMPACT) cams.mo.laugh(1.55);
-        });
-        schedule(1400, () => {
-          if (active.size || seeking || video.currentTime < IMPACT) return;
-          say('bun', 'Wait, did you see that?');
-          speak('bun', 1.5);
-        });
-      } else {
-        cams.bun.laugh(1.6);
-        cams.mo.lookUp(1.25);
-      }
-    }
+    const beat = active.size ? undefined : cast.scene(clipTime, frame, now);
     clipTime = frame;
+    if (!beat) return;
+    if (beat.line) say(beat.who, beat.line);
+    if (beat.gesture === 'speak') speak(beat.who, 1.25);
+    else if (beat.gesture) cams[beat.who].react(beat.gesture);
   }
   function introduce(): void {
     schedule(900, () => {
-      if (!active.size) say('mo', 'Video?');
+      if (!active.size) say('mo', cast.line('video'));
       commit({
         ...room,
         rev: room.rev + 1,
@@ -365,31 +380,24 @@ export async function startShowcase(stage: HTMLElement): Promise<void> {
       if (callChosen || inCall || !made || box.classList.contains('chat-closed')) return;
       chat.contentDocument?.querySelector<HTMLButtonElement>('[data-action="join-video"]')?.click();
     });
-    schedule(3300, () => {
-      if (inCall && !active.size) {
-        cams.mo.feel('happy', 1.25);
-        speak('dot', 1.3);
-      }
-    });
-    schedule(6100, () => {
-      if (!active.size && desiredPlay && video.currentTime < IMPACT) {
-        say('dot', 'I love this part.');
-        cams.bun.lookUp(1.4);
-      }
-    });
   }
   async function reset(): Promise<void> {
     ++seekVersion;
     scenarios.reset();
     active.clear();
-    announced.clear();
+    ++sceneId;
+    ++turn;
+    lastReply = -Infinity;
+    cast.quietUntil(now + 3500);
     timers.length = 0;
     note.textContent = '';
     desiredPlay = true;
-    inCall = callChosen = seeking = dragging = false;
+    inCall = callChosen = seeking = false;
+    stopDragging();
     clipTime = 0;
     feed.speaking = [];
-    buttons.forEach((button) => {
+    buttons.forEach((button, index) => {
+      picker.options[index + 1]!.text = button.dataset.label!;
       button.setAttribute('aria-pressed', 'false');
       button.textContent = button.dataset.label!;
     });
@@ -422,7 +430,7 @@ export async function startShowcase(stage: HTMLElement): Promise<void> {
         by: ME,
       },
     };
-    for (const cam of Object.values(cams)) cam.feel('neutral', 0);
+    for (const cam of Object.values(cams)) cam.reset();
     syncFeed();
     await browser.storage.local.set({
       'watchsesh-call-intent': null,
@@ -443,14 +451,6 @@ export async function startShowcase(stage: HTMLElement): Promise<void> {
     introduce();
   }
 
-  function paintClock(): void {
-    if (dragging) return;
-    const seconds = Math.floor(video.currentTime);
-    const display = '0:' + String(seconds).padStart(2, '0');
-    if (clock.textContent !== display) clock.textContent = display;
-    const value = Math.round(video.currentTime * 10) / 10;
-    if (scrub.valueAsNumber !== value) scrub.valueAsNumber = value;
-  }
   function tick(stamp: number): void {
     if (!running) return;
     const elapsed = Math.max(0, Math.min(250, stamp - last));
@@ -487,7 +487,7 @@ export async function startShowcase(stage: HTMLElement): Promise<void> {
     const wanted = started && visible && !closed && !frozen && tap.hidden && !document.hidden;
     if (running === wanted) return;
     running = wanted;
-    made?.setActive(wanted);
+    syncCameras();
     playback.setActive(wanted);
     cancelAnimationFrame(animation);
     if (wanted) {
@@ -497,8 +497,10 @@ export async function startShowcase(stage: HTMLElement): Promise<void> {
   }
   function pauseDemo(paused: boolean): void {
     frozen = paused;
-    motion.textContent = paused ? 'Resume demo' : 'Pause demo';
-    controls.inert = tools.inert = chat.inert = reveal.inert = paused;
+    find('.demo-motion span').textContent = paused ? 'Resume demo' : 'Pause demo';
+    motion.classList.toggle('is-frozen', paused);
+    stage.classList.toggle('demo-paused', paused);
+    controls.inert = tools.inert = chat.inert = reveal.disabled = paused;
     sync();
   }
   motion.addEventListener('click', () => pauseDemo(!frozen));
@@ -507,14 +509,17 @@ export async function startShowcase(stage: HTMLElement): Promise<void> {
       location.reload();
       return;
     }
+    left = false;
     restart.disabled = true;
     pauseDemo(true);
     try {
       await reset();
       if (started && !closed) await playback.seek(0);
       if (!closed) {
-        motion.hidden = !started;
-        tap.hidden = started;
+        // Restart does not clear the browser’s need for a play gesture.
+        if (!started || playback.refused) tap.hidden = false;
+        motion.hidden = !tap.hidden;
+        tools.hidden = !started;
       }
       place();
       align();
@@ -534,35 +539,17 @@ export async function startShowcase(stage: HTMLElement): Promise<void> {
     playback.tapToPlay();
     made?.tapToPlay();
   });
-  play.addEventListener('click', () => {
-    void command(!desiredPlay);
-    if (active.size) describe();
-    else note.textContent = '';
-  });
-  find('.demo-back').addEventListener(
-    'click',
-    () => void command(desiredPlay, Math.max(0, video.currentTime - 5)),
-  );
-  video.addEventListener('loadedmetadata', () => {
-    if (Number.isFinite(video.duration)) scrub.max = String(video.duration);
-  });
-  scrub.addEventListener('input', () => {
-    dragging = true;
-    clock.textContent = '0:' + String(Math.floor(scrub.valueAsNumber)).padStart(2, '0');
-  });
-  scrub.addEventListener('change', () => {
-    dragging = false;
-    void command(desiredPlay, Math.min(scrub.valueAsNumber, Number(scrub.max) - 0.1));
-  });
-  const stopDragging = () => {
-    dragging = false;
-  };
-  scrub.addEventListener('pointercancel', stopDragging);
-  scrub.addEventListener('blur', stopDragging);
   for (const button of buttons) {
+    const kind = button.dataset.case!;
     button.dataset.label = button.textContent!.trim();
-    button.addEventListener('click', () => experiment(button.dataset.case!));
+    picker.add(new Option(button.dataset.label, kind));
+    button.addEventListener('click', () => experiment(kind));
   }
+  picker.addEventListener('change', () => {
+    const kind = picker.value;
+    picker.selectedIndex = 0;
+    if (kind) experiment(kind);
+  });
 
   // Resizing never remounts an iframe or starts over. A phone can open
   // into two columns while the call, draft and outstanding waits survive.
@@ -585,8 +572,12 @@ export async function startShowcase(stage: HTMLElement): Promise<void> {
   window.addEventListener('message', (event) => {
     const layout = readLayout(event, chat);
     if (layout?.kind === 'panel' || layout?.kind === 'launcher') {
+      const focused = document.activeElement;
       reveal.hidden = layout.kind === 'panel';
       box.classList.toggle('chat-closed', !reveal.hidden);
+      syncCameras();
+      if (focused === chat && !reveal.hidden) reveal.focus();
+      if (focused === reveal && reveal.hidden && !chat.inert) chat.focus();
     }
     const drag = readGesture(event, chat);
     if (!drag || !box.clientWidth) return;
@@ -616,6 +607,48 @@ export async function startShowcase(stage: HTMLElement): Promise<void> {
     chat.addEventListener('load', () => resolve(), { once: true });
     chat.src = '/demo/chat.html';
   });
+  // The desktop sidebar is narrow too. Only the outer page decides whether
+  // chat should flow with the page. Observe content, never the frame viewport.
+  const compact = matchMedia('(max-width: 799px), (max-height: 480px) and (pointer: coarse)');
+  const doc = chat.contentDocument!;
+  const app = doc.getElementById('app')!;
+  const fitChat = () => {
+    if (!compact.matches) return;
+    const dialog = doc.querySelector('dialog[open]');
+    const sheet = dialog ? Math.max(dialog.scrollHeight, dialog.clientHeight) + 40 : 0;
+    const height = Math.max(app.offsetHeight, sheet);
+    if (height) chat.style.setProperty('--room-height', height + 4 + 'px');
+  };
+  const contentSize = new ResizeObserver(fitChat);
+  let observed: Element | null = null;
+  const watchDialog = () => {
+    const dialog = doc.querySelector('dialog[open]');
+    if (dialog === observed) return;
+    if (observed) contentSize.unobserve(observed);
+    if (dialog) contentSize.observe(dialog);
+    observed = dialog;
+    fitChat();
+  };
+  const dialogs = new MutationObserver(watchDialog);
+  const fitMode = () => {
+    doc.documentElement.toggleAttribute('data-phone', compact.matches);
+    dialogs.disconnect();
+    contentSize.disconnect();
+    observed = null;
+    if (compact.matches) {
+      contentSize.observe(app);
+      dialogs.observe(doc.body, {
+        subtree: true,
+        childList: true,
+        attributes: true,
+        attributeFilter: ['open'],
+      });
+      watchDialog();
+      fitChat();
+    }
+  };
+  compact.addEventListener('change', fitMode);
+  fitMode();
   place();
   chat.contentDocument?.addEventListener(
     'click',
@@ -649,7 +682,7 @@ export async function startShowcase(stage: HTMLElement): Promise<void> {
     observer.observe(stage);
   });
   calm.addEventListener('change', () => {
-    if (calm.matches && started) pauseDemo(true);
+    if (!closed && calm.matches && started && tap.hidden) pauseDemo(true);
   });
   if (calm.matches) {
     restart.hidden = false;
@@ -671,7 +704,10 @@ export async function startShowcase(stage: HTMLElement): Promise<void> {
   } catch {
     return unavailable();
   }
-  motion.hidden = restart.hidden = controls.hidden = tools.hidden = false;
+  // The visitor may have left the room while the movie was loading.
+  if (!frozen) motion.hidden = !tap.hidden;
+  restart.hidden = controls.hidden = false;
+  tools.hidden = left;
   started = true;
   sync();
 }
