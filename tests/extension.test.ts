@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { playbackSeeds } from './helpers/playback-seeds';
 import test, { type TestContext } from 'node:test';
 import {
   DROP_OUT_AFTER,
@@ -1429,12 +1430,7 @@ test('ten players start and recover together across an ad, buffering and a rejoi
 // Replay one failure with WATCHSESH_SYNC_SEED=<seed>. Increase WATCHSESH_SYNC_SEEDS
 // for a longer local run. All players advance on one synthetic clock.
 test('ten players converge after overlapping transport changes and delayed deliveries', (t) => {
-  const replay = process.env['WATCHSESH_SYNC_SEED'];
-  const first = Number(replay ?? 1);
-  const count = Number(process.env['WATCHSESH_SYNC_SEEDS'] ?? (replay === undefined ? 128 : 1));
-  assert.ok(Number.isSafeInteger(first) && first >= 0 && first <= 0xffff_ffff);
-  assert.ok(Number.isSafeInteger(count) && count > 0);
-  for (let i = 0; i < count; i++) exerciseRoom(t, (first + i) >>> 0);
+  for (const seed of playbackSeeds('SYNC', 128, 1_024)) exerciseRoom(t, seed);
 });
 
 function exerciseRoom(t: TestContext, seed: number): void {
@@ -1471,9 +1467,9 @@ function exerciseRoom(t: TestContext, seed: number): void {
       },
     });
   }
-  function deliver(peer: Peer, line: Timeline) {
+  function deliver(peer: Peer, timeline: Timeline) {
     const follow = () =>
-      peer.sync.follow({ line, offset: peer.offset, mayControl: true, alone: false });
+      peer.sync.follow({ line: timeline, offset: peer.offset, mayControl: true, alone: false });
     later(peer, peer.delay + draw(60), follow);
     // A delayed duplicate can reach the tab after a newer timeline.
     if (draw(4) === 0) later(peer, 500 + draw(500), follow);
@@ -1499,7 +1495,7 @@ function exerciseRoom(t: TestContext, seed: number): void {
         if (!peer.video.paused) peer.video.currentTime += 0.025 * peer.speed;
       }
       t.mock.timers.tick(25);
-      for (let i = 0; i < pending.length; ) {
+      for (let i = 0; i < pending.length;) {
         if (pending[i]!.due <= Date.now()) pending.splice(i, 1)[0]!.run();
         else i++;
       }

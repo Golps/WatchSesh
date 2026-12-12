@@ -228,16 +228,15 @@ function goHome(): void {
 const otherJoin = document.createElement('button');
 otherJoin.type = 'submit';
 otherJoin.className = 'button button-light button-block';
-otherJoin.hidden = true;
-element('submit-room').after(otherJoin);
 let chatOffer: { code: string; url: string; chat: boolean } | null = null;
 function updateJoinButtons(): void {
   const submit = element('submit-room');
-  otherJoin.hidden = !chatOffer;
   if (!chatOffer) {
+    otherJoin.remove();
     submit.textContent = mode === 'create' ? 'Create room' : 'Join room';
     return;
   }
+  if (!otherJoin.isConnected) submit.after(otherJoin);
   // Keep Enter on the user's choice when a name or password is still needed.
   submit.textContent = chatOffer.chat ? 'Join chat only' : 'Retry video';
   otherJoin.textContent = chatOffer.chat ? 'Retry video' : 'Join chat only';

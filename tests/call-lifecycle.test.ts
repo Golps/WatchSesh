@@ -65,7 +65,7 @@ function setup(t: TestContext, heartbeat = 45_000, startMuted = false) {
     ) {
       return new Observable((subscriber: { next: (track: object) => void }) => {
         let name = '';
-        metadata.subscribe((track) => (name = track.trackName));
+        metadata.subscribe((info) => (name = info.trackName));
         starts.push(name);
         pulls.add(name);
         const layer = options?.simulcast.preferredRid$.subscribe((rid: string) =>
@@ -399,11 +399,14 @@ test('ten callers keep nine voices and subscribe only to visible cameras', async
   assert.ok(h.call.peers.every((peer) => peer.cameraOn && peer.audio));
   assert.equal(h.pulls.size, 12);
   assert.equal(h.call.quality, 'low');
-  assert.deepEqual([...h.layers], [
-    ['v1', 'b'],
-    ['v2', 'b'],
-    ['v3', 'b'],
-  ]);
+  assert.deepEqual(
+    [...h.layers],
+    [
+      ['v1', 'b'],
+      ['v2', 'b'],
+      ['v3', 'b'],
+    ],
+  );
   h.call.setVideoPage(1);
   h.call.setVideoPage(2);
   h.roster(9);
@@ -438,14 +441,15 @@ test('ten callers keep nine voices and subscribe only to visible cameras', async
   assert.equal(h.pulls.size, 0);
 });
 
+const stream = (id: string, packetsReceived: number, packetsLost: number) => ({
+  id,
+  type: 'inbound-rtp',
+  packetsReceived,
+  packetsLost,
+});
+
 test('camera turnover cannot distort packet loss or carry old counters into a reconnect', async () => {
   const stats = new quality.LinkStats();
-  const stream = (id: string, packetsReceived: number, packetsLost: number) => ({
-    id,
-    type: 'inbound-rtp',
-    packetsReceived,
-    packetsLost,
-  });
   let reports = [stream('voice', 100, 0), stream('old', 900, 0)];
   const connection = { getStats: async () => reports } as unknown as RTCPeerConnection;
   await stats.read(connection);

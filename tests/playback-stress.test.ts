@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { playbackSeeds } from './helpers/playback-seeds';
 import test from 'node:test';
 import {
   CLOCK_TRUST,
@@ -250,9 +251,5 @@ function run(seed: number) {
 }
 
 test('ten viewers converge across playback changes, clock skew, waits and reconnects', () => {
-  const requested = process.env['WATCHSESH_ROOM_SEED'];
-  const start = Number(requested ?? 1);
-  const count = Number(process.env['WATCHSESH_ROOM_SEEDS'] ?? (requested ? 1 : 24));
-  assert.ok(Number.isSafeInteger(start) && Number.isSafeInteger(count) && count > 0);
-  for (let i = 0; i < count; i++) run(start + i);
+  for (const seed of playbackSeeds('ROOM', 24, 2_048)) run(seed);
 });
