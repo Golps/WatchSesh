@@ -4,7 +4,7 @@
   import { sendMessage } from '../messaging';
   import ErrorCode from './ErrorCode.svelte';
   import { openModal } from '../utils/dialog';
-  import { rise, sink } from '../utils/motion';
+  import { rise } from '../utils/motion';
 
   const { onclose }: { onclose: () => void } = $props();
   let dialog = $state<HTMLDialogElement | null>(null);
@@ -14,6 +14,11 @@
     openModal(dialog);
     return () => dialog?.close();
   });
+  function close(): void {
+    // Release the native modal before the parent restores focus to Settings.
+    dialog?.close();
+    onclose();
+  }
   async function confirm(event: SubmitEvent): Promise<void> {
     event.preventDefault();
     if (busy) return;
@@ -21,7 +26,7 @@
     error = null;
     try {
       await sendMessage('sesh:leave', undefined);
-      onclose();
+      close();
     } catch (failure) {
       error = toUserError(failure, 'S01');
     } finally {
@@ -30,13 +35,13 @@
   }
 </script>
 
-<dialog tabindex="-1" in:rise|global={{ y: 8 }} out:sink|global={{ y: 4 }} bind:this={dialog} aria-labelledby="leave-title" aria-describedby="leave-description"
-  oncancel={(event) => { if (busy) event.preventDefault(); else onclose(); }}>
+<dialog tabindex="-1" in:rise|global={{ y: 8 }} bind:this={dialog} aria-labelledby="leave-title" aria-describedby="leave-description"
+  oncancel={(event) => { event.preventDefault(); if (!busy) close(); }}>
   <h2 id="leave-title">Leave this sesh?</h2>
   <p id="leave-description">You’ll disconnect from this sesh.</p>
   {#if error}<p class="error" role="alert">{error.message} <ErrorCode code={error.code} /></p>{/if}
   <form onsubmit={confirm} aria-busy={busy}>
-    <button type="button" class="raised" disabled={busy} onclick={onclose}>Stay</button>
+    <button type="button" class="raised" disabled={busy} onclick={close}>Stay</button>
     <button type="submit" class="raised tomato" disabled={busy}>{busy ? 'Leaving…' : 'Leave sesh'}</button>
   </form>
 </dialog>

@@ -502,11 +502,15 @@ test('three installed viewers create, join, seek and recover from an ad', async 
     await settings.click();
     await chat.getByRole('button', { name: 'Leave sesh' }).click();
     const leave = chat.getByRole('dialog', { name: 'Leave this sesh?' });
-    await leave.getByRole('button', { name: 'Stay' }).click();
-    await expect(settings).toBeFocused();
-    expect((await room(0))?.code).toBe(code);
-    await settings.click();
-    await chat.getByRole('button', { name: 'Leave sesh' }).click();
+    for (const dismiss of ['Stay', 'Escape']) {
+      if (dismiss === 'Stay') await leave.getByRole('button', { name: 'Stay' }).click();
+      else await leave.press('Escape');
+      await expect(leave).toHaveCount(0);
+      await expect(settings).toBeFocused();
+      expect((await room(0))?.code).toBe(code);
+      await settings.click();
+      await chat.getByRole('button', { name: 'Leave sesh' }).click();
+    }
     await leave.getByRole('button', { name: 'Leave sesh' }).click();
     await expect.poll(() => room(0)).toBeFalsy();
     const traffic = await viewers[2]!.popup.request.get(fixtureOrigin() + '/__fixture/traffic');
