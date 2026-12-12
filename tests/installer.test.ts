@@ -63,7 +63,10 @@ test('fresh install uses PKCE, creates once and verifies the matching private si
   assert.equal(flow.start(), undefined);
   assert.equal(flow.view().password, undefined);
   const operations = writes();
-  assert.deepEqual(operations.map((r) => r.method), ['PUT', 'POST', 'POST', 'POST', 'POST']);
+  assert.deepEqual(
+    operations.map((r) => r.method),
+    ['PUT', 'POST', 'POST', 'POST', 'POST'],
+  );
   assert.equal(operations[1].body.subdomain.previews_enabled, false);
   assert.equal(operations[1].body.observability.enabled, false);
   assert.deepEqual(operations[2].body.manifest, release.assets);
@@ -75,10 +78,17 @@ test('fresh install uses PKCE, creates once and verifies the matching private si
   assert.ok(version.bindings.find((b) => b.type === 'secret_text').text === password);
   const limits = version.bindings.filter((b) => b.type === 'ratelimit');
   assert.equal(new Set(limits.map((b) => b.namespace_id)).size, 3);
-  assert.deepEqual(limits.map((b) => b.simple.limit), [300, 20, 300]);
+  assert.deepEqual(
+    limits.map((b) => b.simple.limit),
+    [300, 20, 300],
+  );
   assert.equal(version.bindings.length, 8);
   assert.equal(version.assets.jwt, 'complete');
-  assert.deepEqual(version.assets.config.run_worker_first, ['/parties/*', '/api/*', '/downloads/*']);
+  assert.deepEqual(version.assets.config.run_worker_first, [
+    '/parties/*',
+    '/api/*',
+    '/downloads/*',
+  ]);
   assert.equal(version.migrations.new_tag, 'v1');
   assert.deepEqual(version.migrations.new_sqlite_classes, [
     'SeshRoom',

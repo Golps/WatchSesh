@@ -8,7 +8,7 @@
     "dev:extension": "pnpm --filter @watchsesh/extension dev",
     "dev:firefox": "pnpm --filter @watchsesh/extension dev:firefox",
     "dev:server": "pnpm --filter @watchsesh/server exec wrangler dev --config ../../wrangler.jsonc --local",
-    "build": "node scripts/prepare-release.mjs --community && node scripts/installer/rehearse.mjs",
+    "build": "node scripts/prepare-release.mjs --community",
     "build:firefox": "pnpm --filter @watchsesh/extension build:firefox",
     "build:safari": "pnpm --filter @watchsesh/extension build:safari",
     "lint": "oxlint .",
