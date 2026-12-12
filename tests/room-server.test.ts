@@ -481,7 +481,10 @@ for (const allowance of ['none', 'voice'] as const) {
     assert.deepEqual(reports, [(rate * USAGE_REPORT_EVERY) / 1000]);
     assert.deepEqual(rates, [1]);
     assert.equal(room().timeline.pos, 90);
-    assert.equal(room().members.some((member) => member.id === 'alex'), false);
+    assert.equal(
+      room().members.some((member) => member.id === 'alex'),
+      false,
+    );
     const sam = room().members.find((member) => member.id === 'sam');
     assert.ok(sam);
     assert.equal(!!sam.call?.audio, allowance === 'voice');
@@ -545,21 +548,24 @@ for (const event of ['close', 'leave'] as const) {
   });
 }
 
-test('queued closes at a cue deadline leave a lobby viewer with no playing stream', async (t) => {
-  t.mock.timers.enable({ apis: ['Date'], now: 100_000 });
-  const { server, host, peer, sockets, room, press } = await playbackRoom();
-  const viewer = new FakeSocket({ ...newSeat(Date.now()), lobbyName: 'Viewer' }, 'viewer');
-  sockets.push(viewer);
-  await press(host, true, 90);
-  t.mock.timers.tick(CUE_LIMIT.seek);
-  host.readyState = 3;
-  peer.readyState = 3;
-  await Promise.all([server.onClose(host as never), server.onClose(peer as never)]);
-  await server.onAlarm();
-  assert.equal(room().timeline.rate, 0);
-  assert.equal(room().timeline.pos, 90);
-  assert.equal(viewer.closed, null);
-});
+for (const first of ['close', 'lobby frame'] as const) {
+  test(`a ${first} ahead of queued closes cannot start a cue for a lobby viewer`, async (t) => {
+    t.mock.timers.enable({ apis: ['Date'], now: 100_000 });
+    const { server, host, peer, sockets, room, press } = await playbackRoom();
+    const viewer = new FakeSocket({ ...newSeat(Date.now()), lobbyName: 'Viewer' }, 'viewer');
+    sockets.push(viewer);
+    await press(host, true, 90);
+    t.mock.timers.tick(CUE_LIMIT.seek);
+    host.readyState = 3;
+    peer.readyState = 3;
+    if (first === 'lobby frame') await send(server, viewer, 'time');
+    await Promise.all([server.onClose(host as never), server.onClose(peer as never)]);
+    await server.onAlarm();
+    assert.equal(room().timeline.rate, 0);
+    assert.equal(room().timeline.pos, 90);
+    assert.equal(viewer.closed, null);
+  });
+}
 
 for (const event of ['close', 'restart'] as const) {
   test(`a ${event} at the room lifetime cannot start a due seek`, async (t) => {

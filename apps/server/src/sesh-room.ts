@@ -188,9 +188,11 @@ export class SeshRoom extends Server<Env> {
   async #missVanished(): Promise<void> {
     const room = this.#room;
     if (!room) return;
-    const here = new Set(
-      [...this.getConnections<Seat>()].map((connection) => connection.state?.memberId),
-    );
+    const here = new Set<string>();
+    for (const socket of this.getConnections<Seat>()) {
+      const id = socket.state?.memberId;
+      if (socket.readyState === WebSocket.OPEN && id) here.add(id);
+    }
     const connected = room.members.filter((each) => each.goneSince === null);
     const missing = connected.filter((each) => !here.has(each.id));
     if (!missing.length) return;
@@ -643,10 +645,11 @@ export class SeshRoom extends Server<Env> {
   async #tickIfDue(now: number, departing?: string | null): Promise<void> {
     const room = this.#room;
     if (!room || nextDeadline(room) > now || isOver(room, now)) return;
-    // Other close callbacks can still be queued. A cue needs a live player,
-    // not just a member in the roster or someone watching the website lobby.
-    if (departing) {
-      const anotherPlayer = [...this.getConnections<Seat>()].some((socket) => {
+    // A lobby frame or close can beat other queued closes. Only a live
+    // player can start a cue. Let the last departure go first, or reconcile
+    // vanished players before a viewer's frame can advance the room.
+    if (room.members.some((m) => m.goneSince === null)) {
+      const live = [...this.getConnections<Seat>()].some((socket) => {
         const id = socket.state?.memberId;
         return (
           socket.readyState === WebSocket.OPEN &&
@@ -655,7 +658,10 @@ export class SeshRoom extends Server<Env> {
           member(room, id)?.goneSince === null
         );
       });
-      if (!anotherPlayer) return;
+      if (!live) {
+        if (departing) return;
+        await this.#missVanished();
+      }
     }
     await this.#apply({ kind: 'tick' });
   }

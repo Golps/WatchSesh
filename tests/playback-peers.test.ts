@@ -22,7 +22,12 @@ test('delayed decoders follow a real scrub through buffering, an ad and a reconn
   for (const seed of seeds) exercise(t, seed);
 });
 
-function exercise(t: TestContext, seed: number) {
+test('a short scrub after a stall settles even when a seek would miss the start', (t) => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: 0 });
+  for (const distance of [-0.3, 0.3]) exercise(t, 332, distance);
+});
+
+function exercise(t: TestContext, seed: number, distance?: number) {
   let state = seed;
   function draw(n: number) {
     state = (Math.imul(state, 1664525) + 1013904223) >>> 0;
@@ -223,7 +228,10 @@ function exercise(t: TestContext, seed: number) {
     assert.equal(room.timeline.rate, 1);
     assert.equal(room.timeline.pos, target);
     for (const p of peers) assert.equal(p.video.paused, false, p.id);
-    const final = target + 90;
+    const final =
+      distance === undefined
+        ? target + 90
+        : Math.round((actor.video.currentTime + distance) * 1000) / 1000;
     scrub(final);
     advance(20_000);
     assert.equal(room.timeline.pos, final);

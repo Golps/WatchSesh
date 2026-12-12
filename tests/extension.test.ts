@@ -621,6 +621,64 @@ test('rejected autoplay cannot consume a real play after the room pauses', async
   sync.stop();
 });
 
+test('a changed decoder must position again after reporting ready', (t) => {
+  const player = fakePlayer(t, { currentTime: 30 });
+  player.follow(line({ pos: 30, hold: true }));
+  assert.deepEqual(player.taken(), [{ kind: 'ready', seq: 1 }]);
+  player.video.currentTime = 0; // The service replaced its paused decoder.
+  player.follow(line({ pos: 30, seq: 2, rate: 1, at: Date.now() + 300 }));
+  assert.deepEqual(player.taken(), [{ kind: 'seek', sec: 30 }]);
+  player.sync.noticed('seeked');
+  t.mock.timers.tick(300);
+  assert.deepEqual(player.taken(), [{ kind: 'play' }]);
+  assert.equal(player.video.currentTime, 30);
+  player.sync.stop();
+});
+
+test('a no-op seek does not hide controls when local and room clocks differ', (t) => {
+  const seekable = { length: 1, start: () => 100, end: () => 200 };
+  const atStart = fakePlayer(t, { currentTime: 100, seekable });
+  atStart.follow(line({ pos: 80 }));
+  atStart.sync.userSeeking(); // Back at the lower limit, with no seeked event.
+  atStart.video.paused = false;
+  atStart.sync.noticed('play');
+  assert.deepEqual(atStart.taken(), [{ kind: 'intent', pos: 100, playing: true, rolling: true }]);
+  atStart.sync.stop();
+
+  for (const stalled of [true, false]) {
+    const player = fakePlayer(t, { currentTime: 100, paused: false });
+    player.follow(line({ pos: 100, at: Date.now(), rate: 1 }));
+    player.sync.userSeeking();
+    if (stalled) t.mock.timers.tick(1_800);
+    else player.advance(1_800);
+    player.video.paused = true;
+    player.sync.noticed('pause');
+    assert.deepEqual(player.intents.map((intent) => intent.playing), [false]);
+    player.sync.stop();
+  }
+});
+
+test('a short scrub and a no-op gesture resolve a queued pause differently', (t) => {
+  for (const action of ['scrub', 'repeat', 'pause', 'stop']) {
+    const player = fakePlayer(t, { currentTime: 20, paused: false });
+    player.follow(line({ pos: 20, at: Date.now(), rate: 1 }));
+    if (action === 'repeat') player.video.currentTime = 16;
+    player.sync.userSeeking();
+    t.mock.timers.tick(100);
+    if (action !== 'repeat') player.video.currentTime = 20.1;
+    player.video.paused = true;
+    player.sync.noticed('pause');
+    if (action === 'scrub' || action === 'repeat') player.sync.noticed('seeked');
+    if (action === 'stop') player.sync.stop();
+    t.mock.timers.tick(350);
+    assert.deepEqual(
+      player.intents.map((intent) => intent.playing),
+      action === 'stop' ? [] : [action !== 'pause'],
+    );
+    player.sync.stop();
+  }
+});
+
 test('a late resume from a keyframe never waits for an earlier playback retry', (t) => {
   const player = fakePlayer(t, { currentTime: 10, paused: false }, -1.4);
   player.follow(line({ pos: 60, rate: 1 }));
