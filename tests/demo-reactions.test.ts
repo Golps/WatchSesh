@@ -73,6 +73,46 @@ test('independent takes pause for natural rests, vary entries and keep laughs ou
   assert.equal(signatures.size, 4);
 });
 
+test('the preview keeps faces moving without freezing between short takes', () => {
+  for (const [i, id] of (['pip', 'bun', 'mo', 'dot'] as const).entries()) {
+    const { frame } = fixture(id, i + 1);
+    let gap = 0;
+    let longest = 0;
+    let drawn = 0;
+    for (let tick = 0; tick < 24 * 120; tick++) {
+      if (frame()) {
+        drawn++;
+        gap = 0;
+      } else longest = Math.max(longest, ++gap);
+    }
+    assert.ok(longest <= 16, `${id} froze for ${longest} frames`);
+    assert.ok(drawn >= 120 * 14, `${id} averaged only ${drawn / 120} fresh frames per second`);
+  }
+});
+
+test('repeating an interruption changes the reaction without resuming a laugh', () => {
+  for (const id of ['pip', 'bun', 'mo', 'dot'] as const) {
+    const { cam, video, frame } = fixture(id);
+    let previous = -1;
+    for (let round = 0; round < 6; round++) {
+      cam.react('amused');
+      cam.react('notice');
+      const start = video.currentTime;
+      assert.notEqual(start, previous);
+      previous = start;
+      cam.react('speak');
+      assert.equal(video.currentTime, start);
+      for (let i = 0; i < 120 && !video.paused; i++) {
+        assert.ok(video.currentTime < 4.9);
+        frame();
+      }
+      assert.ok(video.paused);
+      cam.reset();
+      video.paused = false;
+    }
+  }
+});
+
 test('only draw fresh frames, never an incomplete seek or the same paused frame', () => {
   const { cam, video } = fixture('mo');
   const sample = () => cam.frame(0, () => assert.fail('unexpected resume'));

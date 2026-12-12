@@ -24,6 +24,7 @@ export async function startShowcase(stage: HTMLElement): Promise<void> {
   const find = <T extends HTMLElement = HTMLElement>(selector: string) =>
     stage.querySelector<T>(selector)!;
   const calm = matchMedia('(prefers-reduced-motion: reduce)');
+  const compact = matchMedia('(max-width: 959px), (max-height: 480px)');
   const root = document.documentElement;
   const deviceDark = matchMedia('(prefers-color-scheme: dark)');
   const isDark = () => (root.dataset.theme ? root.dataset.theme === 'dark' : deviceDark.matches);
@@ -38,7 +39,6 @@ export async function startShowcase(stage: HTMLElement): Promise<void> {
   const reveal = find<HTMLButtonElement>('.demo-open');
   const controls = find('.demo-controls');
   const tools = find('.demo-tools');
-  const picker = find<HTMLSelectElement>('.demo-picker');
   const buttons = [...stage.querySelectorAll<HTMLButtonElement>('[data-case]')];
   const feed: CallFeed = { me: null, members: [], speaking: [] };
   const listeners = new Set<() => void>();
@@ -304,7 +304,6 @@ export async function startShowcase(stage: HTMLElement): Promise<void> {
         : ad
           ? 'End Ravi’s ad'
           : 'Recover Emma';
-    picker.options[buttons.indexOf(control) + 1]!.text = control.textContent;
     // Invalidate old responses even if the visitor ends and repeats a case.
     const view = ++sceneId;
     if (ending) {
@@ -396,8 +395,7 @@ export async function startShowcase(stage: HTMLElement): Promise<void> {
     stopDragging();
     clipTime = 0;
     feed.speaking = [];
-    buttons.forEach((button, index) => {
-      picker.options[index + 1]!.text = button.dataset.label!;
+    buttons.forEach((button) => {
       button.setAttribute('aria-pressed', 'false');
       button.textContent = button.dataset.label!;
     });
@@ -500,7 +498,8 @@ export async function startShowcase(stage: HTMLElement): Promise<void> {
     find('.demo-motion span').textContent = paused ? 'Resume demo' : 'Pause demo';
     motion.classList.toggle('is-frozen', paused);
     stage.classList.toggle('demo-paused', paused);
-    controls.inert = tools.inert = chat.inert = reveal.disabled = paused;
+    controls.inert = chat.inert = reveal.disabled = paused;
+    tools.inert = paused || compact.matches;
     sync();
   }
   motion.addEventListener('click', () => pauseDemo(!frozen));
@@ -542,14 +541,8 @@ export async function startShowcase(stage: HTMLElement): Promise<void> {
   for (const button of buttons) {
     const kind = button.dataset.case!;
     button.dataset.label = button.textContent!.trim();
-    picker.add(new Option(button.dataset.label, kind));
     button.addEventListener('click', () => experiment(kind));
   }
-  picker.addEventListener('change', () => {
-    const kind = picker.value;
-    picker.selectedIndex = 0;
-    if (kind) experiment(kind);
-  });
 
   // Resizing never remounts an iframe or starts over. A phone can open
   // into two columns while the call, draft and outstanding waits survive.
@@ -609,7 +602,6 @@ export async function startShowcase(stage: HTMLElement): Promise<void> {
   });
   // The desktop sidebar is narrow too. Only the outer page decides whether
   // chat should flow with the page. Observe content, never the frame viewport.
-  const compact = matchMedia('(max-width: 799px), (max-height: 480px) and (pointer: coarse)');
   const doc = chat.contentDocument!;
   const app = doc.getElementById('app')!;
   const fitChat = () => {
@@ -632,6 +624,8 @@ export async function startShowcase(stage: HTMLElement): Promise<void> {
   const dialogs = new MutationObserver(watchDialog);
   const fitMode = () => {
     doc.documentElement.toggleAttribute('data-phone', compact.matches);
+    // Keep the same room and timers on rotation, but retire the scenario controls.
+    tools.inert = compact.matches || frozen;
     dialogs.disconnect();
     contentSize.disconnect();
     observed = null;
