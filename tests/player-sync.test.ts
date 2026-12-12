@@ -165,3 +165,43 @@ test('a seek cannot carry into a new room, visit or control grant', (t) => {
     }
   }
 });
+
+test('a completed local seek cannot become a room command while its events are queued', (t) => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: 0 });
+  for (const beforeGrant of [true, false]) {
+    const p = player();
+    p.sync.follow({ ...p.follow, mayControl: false });
+    p.sync.userSeeking();
+    p.video.seeking = true;
+    t.mock.timers.tick(13);
+    p.video.currentTime = 110;
+    p.video.seeking = false;
+    if (beforeGrant) p.sync.noticed('seeking');
+    p.sync.follow(p.follow);
+    if (!beforeGrant) p.sync.noticed('seeking');
+    t.mock.timers.tick(7);
+    p.video.currentTime += 0.007;
+    p.sync.noticed('seeked');
+    assert.deepEqual(p.intents, []);
+
+    p.sync.userSeeking();
+    p.video.currentTime = 120;
+    p.sync.noticed('seeked');
+    assert.deepEqual(p.intents, [{ pos: 120, playing: true }]);
+    p.sync.stop();
+  }
+});
+
+test('ordinary movement during a control grant still allows an immediate pause', (t) => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: 0 });
+  const p = player();
+  p.sync.follow({ ...p.follow, mayControl: false });
+  p.sync.userSeeking();
+  t.mock.timers.tick(200);
+  p.video.currentTime += 0.21;
+  p.sync.follow(p.follow);
+  p.video.paused = true;
+  p.sync.noticed('pause');
+  assert.deepEqual(p.intents, [{ pos: 100.21, playing: false }]);
+  p.sync.stop();
+});

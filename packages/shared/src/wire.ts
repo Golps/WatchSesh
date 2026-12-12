@@ -149,6 +149,7 @@ const opSchema = z.discriminatedUnion('op', [
     args: z.object({
       pressId: z.string().uuid().optional(),
       afterSeq: z.number().int().nonnegative().optional(),
+      replaySeq: z.number().int().nonnegative().optional(),
       source: z
         .object({ code: codeSchema, mediaId: mediaSchema, since: z.number().int().nonnegative() })
         .optional(),

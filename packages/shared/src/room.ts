@@ -129,6 +129,8 @@ export type Intent = {
   readonly pressId?: string | undefined;
   /** A queued follow-up applies only to this member's exact previous revision. */
   readonly afterSeq?: number | undefined;
+  /** A reconnect replay must still match the timeline the player checked on rejoin. */
+  readonly replaySeq?: number | undefined;
   /** On navigation this identifies the title being left; on a player command it identifies its target. */
   readonly source?: PlaybackSource | undefined;
   readonly mediaId: string;
@@ -596,6 +598,8 @@ function expireCue(room: Room, now: number): Room {
  * someone is waiting, a start becomes a hold that resumes once they're ready.
  */
 function intent(room: Room, id: string, wish: Intent, now: number): Room {
+  // A newer seek or hold may have reached the room while this replay was in flight.
+  if (wish.replaySeq !== undefined && wish.replaySeq !== room.timeline.seq) return room;
   const observed = Math.abs(wish.at - now) <= CLOCK_TRUST ? wish.at : now;
   const changedMedia = wish.mediaId !== room.timeline.mediaId;
   const since = room.timeline.mediaSince ?? 0;

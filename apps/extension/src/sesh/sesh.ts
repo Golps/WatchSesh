@@ -1,5 +1,4 @@
 import {
-  CLOCK_TRUST,
   RECONNECT_GRACE,
   photoIn,
   playbackSource,
@@ -54,6 +53,10 @@ import { WatchTab } from './watch-tab';
 // clocks drift by milliseconds a minute, and every sample wakes the room, so
 // a few minutes apart is plenty.
 const RESAMPLE_EVERY = 5 * 60_000;
+const SAMPLE_RETRY_AFTER = 10_000;
+// Detect visible clock steps without treating coarse timer rounding as sleep.
+// This is independent of how old a press the server accepts.
+const CLOCK_STEP_MS = 250;
 // A play or pause pressed while the link was down is passed on if the link is back this soon.
 const PRESS_KEPT_FOR = 15_000;
 // A rejoin that keeps failing for other reasons than a lost spot gives up after this many tries.
@@ -94,7 +97,10 @@ export class Sesh {
   #admitted: RoomLink | null = null;
   #queue: Promise<unknown> = Promise.resolve();
   #wait: Wait | null = null;
-  #lastSample = { wall: 0, steady: 0 };
+  #lastSample: { wall: number; steady: number; pending?: boolean; retryAt?: number } = {
+    wall: 0,
+    steady: 0,
+  };
   // Notifications wait behind #enter, but a replay must respect a newer
   // playback instruction as soon as its frame has arrived.
   #heardSeq = 0;
@@ -313,6 +319,7 @@ export class Sesh {
       ...state,
       ...(rebase && { pos: positionAt(line, Math.max(at, line.at)) }),
       source: unsent.source,
+      replaySeq: line.seq,
       // PlayerSync uses this receipt to send a reversal made during the replay.
       ...(unsent.pressId && { pressId: unsent.pressId }),
       rolling: state.playing && !rebase,
@@ -432,13 +439,34 @@ export class Sesh {
     // fresh room time instead of assuming which clock kept running.
     const wall = Date.now();
     const steady = performance.now();
-    const elapsed = wall - this.#lastSample.wall;
-    const shift = elapsed - (steady - this.#lastSample.steady);
-    if (elapsed < RESAMPLE_EVERY && Math.abs(shift) < CLOCK_TRUST) return;
+    const last = this.#lastSample;
+    if (last.pending) return;
+    const elapsed = wall - last.wall;
+    const shift = elapsed - (steady - last.steady);
+    if (last.retryAt !== undefined) {
+      if (steady < last.retryAt) return;
+    } else if (elapsed < RESAMPLE_EVERY && Math.abs(shift) < CLOCK_STEP_MS) return;
+
+    const attempt = { wall, steady, pending: true };
+    this.#lastSample = attempt;
+    let roundTrip: number | null = null;
+    try {
+      await link.syncClock();
+      roundTrip = link.clock.roundTrip;
+    } catch {
+      // Treat a failed sample like an unanswered one. Keep the last known offset.
+    }
+    // Rejoining may already have established a fresher clock on the same link.
+    if (this.#lastSample !== attempt) return;
     this.#lastSample = { wall, steady };
-    await link.syncClock();
-    if (link.clock.roundTrip !== null)
-      await link.send('measure', { roundTrip: link.clock.roundTrip });
+    if (this.#admitted !== link) return;
+    if (roundTrip === null) {
+      // One retry on a later heartbeat, then return to the normal cadence.
+      if (last.retryAt === undefined)
+        this.#lastSample.retryAt = performance.now() + SAMPLE_RETRY_AFTER;
+      return;
+    }
+    await link.send('measure', { roundTrip });
     await this.#steer();
   }
 

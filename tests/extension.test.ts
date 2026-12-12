@@ -664,6 +664,54 @@ test('a rolling seek ignores a duplicate completion but accepts the next short s
   player.sync.stop();
 });
 
+test('a refused resume keeps its queued pause local until the viewer plays', async (t) => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: 0 });
+  for (const delivery of ['late', 'after retry', 'missing']) {
+    let attempts = 0;
+    const video = {
+      currentTime: 0,
+      paused: false,
+      muted: false,
+      volume: 1,
+      pause: () => {
+        video.paused = true;
+      },
+      play: async (): Promise<void> => {
+        attempts++;
+        throw new DOMException('Autoplay blocked', 'NotAllowedError');
+      },
+    };
+    const intents: boolean[] = [];
+    const sync = new PlayerSync(
+      () => video,
+      videoElementControls(() => video as HTMLVideoElement),
+      { intent: (intent) => intents.push(intent.playing), ready: () => undefined },
+      () => false,
+      () => true,
+    );
+    const next = line({ rate: 1, at: Date.now() + 100 });
+    sync.follow({ line: next, offset: 0, mayControl: true, alone: false });
+    assert.equal(video.paused, true);
+    t.mock.timers.tick(100);
+    await Promise.resolve();
+    if (delivery === 'after retry') {
+      t.mock.timers.tick(1_000);
+      sync.tick();
+      await Promise.resolve();
+    }
+    assert.equal(attempts, delivery === 'after retry' ? 2 : 1);
+    if (delivery !== 'missing') sync.noticed('pause');
+    assert.deepEqual(intents, [], delivery);
+
+    video.paused = false;
+    sync.noticed('play');
+    video.paused = true;
+    sync.noticed('pause');
+    assert.deepEqual(intents, [false], delivery);
+    sync.stop();
+  }
+});
+
 test('rejected autoplay cannot consume a real play after the room pauses', async (t) => {
   t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: 0 });
   const video = {
