@@ -14,6 +14,7 @@ import {
 } from '../packages/shared/src/index';
 import { initialQuality, stepQuality } from '../apps/extension/src/call/quality';
 import { dockWidthFor } from '../apps/extension/src/overlay/netflix-layout';
+import { playbackStatus } from '../apps/extension/src/overlay/playback-status';
 import { carryOut, pickSession } from '../apps/extension/src/player/netflix-cadmium';
 import { classifyStreamStop } from '../apps/extension/src/player/netflix-stops';
 import {
@@ -263,6 +264,34 @@ test('a delayed native play command cannot restart a room that has since been he
   player.sync.noticed('play'); // The original command finally took effect.
   player.sync.tick();
   assert.deepEqual(player.taken(), [{ kind: 'pause' }]);
+  player.sync.stop();
+});
+
+test('retrying pause still consumes an earlier play event and lets the viewer restart', (t) => {
+  const player = fakePlayer(t);
+  player.gesture(false);
+  player.follow(line({}));
+  player.advance(10_000);
+  player.follow(line({ seq: 2, rate: 1, at: Date.now() }));
+  player.advance(25);
+  player.follow(line({ seq: 3, pos: player.video.currentTime }));
+  player.video.paused = false; // The service has received pause but hasn't applied it yet.
+  player.advance(25);
+  player.sync.tick();
+  player.video.paused = false;
+  assert.deepEqual(player.taken(), [{ kind: 'play' }, { kind: 'pause' }, { kind: 'pause' }]);
+
+  player.sync.noticed('play'); // Delayed acknowledgement of the original command.
+  player.video.paused = true;
+  player.sync.noticed('pause');
+  assert.deepEqual(player.taken(), []);
+
+  player.gesture(true);
+  player.video.paused = false;
+  player.sync.noticed('play');
+  assert.deepEqual(player.taken(), [
+    { kind: 'intent', pos: player.video.currentTime, playing: true, rolling: true },
+  ]);
   player.sync.stop();
 });
 
@@ -593,6 +622,48 @@ test('a queued seeked cannot finish a newer scrub while the decoder is still see
   player.sync.stop();
 });
 
+test('a late catch-up completion does not turn a temporary scrub pause into a viewer press', (t) => {
+  const player = fakePlayer(t, { currentTime: 10, paused: false });
+  player.follow(line({ pos: 60, rate: 1 }));
+  player.taken();
+  player.sync.userSeeking();
+  player.video.paused = true;
+  player.video.currentTime = 85;
+  player.sync.noticed('seeked'); // The earlier catch-up completed before the gesture.
+  player.sync.noticed('pause'); // The scrub's temporary pause.
+  player.sync.noticed('seeked');
+  assert.deepEqual(player.taken(), [{ kind: 'intent', pos: 85, playing: true, rolling: false }]);
+
+  player.video.paused = false;
+  player.sync.noticed('play');
+  player.video.paused = true;
+  player.sync.noticed('pause');
+  assert.deepEqual(player.taken(), [{ kind: 'intent', pos: 85, playing: false, rolling: false }]);
+  player.sync.stop();
+});
+
+test('a rolling seek ignores a duplicate completion but accepts the next short scrub', (t) => {
+  const player = fakePlayer(t, { currentTime: 10, paused: false });
+  player.follow(line({ pos: 60, rate: 1 }));
+  player.taken();
+  player.sync.userSeeking();
+  player.video.currentTime = 85;
+  player.sync.noticed('seeked');
+  player.advance(100);
+  player.sync.noticed('seeked');
+  assert.deepEqual(player.taken(), [{ kind: 'intent', pos: 85, playing: true, rolling: true }]);
+  player.sync.userSeeking();
+  player.video.currentTime = 85.05; // Still inside the first seek's playback window.
+  player.sync.noticed('seeked');
+  assert.deepEqual(player.taken(), [{ kind: 'intent', pos: 85.05, playing: true, rolling: true }]);
+
+  player.advance(25);
+  player.video.currentTime = 110; // A jump outside the window counts even without a gesture.
+  player.sync.noticed('seeked');
+  assert.deepEqual(player.taken(), [{ kind: 'intent', pos: 110, playing: true, rolling: true }]);
+  player.sync.stop();
+});
+
 test('rejected autoplay cannot consume a real play after the room pauses', async (t) => {
   t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: 0 });
   const video = {
@@ -755,6 +826,39 @@ test('a player that keeps falling behind waits longer before each catch-up seek'
   assert.deepEqual(fallBehind(), [], 'the third try waits 8 s');
   player.advance(4_000);
   assert.deepEqual(fallBehind(), ['seek']);
+});
+
+test('a moving keyframe overshoot can settle during backoff without another seek', (t) => {
+  for (const acceptsRate of [true, false]) {
+    const player = fakePlayer(t, { currentTime: 10, paused: false }, 1);
+    player.follow(line({ pos: 100, rate: 1, at: Date.now() }));
+    player.sync.noticed('seeked');
+    player.sync.tick();
+    assert.deepEqual(player.taken(), [{ kind: 'seek', sec: 100.8 }]);
+
+    // The decoder is 1.8 s ahead. Only start slowing once it actually moves.
+    player.advance(250);
+    player.sync.tick();
+    assert.deepEqual(player.taken(), [{ kind: 'rate', rate: 0.9 }]);
+    for (let i = 1; i < 16; i++) {
+      t.mock.timers.tick(250);
+      player.video.currentTime += acceptsRate ? 0.225 : 0.25;
+      player.sync.tick();
+    }
+
+    const calls = player.taken();
+    if (acceptsRate) {
+      assert.deepEqual(calls, []);
+      assert.ok(Math.abs(player.video.currentTime - 104) < SEEK_SEC);
+    } else {
+      // A service that ignored the rate still gets its scheduled catch-up seek.
+      assert.deepEqual(
+        calls.map((call) => call.kind),
+        ['rate', 'seek'],
+      );
+    }
+    player.sync.stop();
+  }
 });
 
 test('a hidden player catches up only once the viewer is back', (t) => {
@@ -1352,7 +1456,7 @@ const play = (room: Room, id: string, pos: number, at: number) =>
     at,
   );
 
-test('a hold names whoever the room waits for, and only an announced wait ends with "Everyone is ready"', () => {
+test('a hold names the waiting player and only an announced wait gets a resume message', () => {
   const start = sesh();
   // Sam buffers while paused; pressing play then waits for Sam, not for whoever pressed.
   const buffering = step(start, { kind: 'wait', id: 'sam', wait: 'buffering' }, 1_000);
@@ -1360,7 +1464,7 @@ test('a hold names whoever the room waits for, and only an announced wait ends w
   assert.equal(pressed.timeline.hold, true);
   assert.deepEqual(say(buffering, pressed, 2_000), ['Waiting for Sam to catch up']);
   const caughtUp = step(pressed, { kind: 'wait', id: 'sam', wait: null }, 3_000);
-  assert.deepEqual(say(pressed, caughtUp, 3_000), ['Everyone is ready. Playing']);
+  assert.deepEqual(say(pressed, caughtUp, 3_000), ['Playback resumed']);
 
   // A seek lines everyone up and starts again without a second line.
   const playing = play(start, 'me', 40, 1_000);
@@ -1370,6 +1474,24 @@ test('a hold names whoever the room waits for, and only an announced wait ends w
   lined = step(lined, { kind: 'ready', id: 'sam', seq: seeked.timeline.seq }, 5_600);
   assert.equal(lined.timeline.rate, 1);
   assert.deepEqual(say(seeked, lined, 5_600), []);
+});
+
+test('a second wait ending does not hide a player who already timed out', () => {
+  let room = step(sesh(), { kind: 'join', id: 'ana', name: 'Ana', key: 'ana' }, 0);
+  room = play(room, 'me', 40, 1_000);
+  room = step(room, { kind: 'wait', id: 'sam', wait: 'buffering' }, 2_000);
+  room = step(room, { kind: 'wait', id: 'ana', wait: 'ad' }, 3_000);
+  const at = 2_000 + WAIT_LIMIT.buffering;
+  const held = step(room, { kind: 'tick' }, at);
+  assert.equal(held.timeline.hold, true);
+  const status = playbackStatus(viewOf(held, 1, at), 'me', false);
+  assert.equal(status.title, 'Ana’s watching an ad');
+  assert.equal(status.detail, 'Waiting to resume.');
+  const clear = step(held, { kind: 'wait', id: 'ana', wait: null }, at + 1);
+  assert.deepEqual(say(held, clear, at + 1), ['Playing on. Sam will catch up']);
+  const later = 3_000 + WAIT_LIMIT.ad;
+  const expired = step(held, { kind: 'tick' }, later);
+  assert.deepEqual(say(held, expired, later), ['Playing on. 2 people are catching up']);
 });
 
 test('the chat is honest when the room stops waiting, and when play is pressed into a wait', () => {

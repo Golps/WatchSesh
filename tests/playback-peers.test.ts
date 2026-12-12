@@ -7,7 +7,6 @@ import {
   nextDeadline,
   openRoom,
   playbackSource,
-  positionAt,
   step,
   type RoomInput,
 } from '../packages/shared/src/index';
@@ -15,7 +14,7 @@ import { playbackSeeds } from './helpers/playback-seeds';
 
 test('delayed decoders follow a real scrub through buffering, an ad and a reconnect', (t) => {
   t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: 0 });
-  const seeds = playbackSeeds('SYNC', 32, 256);
+  const seeds = playbackSeeds('SYNC', 512, 2_048);
   // Replay a redundant cue seek, a late pause observer and a double seeked delivery.
   if (!process.env['WATCHSESH_SYNC_SEED'] && !process.env['WATCHSESH_SYNC_SEEDS'])
     seeds.push(5_139, 6_381, 31_126);
@@ -241,7 +240,11 @@ function exercise(t: TestContext, seed: number, distance?: number) {
     assert.equal(room.cue, null);
     assert.equal(room.members.length, peers.length);
     assert.ok(room.members.every((m) => !m.wait && m.goneSince === null));
-    const wanted = positionAt(room.timeline, Date.now());
+    // Compute elapsed film time independently of the player's positionAt helper.
+    const wanted = final + (Date.now() - room.timeline.at) / 1000;
+    const positions = peers.map(({ video }) => video.currentTime);
+    const spread = Math.max(...positions) - Math.min(...positions);
+    assert.ok(spread < 0.12, `players are ${spread}s apart`);
     for (const { video, id } of peers) {
       assert.equal(video.paused, false, id);
       const drift = Math.abs(video.currentTime - wanted);

@@ -442,3 +442,45 @@ test('an old lobby cannot control or leave a new room, even across a queued join
   assert.equal(link.sent.at(-1)?.op, 'leave');
   assert.equal(h.state.membership, null);
 });
+
+test('lobby skips preserve a pending restart without unpausing a manual pause', async () => {
+  const h = joiningSession();
+  const code = h.room.code;
+  await h.session.join(code, async () => 7);
+  const link = h.links[0]!;
+  h.io.send = (op) => (op === 'intent' ? Promise.resolve({ ok: true, value: h.state.room }) : null);
+  for (const hold of [true, false]) {
+    const rev = h.state.room!.rev + 1;
+    const timeline = { ...h.room.timeline, seq: rev, pos: 40, hold };
+    link.events.event({ ev: 'timeline', rev, timeline });
+    await flush();
+    for (const press of ['back', 'forward', 'pause', 'play'] as const) {
+      await h.session.remote(press, code);
+      const sent = link.sent.at(-1)!;
+      assert.equal(sent.op, 'intent');
+      const intent = sent.args as shared.Intent;
+      assert.equal(intent.pos, press === 'back' ? 30 : press === 'forward' ? 50 : 40);
+      assert.equal(intent.playing, press === 'play' || (press !== 'pause' && hold));
+    }
+  }
+});
+
+test('a host-only refusal reaches the lobby while a native press restores the player', async () => {
+  const h = joiningSession();
+  await h.session.join(h.room.code, async () => 7);
+  h.io.send = (op) => (op === 'intent' ? Promise.resolve({ ok: false, code: 'J12' }) : null);
+  let restored = 0;
+  h.io.follow = async () => {
+    restored++;
+  };
+  await assert.rejects(h.session.remote('play', h.room.code), { code: 'J12' });
+  await h.session.intent({
+    source: shared.playbackSource(h.room),
+    mediaId: h.room.timeline.mediaId,
+    pos: 5,
+    playing: true,
+    rolling: true,
+    at: Date.now(),
+  });
+  assert.equal(restored, 1);
+});

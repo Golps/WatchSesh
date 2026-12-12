@@ -77,17 +77,14 @@ export function describeRoomChange(
     if (holder) lines.push(waitLine(holder, holder.id === me, true));
   } else if (old.hold && !now.hold && now.rate === 1) {
     // Only a wait the chat announced ends with a line; a seek lining everyone up says nothing.
-    const held = heldFor(was);
-    if (held) {
-      // The room gave up waiting: it plays on, and that player catches up by itself.
-      const behind = next.members.find((each) => each.id === held.id)?.behind;
-      lines.push(
-        !behind
-          ? 'Everyone is ready. Playing'
-          : held.id === me
-            ? 'Playing on. Your video will catch up'
-            : `Playing on. ${held.name} will catch up`,
-      );
+    if (heldFor(was)) {
+      // One player may time out while an entirely different wait still holds the room.
+      const behind = next.members.filter((each) => each.behind && !each.dropped);
+      const viewer = behind[0];
+      if (!viewer) lines.push('Playback resumed');
+      else if (behind.length > 1) lines.push(`Playing on. ${behind.length} people are catching up`);
+      else if (viewer.id === me) lines.push('Playing on. Your video will catch up');
+      else lines.push(`Playing on. ${viewer.name} will catch up`);
     }
   } else if (now.rate !== old.rate) {
     lines.push(now.rate === 1 ? `${who} pressed play` : `${who} paused at ${clockTime(now.pos)}`);

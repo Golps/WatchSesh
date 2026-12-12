@@ -185,13 +185,14 @@ export class SeshRoom extends Server<Env> {
    * deploy does that), and a member nobody misses would hold a spot, and hold
    * the room open, for as long as the room lives.
    */
-  async #missVanished(): Promise<void> {
+  async #missVanished(closing?: Connection<Seat>): Promise<void> {
     const room = this.#room;
     if (!room) return;
     const here = new Set<string>();
     for (const socket of this.getConnections<Seat>()) {
       const id = socket.state?.memberId;
-      if (socket.readyState === WebSocket.OPEN && id) here.add(id);
+      // A late close must not count against a replacement socket for the same member.
+      if (socket !== closing && socket.readyState === WebSocket.OPEN && id) here.add(id);
     }
     const connected = room.members.filter((each) => each.goneSince === null);
     const missing = connected.filter((each) => !here.has(each.id));
@@ -200,8 +201,8 @@ export class SeshRoom extends Server<Env> {
     let next = room;
     if (missing.length < connected.length && nextDeadline(room) <= now && !isOver(room, now))
       next = step(room, { kind: 'tick' }, now);
-    for (const each of missing) next = step(next, { kind: 'lost', id: each.id }, now);
-    log('members_vanished');
+    next = step(next, { kind: 'lostMany', ids: missing.map((each) => each.id) }, now);
+    if (!closing) log('members_vanished');
     await this.#commit(next);
   }
 
@@ -503,8 +504,13 @@ export class SeshRoom extends Server<Env> {
         await this.#removeMember(target);
         return done();
       }
-      case 'leave':
-        await this.#apply({ kind: 'leave', id });
+      case 'leave': {
+        // The final viewer can leave before queued close callbacks run.
+        // Settle all losses together so no closed player can release a hold.
+        const beforeLeave = this.#hasLivePlayer(room, id)
+          ? room
+          : step(room, { kind: 'lostMany', ids: room.members.map((m) => m.id) }, now);
+        await this.#commit(step(beforeLeave, { kind: 'leave', id }, now));
         connection.setState({
           ...connection.state!,
           memberId: null,
@@ -512,6 +518,7 @@ export class SeshRoom extends Server<Env> {
         });
         await this.#planAlarm();
         return done();
+      }
       case 'intent': {
         if (!mayControl(room, id)) return refuse('J12');
         if (!SERVICES[room.service].validMedia(request.args.mediaId)) return refuse('S03');
@@ -640,48 +647,32 @@ export class SeshRoom extends Server<Env> {
 
   // --- lifecycle --------------------------------------------------------------
 
+  #hasLivePlayer(room: Room, departing?: string | null): boolean {
+    return [...this.getConnections<Seat>()].some((socket) => {
+      const id = socket.state?.memberId;
+      return (
+        socket.readyState === WebSocket.OPEN &&
+        id &&
+        id !== departing &&
+        member(room, id)?.goneSince === null
+      );
+    });
+  }
+
   // Frames and disconnects can beat a due alarm. Resolve expired waits, seats
   // and host changes before deciding what the next event is allowed to do.
   async #tickIfDue(now: number, departing?: string | null): Promise<void> {
     const room = this.#room;
     if (!room || nextDeadline(room) > now || isOver(room, now)) return;
-    // A lobby frame or close can beat other queued closes. Only a live
-    // player can start a cue. Let the last departure go first, or reconcile
-    // vanished players before a viewer's frame can advance the room.
-    if (room.members.some((m) => m.goneSince === null)) {
-      const live = [...this.getConnections<Seat>()].some((socket) => {
-        const id = socket.state?.memberId;
-        return (
-          socket.readyState === WebSocket.OPEN &&
-          id &&
-          id !== departing &&
-          member(room, id)?.goneSince === null
-        );
-      });
-      if (!live) {
-        if (departing) return;
-        await this.#missVanished();
-      }
+    if (room.members.some((m) => m.goneSince === null) && !this.#hasLivePlayer(room, departing)) {
+      if (departing) return;
+      await this.#missVanished();
     }
     await this.#apply({ kind: 'tick' });
   }
 
   async #hangUp(connection: Connection<Seat>): Promise<void> {
-    const id = connection.state?.memberId;
-    if (id && this.#room) {
-      // A closing socket can vanish from getConnections before a queued rejoin
-      // clears its seat. Its late close or error must not drop the new owner.
-      const replaced = [...this.getConnections<Seat>()].some(
-        (other) =>
-          other !== connection &&
-          other.readyState === WebSocket.OPEN &&
-          other.state?.memberId === id,
-      );
-      if (!replaced) {
-        await this.#tickIfDue(Date.now(), id);
-        await this.#apply({ kind: 'lost', id });
-      }
-    }
+    if (connection.state?.memberId) await this.#missVanished(connection);
     await this.#planAlarm();
   }
 
