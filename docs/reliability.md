@@ -49,10 +49,13 @@ A bug fix should add a test that fails for the original symptom. Run both room a
 
 Every unit run includes a deterministic sample plus known problem sequences. On CI the commit also selects extra cases. `pnpm test:playback:peers` runs the larger sweep. Each failure prints a replay command with its seed.
 
-- `playback-peers.test.ts` connects four to ten simulated players to the shared room rules. It varies control and event delays, clock samples, seek landing and the order of recovery. It checks for commands nobody issued, lost gestures, incorrect holds, and player positions after 20 seconds of uninterrupted recovery. Its 120 ms tolerance is a fixture assertion. Real services may refuse rate changes or land farther from a seek target.
+- `playback-contract.test.ts` uses explicit media timestamps across two to ten viewers. It checks that an old ready signal, a premature alarm, or clearing only some blockers cannot start the film. A manual pause must survive recovery. These expectations do not call the playback clock or deadline helpers.
+- `playback-peers.test.ts` connects four to ten simulated players to the shared room rules. It varies control and event delays, clock samples, seek landing and the order of recovery. It checks for commands nobody issued, lost gestures, incorrect holds, and player positions after 20 seconds of uninterrupted recovery. It checks both each decoder against elapsed time and the spread between the earliest and latest decoder. Its 120 ms tolerance is a fixture assertion. Real services may refuse rate changes or land farther from a seek target.
 - `playback-deadlines.test.ts` compares pairs of server rooms receiving an alarm on opposite sides of the same action at the same time. It checks the timeline seen by a lobby viewer against storage as well as control, waiting and reconnect behavior.
 
-To diagnose a new failure, replay the same sequence against the target branch and the proposed change. Keep the smallest failing sequence in the regular suite. Record browser, provider and real-device evidence separately.
+For a playback change, run the larger sweep on the combined candidate. If a failure appears, replay that seed on the target branch, the candidate and the proposed fix. Keep a minimal failing test in the regular suite. Record the commit, seed, first unexpected command or timestamp, and whether it also occurred on the target branch. Check the opposite case too, such as one remaining viewer alongside the all-disconnected case. Retest the combined revision after the last change.
+
+The regular CI run keeps 512 fixed peer schedules, known regressions and 2,048 schedules selected by commit. A pass applies to the exercised media behavior. Record browser, provider and real-device evidence separately.
 
 ## Verification and handoff
 

@@ -23,6 +23,8 @@ export type PlayerState = {
 /** What the sesh's tab should play, and how it may respond to its viewer. */
 export type Follow = {
   readonly line: Timeline;
+  /** A reversed offline press was discarded locally and will receive no room reply. */
+  readonly declinedPressId?: string;
   readonly source?: PlaybackSource | undefined;
   /** Add to `Date.now()` for room time. */
   readonly offset: number;

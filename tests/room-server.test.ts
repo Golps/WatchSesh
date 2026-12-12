@@ -371,11 +371,12 @@ async function playbackRoom(
   const peer = new FakeSocket(newSeat(Date.now()), 'peer');
   sockets.push(peer);
   const joined = await send(server, peer, 'join', { code: 'QA234DEFGH', name: 'Guest' });
-  assert.equal(joined?.['ok'], true);
+  assert.ok(joined?.['ok']);
+  const { token } = joined['value'] as { token: string };
   const room = () => (stored.get('sesh') as { room: Room }).room;
   const press = (who: FakeSocket, playing: boolean, pos = room().timeline.pos) =>
     send(server, who, 'intent', { mediaId: '1', pos, playing, rolling: false, at: Date.now() });
-  return { server, host, peer, sockets, room, press };
+  return { server, host, peer, token, sockets, room, press };
 }
 
 test('a wait cannot switch reasons to renew an expired hold before the alarm runs', async (t) => {
@@ -547,6 +548,109 @@ for (const event of ['close', 'leave'] as const) {
     assert.equal(room().timeline.pos, 90);
   });
 }
+
+for (const first of ['close', 'alarm'] as const) {
+  test(`both disconnect and the ready guest rejoins on target (${first} first)`, async (t) => {
+    t.mock.timers.enable({ apis: ['Date'], now: 100_000 });
+    const { server, host, peer, token, sockets, room, press } = await playbackRoom();
+    await press(host, true, 90);
+    assert.ok((await send(server, peer, 'ready', { seq: room().timeline.seq }))?.['ok']);
+    t.mock.timers.tick(CUE_LIMIT.seek);
+    host.readyState = 3;
+    peer.readyState = 3;
+    if (first === 'alarm') await server.onAlarm();
+    await Promise.all([server.onClose(host as never), server.onClose(peer as never)]);
+    assert.equal(room().timeline.rate, 0);
+    t.mock.timers.tick(5_000);
+    const back = new FakeSocket(newSeat(Date.now()), 'back');
+    sockets.push(back);
+    const joined = await send(server, back, 'join', { code: 'QA234DEFGH', name: 'Guest', token });
+    assert.ok(joined?.['ok']);
+    const { room: view } = joined['value'] as { room: RoomView };
+    assert.equal(view.timeline.pos, 90);
+    assert.equal(view.timeline.rate, 1);
+  });
+}
+
+test('a ready guest who stays can play and pause after the host disappears', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: 100_000 });
+  const { server, host, peer, room, press } = await playbackRoom();
+  await press(host, true, 90);
+  assert.ok((await send(server, peer, 'ready', { seq: room().timeline.seq }))?.['ok']);
+  host.readyState = 3;
+  await server.onClose(host as never);
+  assert.equal(room().timeline.rate, 1);
+  await press(peer, false, 91);
+  assert.equal(room().timeline.rate, 0);
+  await press(peer, true, 91);
+  assert.equal(room().timeline.rate, 1);
+  assert.equal(room().timeline.pos, 91);
+});
+
+for (const first of ['leave', 'close'] as const) {
+  test(`a seek stays held on final departure after a dropout (${first} first)`, async (t) => {
+    t.mock.timers.enable({ apis: ['Date'], now: 100_000 });
+    const { server, host, peer, token, sockets, room, press } = await playbackRoom();
+    const join = async (name: string, key?: string) => {
+      const socket = new FakeSocket(newSeat(Date.now()), name);
+      sockets.push(socket);
+      const reply = await send(server, socket, 'join', { code: 'QA234DEFGH', name, token: key });
+      assert.ok(reply?.['ok']);
+      return { socket, view: (reply['value'] as { room: RoomView }).room };
+    };
+    const other = (await join('Other')).socket;
+    const away = (await join('Away')).socket;
+    away.readyState = 3;
+    await server.onClose(away as never);
+    t.mock.timers.tick(DROP_OUT_AFTER);
+    await server.onAlarm();
+    await press(host, true, 90);
+    const seq = room().timeline.seq;
+    for (const player of [peer, other]) await send(server, player, 'ready', { seq });
+    peer.readyState = 3;
+    other.readyState = 3;
+    t.mock.timers.tick(CUE_LIMIT.seek);
+    const close = () =>
+      Promise.all([server.onClose(peer as never), server.onClose(other as never)]);
+    if (first === 'close') await close();
+    assert.ok((await send(server, host, 'leave'))?.['ok']);
+    assert.equal(room().timeline.rate, 0);
+    t.mock.timers.tick(500);
+    if (first === 'leave') await close();
+    await server.onAlarm();
+    t.mock.timers.tick(4_500);
+    const { view } = await join('Back', token);
+    assert.equal(view.timeline.pos, 90);
+  });
+
+  test(`an ad timeout cannot start an empty room (${first} first)`, async (t) => {
+    t.mock.timers.enable({ apis: ['Date'], now: 100_000 });
+    const { server, host, peer, room, press } = await playbackRoom();
+    await press(host, true);
+    await send(server, host, 'wait', { wait: 'ad' });
+    t.mock.timers.tick(WAIT_LIMIT.ad);
+    peer.readyState = 3;
+    if (first === 'close') await server.onClose(peer as never);
+    assert.ok((await send(server, host, 'leave'))?.['ok']);
+    if (first === 'leave') await server.onClose(peer as never);
+    await server.onAlarm();
+    assert.equal(room().timeline.rate, 0);
+    assert.equal(room().timeline.pos, 0);
+  });
+}
+
+test('a real viewer can start a seek and leave after playback begins', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: 100_000 });
+  const { server, host, peer, room, press } = await playbackRoom();
+  await press(host, true, 90);
+  await send(server, peer, 'ready', { seq: room().timeline.seq });
+  assert.ok((await send(server, host, 'leave'))?.['ok']);
+  assert.equal(room().timeline.rate, 1);
+  t.mock.timers.tick(2_000);
+  peer.readyState = 3;
+  await server.onClose(peer as never);
+  assert.equal(room().timeline.rate, 1);
+});
 
 for (const first of ['close', 'lobby frame'] as const) {
   test(`a ${first} ahead of queued closes cannot start a cue for a lobby viewer`, async (t) => {

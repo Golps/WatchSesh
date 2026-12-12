@@ -105,14 +105,22 @@ test('host setup needs no client script and only links a configured template', a
     assert.ok(typeof result === 'string');
     const page = renderSeo(result, '/host', false, '');
     assert.match(page, /<section id="host"[^>]*aria-labelledby="host-title">/);
+    const prompt = page.match(/<textarea id="host-prompt"[^>]*>([\s\S]*?)<\/textarea>/)?.[1];
+    assert.ok(prompt !== undefined);
     if (repository) {
       const deploy = 'https://deploy.workers.cloudflare.com/?url=' + encodeURIComponent(source);
       assert.ok(page.includes(`data-deploy href="${deploy}"`));
+      assert.ok(prompt.includes(source) && prompt.includes(deploy));
+      assert.match(prompt, /SERVICE_ADMIN_KEY/);
+      assert.match(prompt, /Never ask me to share passwords/);
+      assert.match(prompt, /open \/owner/);
+      assert.match(prompt, /room password/);
       assert.ok(page.includes(`data-source href="${source}"`));
       assert.match(page, /<details id="host-walkthrough" data-template-copy>/);
       assert.match(page, /<details id="host-local">/);
       assert.doesNotMatch(page, /data-host-start hidden/);
     } else {
+      assert.equal(prompt, '');
       assert.match(page, /data-host-start hidden/);
       assert.doesNotMatch(page, /data-deploy href/);
       assert.match(page, /<details id="host-local" open>/);

@@ -350,6 +350,13 @@ function mediaFromInput(raw: string): { serviceId: ServiceId; mediaId: string } 
 function memberName(id: string | null, from: RoomView): string | null {
   return from.members.find((member) => member.id === id)?.name ?? null;
 }
+function holdingPlayers(room: RoomView): RoomView['members'] {
+  if (!room.timeline.hold) return [];
+  const here = room.members.filter((member) => !member.dropped);
+  // A dropped player holds only a lone viewer. A seek can also hold with no waiters.
+  if (here.length === 1) return room.members.filter((member) => member.dropped);
+  return here.filter((member) => member.wait !== null);
+}
 function describeWait(member: RoomView['members'][number]): string {
   if (member.dropped) return `${member.name} to reconnect`;
   if (member.wait === 'ad') return `${member.name}’s ad to end`;
@@ -390,7 +397,7 @@ function describeChanges(previous: RoomView, next: RoomView): void {
   const now = next.timeline;
   if (was.rate !== now.rate || was.hold !== now.hold) {
     if (now.hold) {
-      const holding = next.members.filter((member) => member.wait !== null || member.dropped);
+      const holding = holdingPlayers(next);
       if (holding.length) {
         const group =
           holding.length > 2
@@ -398,6 +405,11 @@ function describeChanges(previous: RoomView, next: RoomView): void {
             : holding.map((m) => m.name).join(' and ');
         addEvent(`Waiting for ${group}`, 'pause');
       }
+      return;
+    }
+    // A restart keeps the original hold's author. Nobody pressed play.
+    if (was.hold && now.rate === 1) {
+      if (holdingPlayers(previous).length) addEvent('Playback resumed', 'play');
       return;
     }
     const who = memberName(now.by, next);
@@ -436,15 +448,14 @@ function renderRoom(next: RoomView): void {
     members.append(item);
   }
 
-  const holding = next.timeline.hold
-    ? next.members.filter((member) => member.wait !== null || member.dropped)
-    : [];
+  const holding = holdingPlayers(next);
   const waiting = next.members.length === 0 || next.timeline.hold;
   const playing = !waiting && next.timeline.rate === 1;
   const dial = element('playback-dial');
   dial.className = `dial ${waiting ? 'is-waiting' : playing ? 'is-playing' : 'is-paused'}`;
   element('playback-label').textContent = waiting ? 'Waiting' : playing ? 'Playing' : 'Paused';
-  const who = memberName(next.timeline.by, next);
+  // A running snapshot alone cannot distinguish a press from an automatic restart.
+  const who = playing ? null : memberName(next.timeline.by, next);
   const status = element('playback-status');
   if (!next.members.length)
     status.textContent = `Nobody is watching on ${SERVICES[next.service].name} yet. Connect your video to start.`;
@@ -453,10 +464,8 @@ function renderRoom(next: RoomView): void {
   else if (holding.length)
     status.textContent = `Waiting for ${holding.map(describeWait).join(' and ')}.`;
   else if (waiting) status.textContent = 'Syncing playback…';
-  else
-    status.textContent = who
-      ? `${playing ? 'Played' : 'Paused'} by ${who}. Watch in your video tab.`
-      : 'Watch in your video tab.';
+  else if (who) status.textContent = `Paused by ${who}. Watch in your video tab.`;
+  else status.textContent = 'Watch in your video tab.';
   const toggle = document.querySelector<HTMLButtonElement>('[data-control="toggle"]')!;
   toggle.classList.toggle('is-playing', playing);
   toggle.setAttribute('aria-label', playing ? 'Pause for everyone' : 'Play for everyone');
@@ -558,13 +567,19 @@ function updateExtensionUI(): void {
     : extension
       ? `Open ${service} & connect ↗`
       : 'Get the extension ↗';
-  element('controls-hint').textContent = !connected
-    ? 'Controls work once your video tab is connected.'
-    : extension?.roomControls
-      ? 'Controls apply to everyone watching in the sesh.'
-      : 'Use the video tab for playback and the extension to leave. Update to use controls here.';
+  const hostOnly = snapshot?.control === 'host';
+  const hint = element('controls-hint');
+  if (!connected) hint.textContent = 'Controls work once your video tab is connected.';
+  else if (!extension?.roomControls)
+    hint.textContent =
+      'Use the video tab for playback and the extension to leave. Update to use controls here.';
+  else if (hostOnly && !extension.isHost)
+    hint.textContent = 'Only the host can play, pause or skip.';
+  else hint.textContent = 'Controls apply to everyone watching in the sesh.';
+  // Older extensions know the room code but do not report their role.
   for (const button of document.querySelectorAll<HTMLButtonElement>('[data-control]'))
-    button.disabled = !connected || !extension?.roomControls;
+    button.disabled =
+      !connected || !extension?.roomControls || (hostOnly && extension.isHost === false);
 }
 function checkExtension(): Promise<void> {
   bridgeChecking ??= (async () => {
@@ -1061,7 +1076,10 @@ for (const button of document.querySelectorAll<HTMLButtonElement>('[data-control
             : 'play'
           : (control as 'back' | 'forward');
       const result = await extensionCommand({ do: 'remote', code: snapshot.code, press });
-      if (!result.ok) throw new WatchSeshError(result.code);
+      if (!result.ok) {
+        if (result.code === 'J12') void checkExtension();
+        throw new WatchSeshError(result.code);
+      }
     } catch (error) {
       notifyError(error, 'S01');
     }
@@ -1295,6 +1313,24 @@ window.addEventListener('hashchange', () => {
 if (/^\/host\/?$/.test(location.pathname)) {
   show('host', false);
   document.title = 'Host your own — WatchSesh';
+  const prompt = element<HTMLTextAreaElement>('host-prompt');
+  if (prompt.defaultValue) {
+    const copy = element<HTMLButtonElement>('copy-host-prompt');
+    copy.hidden = false;
+    copy.addEventListener('click', async () => {
+      try {
+        await navigator.clipboard.writeText(prompt.defaultValue);
+      } catch {
+        if (view !== 'host') return;
+        element<HTMLDetailsElement>('host-prompt-preview').open = true;
+        prompt.focus();
+        prompt.select();
+        notify('Copy the selected text and paste it into your AI assistant.');
+        return;
+      }
+      if (view === 'host') notify('Prompt copied. Paste it into your AI assistant.');
+    });
+  }
 } else if (/^\/owner\/?$/.test(location.pathname)) {
   show('owner', false);
   document.title = 'Host dashboard — WatchSesh';

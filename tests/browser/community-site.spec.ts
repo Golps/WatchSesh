@@ -1,4 +1,6 @@
 import { expect, test } from '@playwright/test';
+import { DROP_OUT_AFTER, openRoom, step, viewOf } from '../../packages/shared/src/room';
+import type { RoomView } from '../../packages/shared/src/wire';
 
 const base = new URL(process.env['TEST_URL'] ?? 'http://127.0.0.1:8788');
 const key = process.env['TEST_SERVICE_ADMIN_KEY'];
@@ -74,6 +76,45 @@ for (const width of [390, 1280]) {
   );
 }
 
+test('the AI setup prompt matches the preview and handles clipboard denial', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 320, height: 740 });
+  await page.goto('/host?from=private-test#room=ABC234DEFG');
+  const deploy = page.locator('[data-deploy][href]');
+  if (!(await deploy.count())) {
+    await expect(page.locator('#copy-host-prompt')).toBeHidden();
+    return;
+  }
+  await page.evaluate(() => {
+    Object.defineProperty(navigator, 'clipboard', {
+      value: {
+        async writeText(value: string) {
+          const data = document.documentElement.dataset;
+          if (data['copied']) throw new Error('Denied');
+          data['copied'] = value;
+        },
+      },
+    });
+  });
+  const copy = page.getByRole('button', { name: 'Copy AI setup prompt' });
+  const prompt = page.locator('#host-prompt');
+  await expect(prompt).toBeHidden();
+  const content = await prompt.inputValue();
+  expect(content).toContain(await deploy.getAttribute('href'));
+  expect(content).not.toMatch(/private-test|ABC234DEFG|127\.0\.0\.1|localhost/);
+  await copy.press('Enter');
+  await expect(page.locator('html')).toHaveAttribute('data-copied', content);
+  await expect(page.locator('#notice')).toContainText('Prompt copied');
+  await copy.click();
+  await expect(prompt).toBeFocused();
+  await expect(prompt).toHaveJSProperty('readOnly', true);
+  await expect(prompt).toHaveJSProperty('selectionStart', 0);
+  await expect(prompt).toHaveJSProperty('selectionEnd', content.length);
+  await expect(page.locator('#notice')).toContainText('Copy the selected text');
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(321);
+});
+
 test('host setup stays usable at 320px with JavaScript off', async ({ browser }) => {
   const context = await browser.newContext({
     javaScriptEnabled: false,
@@ -90,6 +131,9 @@ test('host setup stays usable at 320px with JavaScript off', async ({ browser })
     if (await setup.count()) {
       await expect(setup).toBeInViewport();
       await expect(setup).toHaveAttribute('href', /^https:\/\/deploy\.workers\.cloudflare\.com\//);
+      await expect(host.locator('#copy-host-prompt')).toBeHidden();
+      await host.getByText('Read the prompt').click();
+      await expect(host.locator('#host-prompt')).toHaveValue(/SERVICE_ADMIN_KEY/);
       const steps = host.locator('[data-template-copy]');
       await steps.locator('summary').press('Enter');
       await expect(steps.getByText('SERVICE_ADMIN_KEY', { exact: true })).toBeVisible();
@@ -668,4 +712,100 @@ test('mobile setup keeps the invitation and the chosen step through resizing', a
   }
   await page.reload();
   await expect(page.locator('#install-guide')).toBeHidden();
+});
+
+test('host-only lobby controls follow the paired video tab and handle a change of host', async ({
+  page,
+}) => {
+  if (!key) throw new Error('Use the local community server.');
+  await page.goto('/owner');
+  await page.getByLabel('Owner key').fill(key);
+  await page.getByRole('button', { name: 'Unlock' }).click();
+  await page.getByRole('button', { name: 'Create a room', exact: true }).click();
+  await page.locator('#member-name').fill('Viewer');
+  await page.locator('#video-url').fill('https://www.youtube.com/watch?v=aqz-KE-bpKQ');
+  await page.locator('#host-only').check();
+  // The extension can report the old host until its next status refresh.
+  await page.evaluate(() => {
+    const data = document.documentElement.dataset;
+    data['role'] = 'guest';
+    window.addEventListener('message', (event) => {
+      if (event.source !== window || event.data?.source !== 'watchsesh:site') return;
+      const { command, id } = event.data;
+      const code = new URLSearchParams(location.hash.slice(1)).get('room');
+      const status = {
+        code,
+        version: 'test',
+        link: 'live',
+        roomControls: true,
+        ...(data['role'] !== 'legacy' && { isHost: data['role'] === 'host' }),
+      };
+      if (command.do === 'remote') data['role'] = 'guest';
+      const answer = command.do === 'remote' ? { ok: false, code: 'J12' } : { ok: true, status };
+      window.postMessage({ source: 'watchsesh:extension', id, answer }, location.origin);
+    });
+  });
+  await page.locator('#submit-room').click();
+  await expect(page.locator('#room')).toBeVisible({ timeout: 15000 });
+  await expect(page.locator('#controls-hint')).toContainText('Only the host');
+  const toggle = page.locator('[data-control="toggle"]');
+  for (const control of ['back', 'toggle', 'forward'])
+    await expect(page.locator(`[data-control="${control}"]`)).toBeDisabled();
+  await expect(page.locator('#leave')).toBeEnabled();
+  const refresh = (role: string) =>
+    page.evaluate((value) => {
+      document.documentElement.dataset['role'] = value;
+      document.dispatchEvent(new Event('visibilitychange'));
+    }, role);
+  await refresh('host');
+  await expect(toggle).toBeEnabled();
+  await toggle.click();
+  await expect(page.locator('#notice')).toHaveAttribute('data-support-code', 'J12');
+  await expect(toggle).toBeDisabled();
+  // Older paired extensions still support room-scoped commands.
+  await refresh('legacy');
+  await expect(toggle).toBeEnabled();
+});
+
+test('the lobby distinguishes automatic restarts from play presses', async ({ page }) => {
+  const code = 'ABC234DEFG';
+  let room = openRoom(
+    code,
+    {
+      service: 'youtube',
+      mediaId: 'aqz-KE-bpKQ',
+      title: 'Film',
+      playing: true,
+      pos: 40,
+      control: 'everyone',
+    },
+    0,
+  );
+  for (const id of ['Alex', 'Sam', 'Jo'])
+    room = step(room, { kind: 'join', id, name: id, key: id }, 0);
+  room = step(room, { kind: 'lost', id: 'Jo' }, 100);
+  const at = 100 + DROP_OUT_AFTER;
+  room = step(room, { kind: 'tick' }, at);
+  let publish!: (view: RoomView) => void;
+  await page.routeWebSocket('**/*', (socket) => {
+    publish = (view) => socket.send(JSON.stringify({ ev: 'room', room: view }));
+    socket.onMessage((message) => {
+      const { id, op } = JSON.parse(String(message));
+      if (op === 'watch')
+        socket.send(JSON.stringify({ re: id, ok: true, value: viewOf(room, 1, at) }));
+    });
+  });
+  await page.goto('/join#room=' + code);
+  await page.locator('#member-name').fill('Guest');
+  await page.locator('#submit-room').click();
+  await expect(page.locator('#playback-label')).toHaveText('Playing');
+  room = step(room, { kind: 'wait', id: 'Sam', wait: 'ad' }, at + 1);
+  publish(viewOf(room, 2, at + 1));
+  const status = page.locator('#playback-status');
+  await expect(status).toHaveText('Waiting for Sam’s ad to end.');
+  room = step(room, { kind: 'wait', id: 'Sam', wait: null }, at + 2);
+  publish(viewOf(room, 3, at + 2));
+  await expect(page.locator('#messages')).toContainText('Playback resumed');
+  await expect(page.locator('#messages')).not.toContainText('Sam pressed play');
+  await expect(status).toHaveText('Watch in your video tab.');
 });

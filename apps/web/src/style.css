@@ -3505,8 +3505,43 @@ body[data-view='home'] {
   text-align: center;
   font-size: 18px;
 }
+.host-actions {
+  display: grid;
+  justify-items: start;
+  gap: 6px;
+  margin-top: 16px;
+}
+.host-actions .button {
+  min-height: 48px;
+  padding-inline: 16px;
+  font-size: 16px;
+}
+#host-prompt-preview {
+  width: 100%;
+  font-size: 15px;
+}
+#host-prompt-preview summary {
+  width: fit-content;
+  min-height: 44px;
+  padding-block: 11px;
+  cursor: pointer;
+  color: var(--muted);
+}
+#host-prompt-preview summary:hover {
+  color: var(--text);
+  text-decoration: underline;
+}
+#host-prompt {
+  display: block;
+  margin-block: 10px;
+  padding: 12px;
+  font: inherit;
+  font-size: 16px;
+  text-align: start;
+  resize: vertical;
+}
 .host-start p {
-  margin-top: 18px;
+  margin-top: 4px;
   font-size: 15px;
   max-width: 38ch;
   color: var(--muted);
@@ -3591,6 +3626,16 @@ body[data-view='home'] {
   }
   .host-art {
     width: min(85%, 300px);
+  }
+  .host-start {
+    width: 100%;
+  }
+  .host-actions {
+    justify-items: center;
+  }
+  .host-start p,
+  #host-prompt-preview summary {
+    margin-inline: auto;
   }
   .host-start p {
     text-wrap: balance;

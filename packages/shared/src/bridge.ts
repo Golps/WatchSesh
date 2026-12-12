@@ -46,6 +46,8 @@ export type ExtensionStatus = {
   readonly version: string;
   /** Older extensions strip the code and act on whichever room is open. */
   readonly roomControls?: true;
+  /** Current playback host, independent of support for room-scoped commands. */
+  readonly isHost?: boolean;
   readonly link: 'off' | 'reconnecting' | 'live';
   readonly code: string | null;
   readonly notice: ErrorCode | null;

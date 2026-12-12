@@ -77,6 +77,14 @@ const repository = checkedLink(
   ['github.com', 'gitlab.com'],
   /^\/[\w.-]+(?:\/[\w.-]+)+\/?$/,
 );
+if (repository) {
+  const { hostname, pathname } = new URL(repository);
+  if (
+    (hostname === 'github.com' && !/^\/[\w.-]+\/[\w.-]+\/?$/.test(pathname)) ||
+    (hostname === 'gitlab.com' && pathname.includes('/-/'))
+  )
+    throw new Error('Use the GitHub or GitLab repository address for WATCHSESH_TEMPLATE_URL.');
+}
 const stores = {
   chrome: checkedLink(
     process.env.WATCHSESH_CHROME_STORE_URL,
