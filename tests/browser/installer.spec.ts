@@ -1,0 +1,103 @@
+import { expect, test } from '@playwright/test';
+import { execFileSync } from 'node:child_process';
+import { once } from 'node:events';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { createServer } from 'node:https';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { origin } from '../../scripts/installer/cloudflare.mjs';
+import { handler } from '../../scripts/installer/preview.mjs';
+import { fixture } from '../installer-fixture.mjs';
+
+test.use({ ignoreHTTPSErrors: true, screenshot: 'off', trace: 'off' });
+
+test('private installer handles denial, reload and site verification on a phone', async ({
+  page,
+}) => {
+  const dir = mkdtempSync(join(tmpdir(), 'installer-test-'));
+  const key = join(dir, 'key.pem');
+  const cert = join(dir, 'cert.pem');
+  execFileSync(
+    'openssl',
+    [
+      'req',
+      '-x509',
+      '-newkey',
+      'rsa:2048',
+      '-nodes',
+      '-subj',
+      '/CN=localhost',
+      '-days',
+      '1',
+      '-keyout',
+      key,
+      '-out',
+      cert,
+    ],
+    { stdio: 'ignore' },
+  );
+  const { flow, state, writes } = fixture();
+  const tls = { key: readFileSync(key), cert: readFileSync(cert) };
+  const server = createServer(tls, handler(flow));
+  server.listen(8789, '127.0.0.1');
+  try {
+    await once(server, 'listening');
+    await page.route('**/*', async (route) => {
+      const url = new URL(route.request().url());
+      if (url.origin === origin) return route.continue();
+      if (url.origin !== 'https://dash.cloudflare.com' || url.pathname !== '/oauth2/auth') {
+        return route.abort();
+      }
+      const nonce = url.searchParams.get('state');
+      if (!nonce || !/^[a-f0-9]{64}$/.test(nonce)) return route.abort();
+      return route.fulfill({
+        contentType: 'text/html',
+        body: `<form action="${origin}/callback" method="post">
+          <input type="hidden" name="state" value="${nonce}">
+          <button name="error" value="access_denied">Decline</button>
+          <button name="code" value="fixture">Approve</button></form>`,
+      });
+    });
+    await page.setViewportSize({ width: 320, height: 640 });
+    const response = await page.goto(origin);
+    expect(response?.headers()['cache-control']).toBe('no-store');
+    const press = (name: string) => page.getByRole('button', { name }).click();
+    const fits = async () => {
+      expect(await page.evaluate(() => document.body.scrollWidth <= innerWidth)).toBe(true);
+    };
+    await press('Sign in to Cloudflare');
+    await press('Decline');
+    await expect(page.getByRole('heading')).toHaveText('Setup stopped');
+    expect(writes()).toHaveLength(0);
+    await press('Sign in to Cloudflare');
+    await press('Approve');
+    await page.getByRole('textbox').fill('movie-night');
+    await press('Review setup');
+    await page.getByText('Show dashboard password').click();
+    await fits();
+    expect(writes()).toHaveLength(0);
+    await page.reload();
+    await page.getByRole('checkbox').check();
+    state.site = 'not ready';
+    await press('Create my site');
+    await expect(page.getByRole('heading')).toHaveText('Still checking your site');
+    await expect(page.getByRole('link')).toHaveCount(0);
+    await expect(page.locator('code')).toHaveCount(0);
+    await fits();
+    state.site = 'ready';
+    await press('Check again');
+    await expect(page.getByRole('link')).toHaveAttribute(
+      'href',
+      'https://watchsesh.movie-night.workers.dev/owner',
+    );
+    await fits();
+    expect(state.versions).toHaveLength(1);
+    expect(await page.evaluate(() => localStorage.length + sessionStorage.length)).toBe(0);
+    expect(page.url()).toBe(origin + '/');
+  } finally {
+    await flow.cancel();
+    server.close();
+    server.closeAllConnections();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

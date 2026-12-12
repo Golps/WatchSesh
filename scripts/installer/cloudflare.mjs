@@ -1,0 +1,307 @@
+import { randomBytes, createHash, randomInt } from 'node:crypto';
+import { stamp } from './release.mjs';
+
+const dash = 'https://dash.cloudflare.com/oauth2/';
+const base = 'https://api.cloudflare.com/client/v4/accounts/';
+const scope = 'workers-scripts.write';
+export const origin = 'https://localhost:8789';
+const callback = origin + '/callback';
+export const random = () => randomBytes(32).toString('hex');
+export const label = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
+const name = 'watchsesh';
+const classes = {
+  rooms: 'SeshRoom',
+  SERVICE_ACCESS: 'ServiceAccess',
+  REALTIME_BUDGET: 'RealtimeBudget',
+};
+
+export function authorize(client) {
+  const state = random();
+  const verifier = random();
+  const query = new URLSearchParams({
+    client_id: client,
+    redirect_uri: callback,
+    response_type: 'code',
+    response_mode: 'form_post',
+    scope,
+    state,
+    code_challenge: createHash('sha256').update(verifier).digest('base64url'),
+    code_challenge_method: 'S256',
+  });
+  return { state, verifier, url: dash + 'auth?' + query };
+}
+
+const options = { redirect: 'error', cache: 'no-store', credentials: 'omit' };
+
+export async function revoke(send, client, token) {
+  try {
+    const response = await send(dash + 'revoke', {
+      ...options,
+      method: 'POST',
+      body: new URLSearchParams({ client_id: client, token }),
+      signal: AbortSignal.timeout(8000),
+    });
+    return response.ok;
+  } catch {
+    return false;
+  }
+}
+
+export async function exchange(send, client, verifier, code) {
+  const response = await send(dash + 'token', {
+    ...options,
+    method: 'POST',
+    signal: AbortSignal.timeout(15000),
+    body: new URLSearchParams({
+      grant_type: 'authorization_code',
+      client_id: client,
+      code_verifier: verifier,
+      redirect_uri: callback,
+      code,
+    }),
+  });
+  if (!response.ok) throw new Error('Consent failed');
+  const grant = await response.json();
+  if (
+    !grant.access_token ||
+    grant.token_type?.toLowerCase() !== 'bearer' ||
+    (grant.scope !== undefined && grant.scope !== scope) ||
+    grant.refresh_token
+  ) {
+    for (const token of [grant.refresh_token, grant.access_token]) {
+      if (token) await revoke(send, client, token);
+    }
+    throw new Error('Unexpected grant');
+  }
+  return grant.access_token;
+}
+
+export class Conflict extends Error {}
+
+export function connection(send, account, token) {
+  return async (signal, path = '', method = 'GET', body, jwt) => {
+    signal.throwIfAborted();
+    const headers = { Authorization: 'Bearer ' + (jwt || token) };
+    if (body && !jwt) headers['Content-Type'] = 'application/json';
+    const response = await send(base + account + path, {
+      ...options,
+      method,
+      headers,
+      body: jwt ? body : JSON.stringify(body),
+      signal: AbortSignal.any([signal, AbortSignal.timeout(60000)]),
+    });
+    if (response.status === 409) throw new Conflict();
+    const data = await response.json();
+    if (!response.ok || data.success !== true) {
+      if (
+        method === 'GET' &&
+        response.status === 404 &&
+        data.errors?.[0]?.code === 10007 &&
+        (path === '/workers/subdomain' || path === '/workers/workers/' + name)
+      ) {
+        return null;
+      }
+      throw new Error('Cloudflare request failed');
+    }
+    if (data.result == null) throw new Error('Incomplete response');
+    return data.result;
+  };
+}
+
+export async function target(api, signal, account) {
+  const selected = await api(signal);
+  if (selected.id !== account || !selected.name) throw new Conflict();
+  const address = await api(signal, '/workers/subdomain');
+  if (address && (typeof address.subdomain !== 'string' || !label.test(address.subdomain))) {
+    throw new Conflict();
+  }
+  if (await api(signal, '/workers/workers/' + name)) throw new Conflict();
+  return { account: selected.name, current: address?.subdomain };
+}
+
+async function upload(call, release) {
+  const session = await call('/workers/scripts/' + name + '/assets-upload-session', 'POST', {
+    manifest: release.assets,
+  });
+  if (!session.jwt || !Array.isArray(session.buckets)) throw new Error('No upload session');
+  if (!session.buckets.length) return session.jwt;
+  let complete;
+  for (const bucket of session.buckets) {
+    const form = new FormData();
+    for (const hash of bucket) {
+      const file = release.contents[hash];
+      if (!/^[a-f0-9]{32}$/.test(hash) || !file) throw new Error('Unknown asset');
+      form.append(hash, new Blob([file.data], { type: file.type }), hash);
+    }
+    const result = await call('/workers/assets/upload?base64=true', 'POST', form, session.jwt);
+    if (result.jwt) complete = result.jwt;
+  }
+  if (!complete) throw new Error('Upload incomplete');
+  return complete;
+}
+
+function version(plan, release, jwt) {
+  const headers = release.headers.replace(
+    "connect-src 'self';",
+    "connect-src 'self' wss://" + plan.host + ';',
+  );
+  return {
+    annotations: { 'workers/tag': plan.tag },
+    compatibility_date: '2026-06-17',
+    main_module: 'worker.js',
+    modules: [
+      {
+        name: 'worker.js',
+        content_type: 'application/javascript+module',
+        content_base64: release.module,
+      },
+      {
+        name: '_headers',
+        content_type: 'text/plain',
+        content_base64: Buffer.from(headers).toString('base64'),
+      },
+    ],
+    assets: {
+      jwt,
+      config: {
+        not_found_handling: 'single-page-application',
+        run_worker_first: ['/parties/*', '/api/*', '/downloads/*'],
+      },
+    },
+    bindings: [
+      { name: 'ASSETS', type: 'assets' },
+      { name: 'SERVICE_ADMIN_KEY', type: 'secret_text', text: plan.password },
+      ...Object.entries(classes).map(([binding, class_name]) => ({
+        name: binding,
+        type: 'durable_object_namespace',
+        class_name,
+      })),
+      ...['ACCESS_LIMITER', 'CONNECTION_LIMITER', 'CALL_LIMITER'].map((binding, i) => ({
+        name: binding,
+        type: 'ratelimit',
+        namespace_id: String(plan.namespace + i),
+        simple: { limit: i === 1 ? 20 : 300, period: 60 },
+      })),
+    ],
+    migrations: { new_tag: 'v1', new_sqlite_classes: Object.values(classes) },
+  };
+}
+
+export function prepare(subdomain, current) {
+  if (
+    typeof subdomain !== 'string' ||
+    !label.test(subdomain) ||
+    (current && subdomain !== current)
+  ) {
+    throw new Conflict();
+  }
+  return {
+    subdomain,
+    createAddress: !current,
+    host: name + '.' + subdomain + '.workers.dev',
+    password: random(),
+    namespace: randomInt(1000000, 2000000000),
+    tag: 'watchsesh-' + random().slice(0, 32),
+  };
+}
+
+function owned(plan, worker) {
+  if (
+    !worker ||
+    !/^[a-f0-9]{32}$/.test(worker.id) ||
+    worker.name !== name ||
+    !worker.tags?.includes(plan.tag) ||
+    (plan.id && plan.id !== worker.id) ||
+    worker.subdomain?.enabled !== true ||
+    worker.subdomain.previews_enabled !== false
+  ) {
+    throw new Conflict();
+  }
+  plan.id = worker.id;
+}
+
+// Only resume the exact empty Worker reserved by this attempt. Never PUT a script by name.
+export async function install(api, signal, plan, release, show) {
+  const call = (...args) => api(signal, ...args);
+  const workers = '/workers/workers';
+  show('Checking your address');
+  let address = await call('/workers/subdomain');
+  if (!address && plan.createAddress && !plan.id) {
+    plan.started = true;
+    address = await call('/workers/subdomain', 'PUT', { subdomain: plan.subdomain });
+  }
+  if (address?.subdomain !== plan.subdomain) throw new Conflict();
+  show('Reserving your WatchSesh site');
+  let worker = await call(workers + '/' + (plan.id || name));
+  if (!worker && !plan.id) {
+    plan.started = true;
+    worker = await call(workers, 'POST', {
+      name,
+      tags: [plan.tag],
+      subdomain: { enabled: true, previews_enabled: false },
+      observability: { enabled: false },
+      logpush: false,
+    });
+  }
+  owned(plan, worker);
+  const path = workers + '/' + plan.id;
+  const versions = path + '/versions';
+  const list = await call(versions + '?per_page=2');
+  if (!Array.isArray(list)) throw new Error('Unknown version state');
+  if (list.length) {
+    if (list.length !== 1 || list[0].annotations?.['workers/tag'] !== plan.tag) {
+      throw new Conflict();
+    }
+    return;
+  }
+  if (plan.submitted || worker.deployed_on) throw new Error('Waiting for deployment');
+  show('Uploading the site and extensions');
+  const jwt = await upload(call, release);
+  show('Setting up private rooms');
+  const fresh = await call(path);
+  owned(plan, fresh);
+  if (fresh.deployed_on || (await call(versions + '?per_page=2')).length !== 0) {
+    throw new Conflict();
+  }
+  if ((await call('/workers/subdomain'))?.subdomain !== plan.subdomain) throw new Conflict();
+  // A lost response may hide an accepted write. From here, retries only reconcile and verify.
+  signal.throwIfAborted();
+  plan.submitted = true;
+  const created = await call(versions + '?deploy=true', 'POST', version(plan, release, jwt));
+  if (!created.id) throw new Error('Unconfirmed version');
+}
+
+export async function verify(send, signal, host) {
+  const read = async (path, html = false) => {
+    signal.throwIfAborted();
+    const res = await send('https://' + host + path, {
+      ...options,
+      signal: AbortSignal.any([signal, AbortSignal.timeout(8000)]),
+    });
+    if (!res.ok) throw new Error('Site unavailable');
+    return html ? res.text() : res.json();
+  };
+  const info = await read('/api/instance');
+  const access = await read('/api/access');
+  const build = await read('/api/extension/build');
+  const file = await read('/downloads/build.json');
+  if (
+    info.app !== 'WatchSesh' ||
+    info.edition !== 'community' ||
+    info.protocol !== 1 ||
+    info.admission !== 'invite-only' ||
+    info.guestAccess !== 'room-code' ||
+    info.calls !== false ||
+    access.allowed !== true ||
+    access.mode !== 'private' ||
+    access.callsEnabled !== false ||
+    build.commit !== stamp.commit ||
+    build.time !== stamp.time ||
+    file.commit !== stamp.commit ||
+    file.time !== stamp.time ||
+    file.edition !== stamp.edition ||
+    !(await read('/owner', true)).includes('id="owner-auth"')
+  ) {
+    throw new Error('Site not ready');
+  }
+}

@@ -1,0 +1,76 @@
+const escape = (value) =>
+  value.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
+
+function button(text, action, style = 'raised tomato') {
+  return `<button class="${style}" name="action" value="${action}">${text}</button>`;
+}
+
+function contents(view) {
+  const { stage, message, account, current, host, password, url } = view;
+  const cancel = '<form method="post">' + button('Cancel setup', 'cancel', 'quiet') + '</form>';
+  if (stage === 'confirm') {
+    const address = current
+      ? '<strong>watchsesh.' + current + '.workers.dev</strong>'
+      : `<label>Choose your Cloudflare address
+          <input name="address" required maxlength="63" pattern="[a-z0-9](?:[a-z0-9\\-]*[a-z0-9])?"
+            autocapitalize="none" autocomplete="off" placeholder="movie-club" />
+          <small>Use lowercase letters, numbers and hyphens. Your choice also sets the
+          workers.dev address for this Cloudflare account.</small></label>`;
+    return `<h1>Where will you host?</h1>
+      <p>Your Cloudflare account is <strong>${escape(account)}</strong>.</p>
+      <form method="post">${address}${button('Review setup', 'choose')}</form>${cancel}`;
+  }
+  if (stage === 'save') {
+    return `<h1>Save your password</h1>
+      <p>Use it to open your host dashboard. Only share room invites with friends.</p>
+      <details><summary>Show dashboard password</summary><code>${password}</code></details>
+      <p>You’re creating <strong>${host}</strong> in ${escape(account)}.
+      ${current ? '' : 'This also registers your new Cloudflare address.'}</p>
+      <form method="post"><label><input type="checkbox" name="saved" required /> I saved my password</label>
+      ${button('Create my site', 'install')}</form>${cancel}`;
+  }
+  if (stage === 'ready') {
+    return `<h1>Your site is ready</h1><p><strong>${host}</strong></p>
+      <p>Bookmark your site, unlock the dashboard with the password you saved and choose a
+      video. Send friends the room invite.</p>
+      <a class="raised tomato" href="${url}" rel="noreferrer">Open host dashboard</a>`;
+  }
+  if (stage === 'busy' || stage === 'stopping') {
+    return `<h1 role="status">${message || 'Stopping setup'}</h1>
+      <p>Keep this tab open. We’ll check your site before you open it.</p>
+      ${stage === 'busy' ? cancel : ''}`;
+  }
+  if (stage === 'checking' || stage === 'retry') {
+    return `<h1>${stage === 'retry' ? 'Setup paused' : 'Still checking your site'}</h1>
+      <p>${message}</p><p>${host}</p>
+      <form method="post">${button(stage === 'retry' ? 'Retry setup' : 'Check again', 'install')}</form>
+      ${cancel}`;
+  }
+  if (stage === 'waiting') {
+    return (
+      '<h1>Waiting for Cloudflare</h1><p>Finish signing in or cancel to try again.</p>' + cancel
+    );
+  }
+  return `<h1>${message ? 'Setup stopped' : 'Host your movie nights'}</h1>
+    ${message ? '<p role="alert">' + message + '</p>' : ''}
+    <p>Get a WatchSesh link for your group. Guests just need your invite. This preview
+    includes synchronized playback and chat.</p>
+    <p>Choose only the test account. Cloudflare’s permission can edit any Worker there.
+    We’ll ask before creating your site and request revocation when setup ends.</p>
+    <form method="post">${button('Sign in to Cloudflare', 'start')}</form>`;
+}
+
+export function page(view) {
+  const busy = ['busy', 'stopping'].includes(view.stage);
+  return `<!doctype html>
+<html lang="en"><head>
+  <meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" />
+  ${busy ? '<meta http-equiv="refresh" content="2" />' : ''}
+  <title>Set up WatchSesh</title>
+  <link rel="stylesheet" href="/brand.css" /><link rel="stylesheet" href="/setup.css" />
+</head><body><main>
+  <header><img alt="" src="/mark.svg" width="40" height="30" />WatchSesh · Private preview</header>
+  ${view.warning ? '<p role="alert">Check connected apps in Cloudflare. We could not confirm revocation.</p>' : ''}
+  ${contents(view)}
+</main></body></html>`;
+}
