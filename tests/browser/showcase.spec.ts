@@ -294,14 +294,15 @@ test('homepage robots share one reply, change TV scenes and pause', async ({ pag
   await expect(bots.locator('.bot-bubble.is-on')).toHaveCount(1);
   await button('Change TV scene').click();
   await expect(bots).toHaveAttribute('data-sighting', /\S/);
-  const samples = () => page.evaluate(() =>
-    (window as Window & { robotFrames: { at: number; draws: number }[] }).robotFrames,
-  );
+  const samples = () =>
+    page.evaluate(
+      () => (window as Window & { robotFrames: { at: number; draws: number }[] }).robotFrames,
+    );
   await expect.poll(async () => (await samples()).length).toBeGreaterThan(6);
   await button('Pause robots').click();
   const frames = await samples();
   const recent = frames.slice(2);
-  const calls = recent.map((frame) => frame.draws).sort((a, b) => a - b);
+  const calls = recent.map((frame) => frame.draws).toSorted((a, b) => a - b);
   const typical = calls[Math.floor(calls.length / 2)]!;
   const duration = recent.at(-1)!.at - recent[0]!.at;
   console.log('Robot scene', { typical, frames: recent.length, duration });
