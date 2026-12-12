@@ -641,6 +641,7 @@ export function startBots(stage: HTMLElement): void {
   /* ---------- Taps ---------- */
   const hello = new Map(bots.map((b) => [b, bag(HELLO[b.name as keyof typeof HELLO])]));
   const notice = new Map(bots.map((b) => [b, bag(NOTICE[b.name as keyof typeof NOTICE])]));
+  const repeat = new Map(bots.map((b) => [b, bag(AGAIN[b.name as keyof typeof AGAIN])]));
   let lastTap: Bot | null = null;
   function boop(bot: Bot): void {
     // Quick taps on the same bot build into a little bit of their own.
@@ -650,7 +651,6 @@ export function startBots(stage: HTMLElement): void {
     bot.boopAt = time;
     hop(bot, 2.6 + Math.min(streak - 1, 3) * 0.2);
     bot.look = 'camera';
-    const again = AGAIN[bot.name as keyof typeof AGAIN];
     if (streak === 1) {
       setExpr(bot, 'happy', 1.4);
       say1(bot, hello.get(bot)!, 1.5);
@@ -666,11 +666,18 @@ export function startBots(stage: HTMLElement): void {
         });
       }
     } else {
-      const line = again[streak - 2] ?? hello.get(bot)!();
-      say(bot, line, 1.4);
+      say1(bot, repeat.get(bot)!, 1.4);
       // Mo gets drier the more you tap; the others just get happier.
       setExpr(bot, bot === mo && streak >= 3 && streak <= 5 ? 'sleepy' : 'happy', 1.4);
-      if (bot === bun && streak === 3) popKernel();
+      if (bot === bun && streak % 3 === 0) popKernel();
+      if (streak % 5 === 0) {
+        syncPulse = 1;
+        for (const friend of others(bot)) {
+          friend.look = bot;
+          later(rand(0.14, 0.5), () => hop(friend, 1.7));
+          later(1.7, () => (friend.look = 'tv'));
+        }
+      }
     }
     later(1.8, () => {
       if (bot.look === 'camera' && time - bot.boopAt >= 1.7) bot.look = 'tv';
@@ -878,16 +885,20 @@ export function startBots(stage: HTMLElement): void {
     later(4.6, () => lookAll('tv'));
     return 5;
   }
+  const greeter = bag(bots);
   function helloBeat(): number {
+    const first = greeter();
+    const second = pick(others(first));
+    const third = others(first, second)[0]!;
     lookAll('camera');
-    later(0.2, () => say(pip, 'psst', 1.2));
-    later(1.0, () => say(bun, 'hey, you!', 1.3));
-    later(1.9, () => {
-      say1(mo, moment.hello, 1.5);
+    later(0.1, () => say1(first, hello.get(first)!, 1.3));
+    later(1.5, () => say1(second, notice.get(second)!, 1.3));
+    later(2.9, () => {
+      say1(third, moment.hello, 1.5);
       for (const b of bots) setExpr(b, 'happy', 1.6);
     });
-    later(3.6, () => lookAll('tv'));
-    return 4;
+    later(4.5, () => lookAll('tv'));
+    return 4.8;
   }
   const games = {
     twist: twistBeat,
@@ -1109,7 +1120,6 @@ export function startBots(stage: HTMLElement): void {
       bubble.el.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px)`;
     }
   }
-
 
   // Paint more often for a tap, but avoid tracking a 120 Hz display at idle.
   const clock = new FrameClock();

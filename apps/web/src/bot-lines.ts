@@ -79,11 +79,50 @@ export const HELLO: Record<Cast, string[]> = {
   ],
 };
 
-/** Tapping the same bot again quickly. Each line is the next tap in a row. */
+/** A fast second tap gets a new response, even between separate visits to a bot. */
 export const AGAIN: Record<Cast, string[]> = {
-  pip: ['again!', 'wheee!', 'higher!', 'one more!', 'best game ever'],
-  bun: ['hehe, stop', 'careful, snacks!', 'oops, popcorn', 'ok ok, hi!', 'you win'],
-  mo: ['yes?', 'still here', "I'm watching...", 'ok, last one', '...fine. boop.'],
+  pip: [
+    'again!',
+    'wheee!',
+    'higher!',
+    'one more!',
+    'best game ever',
+    'launch me!',
+    'I can fly!',
+    'my turn to tap!',
+    'did I get air?',
+    'boing boing!',
+    'to the moon!',
+    'watch me land!',
+  ],
+  bun: [
+    'hehe, stop',
+    'catch the snacks!',
+    'oops, popcorn',
+    'ok ok, hi!',
+    'you win',
+    'hold the bowl!',
+    'save the butter!',
+    'easy, chef!',
+    'pop goes Bun!',
+    'need a refill',
+    'salty or sweet?',
+    'last kernel!',
+  ],
+  mo: [
+    'yes?',
+    'still here',
+    "I'm watching...",
+    'ok, last one',
+    '...fine. boop.',
+    'you again.',
+    'is this a test?',
+    'I felt that.',
+    'nice aim.',
+    'gravity works.',
+    'my good side.',
+    'secret handshake?',
+  ],
 };
 
 /** Another bot noticing the tap. */
