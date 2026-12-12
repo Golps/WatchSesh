@@ -50,6 +50,16 @@ async function openPopup(page: Page, id: string): Promise<void> {
   await expect(page.getByText('Invite code')).toBeVisible();
 }
 
+async function openChat(page: Page, id: string): Promise<void> {
+  await page.goto(`chrome-extension://${id}/chat.html`);
+  await page.evaluate(() => {
+    window.postMessage(
+      { source: 'watchsesh-page', controlled: true, docked: true, watchPage: true },
+      '*',
+    );
+  });
+}
+
 test('the popup opens with nothing lit and keeps host settings in one dialog', async () => {
   await withExtension(async (context, id) => {
     await saveSettings(context, id, { sesh: sesh('m1') });
@@ -124,13 +134,7 @@ test('a full room keeps chat usable and every profile reachable', async () => {
 
     // Drive the packaged chat with a watch page's presentation flags, without a live room.
     await page.setViewportSize({ width: 270, height: 420 });
-    await page.goto(`chrome-extension://${id}/chat.html`);
-    await page.evaluate(() => {
-      window.postMessage(
-        { source: 'watchsesh-page', controlled: true, docked: true, watchPage: true },
-        '*',
-      );
-    });
+    await openChat(page, id);
     const input = page.getByRole('textbox', { name: 'Message' });
     await input.fill('Keep my draft');
     const everyone = page.getByRole('button', { name: /Show everyone in this sesh/ });
@@ -148,5 +152,69 @@ test('a full room keeps chat usable and every profile reachable', async () => {
     await expect(people).toHaveCount(0);
     await expect(input).toHaveValue('Keep my draft');
     await expect(input).toBeInViewport();
+  });
+});
+
+test('session theme and profile actions stay accessible in a narrow, short chat', async () => {
+  await withExtension(async (context, id) => {
+    await saveSettings(context, id, { sesh: sesh('m1'), theme: 'dark' });
+    const page = await context.newPage();
+    await page.setViewportSize({ width: 270, height: 380 });
+    await openChat(page, id);
+    const settings = page.getByRole('button', { name: 'Session settings' });
+    await settings.click();
+    const tray = page.getByRole('dialog', { name: 'Session settings' });
+    const light = tray.getByRole('radio', { name: 'Light' });
+    const dark = tray.getByRole('radio', { name: 'Dark' });
+    await expect(dark).toBeChecked();
+    await dark.press('ArrowLeft');
+    await expect(light).toBeChecked();
+    await expect(light).toBeFocused();
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
+    await dark.click();
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+    await tray.getByRole('button', { name: 'Leave sesh' }).scrollIntoViewIfNeeded();
+    await expect(tray.getByRole('button', { name: 'Close' })).toBeInViewport();
+    expect(await tray.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+    await tray.press('Escape');
+    await expect(settings).toBeFocused();
+
+    const edit = page.getByRole('button', { name: 'Edit your profile' });
+    await edit.click();
+    const profile = page.getByRole('dialog', { name: 'Your profile' });
+    await expect(profile.getByLabel('Display name')).toBeFocused();
+    const cancel = profile.getByRole('button', { name: 'Cancel' });
+    const save = profile.getByRole('button', { name: 'Save' });
+    await expect(cancel).toBeInViewport();
+    await expect(save).toBeInViewport();
+    await profile.getByRole('button', { name: 'Star', exact: true }).click();
+    const colors = profile.getByRole('button', { name: 'Choose color' });
+    await colors.click();
+    const hex = profile.getByLabel('Hex color');
+    await hex.fill('#bad');
+    await expect(save).toBeDisabled();
+    await colors.click();
+    await expect(save).toBeEnabled();
+    await expect(hex).toHaveCount(0);
+
+    for (const width of [270, 360]) {
+      await page.setViewportSize({ width, height: 380 });
+      await expect(cancel).toBeInViewport();
+      await expect(save).toBeInViewport();
+      const fits = await profile.locator('.profile-fields').evaluate((el) => {
+        return el.scrollWidth <= el.clientWidth && el.scrollHeight > el.clientHeight;
+      });
+      expect(fits).toBe(true);
+      const bounds = (await profile.boundingBox())!;
+      const left = (await cancel.boundingBox())!;
+      const right = (await save.boundingBox())!;
+      expect(left.width).toBeCloseTo(right.width, 0);
+      expect(left.x - bounds.x).toBeCloseTo(bounds.x + bounds.width - right.x - right.width, 0);
+    }
+    await cancel.click();
+    await expect(edit).toBeFocused();
+    await edit.click();
+    await profile.press('Escape');
+    await expect(edit).toBeFocused();
   });
 });

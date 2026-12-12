@@ -177,9 +177,6 @@
                 <p>Pause, rewind or send a message. Watch how the room responds.</p>
               </div>
               <div class="demo-actions">
-                <button type="button" class="demo-open button button-small" hidden>
-                  Show chat
-                </button>
                 <button type="button" class="demo-motion button button-small" hidden>
                   Pause demo
                 </button>
@@ -189,7 +186,7 @@
               </div>
             </div>
             <div class="demo-stage">
-              <div class="demo-player">
+              <div class="demo-player" role="group" aria-label="Movie player" tabindex="-1">
                 <video
                   class="demo-show"
                   data-src="/media/tears-of-steel-e21563e57d4d.mp4"
@@ -204,21 +201,20 @@
                 <button type="button" class="demo-tap button button-accent" hidden>
                   Play the demo
                 </button>
-                <div class="demo-controls" hidden>
-                  <button type="button" class="demo-play" aria-label="Pause movie">
-                    <svg class="icon-fill demo-icon-pause" viewBox="0 0 24 24" aria-hidden="true">
-                      <path d="M5 3h5v18H5zm9 0h5v18h-5z" />
-                    </svg>
-                    <svg class="icon-fill demo-icon-play" viewBox="0 0 24 24" aria-hidden="true">
-                      <path d="M5 3v18l16-9Z" />
-                    </svg>
-                  </button>
-                  <button type="button" class="demo-back" aria-label="Rewind 5 seconds">
-                    <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
-                      <path d="M4 9a9 9 0 1 1 0 6m0-12v6h6" />
-                      <path d="M14 9h-4v3h2a2 2 0 1 1-2 3" />
-                    </svg>
-                  </button>
+                <button
+                  type="button"
+                  class="demo-open quiet"
+                  aria-label="Show chat"
+                  aria-controls="demo-chat"
+                  title="Show chat"
+                  hidden
+                >
+                  <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+                    <path d="M20.5 13.5a5 5 0 0 1-5 5H11L5.5 22v-4.1a5 5 0 0 1-2.5-4.4v-6a5 5 0 0 1 5-5h7.5a5 5 0 0 1 5 5z" />
+                    <path d="M7.5 8.5H16m-8.5 4h5" />
+                  </svg>
+                </button>
+                <div class="demo-controls" role="group" aria-label="Movie controls" hidden>
                   <input
                     class="demo-track"
                     type="range"
@@ -228,10 +224,37 @@
                     step="0.1"
                     value="0"
                   />
-                  <span class="demo-time mono">0:00</span>
+                  <div class="demo-transport">
+                    <button type="button" class="demo-play quiet" aria-label="Pause movie" aria-keyshortcuts="K">
+                      <svg class="icon-fill demo-icon-pause" viewBox="0 0 24 24" aria-hidden="true">
+                        <rect x="5" y="3" width="5" height="18" rx="1" />
+                        <rect x="14" y="3" width="5" height="18" rx="1" />
+                      </svg>
+                      <svg class="icon-fill demo-icon-play" viewBox="0 0 24 24" aria-hidden="true">
+                        <path d="M5 3.6Q5 2 6.5 2.8l14 8.3q1.5.9 0 1.8l-14 8.3Q5 22 5 20.4Z" />
+                      </svg>
+                    </button>
+                    <button type="button" class="demo-back quiet" aria-label="Rewind 5 seconds" title="Rewind 5 seconds">
+                      <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+                        <path d="M4 8a9 9 0 1 1-.5 7M4 3v5h5"/>
+                        <path d="M14 9.5h-4v3h2.2a2 2 0 1 1-1.9 3" stroke-width="1.5"/>
+                      </svg>
+                    </button>
+                    <button type="button" class="demo-forward quiet" aria-label="Forward 5 seconds" title="Forward 5 seconds">
+                      <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+                        <path d="M20 8a9 9 0 1 0 .5 7M20 3v5h-5"/>
+                        <path d="M14 9.5h-4v3h2.2a2 2 0 1 1-1.9 3" stroke-width="1.5"/>
+                      </svg>
+                    </button>
+                    <span class="demo-clock">
+                      <span class="demo-time">0:00</span> / <span class="demo-duration">–:––</span>
+                    </span>
+                    <span class="demo-title" aria-hidden="true">Tears of Steel</span>
+                  </div>
                 </div>
               </div>
               <iframe
+                id="demo-chat"
                 class="demo-chat"
                 title="WatchSesh chat"
                 allow="camera 'none'; microphone 'none'"
@@ -744,68 +767,98 @@
         </section>
       </section>
 
-      <section
-        id="host"
-        class="view container owner-panel hosting"
-        aria-labelledby="host-title"
-        hidden
-      >
-        <header class="section-head">
+      <section id="host" class="view container hosting" aria-labelledby="host-title" hidden>
+        <header class="host-welcome">
           <h1 id="host-title" tabindex="-1">Host your <span>own.</span></h1>
           <p class="lede">
-            Give your group one address for every movie night. Only you need a Cloudflare account.
+            Set up your own WatchSesh site once. Then pick a video and invite up to nine friends
+            whenever you like.
           </p>
+          <div class="host-art" aria-hidden="true"></div>
+          <div class="host-start" data-host-start hidden>
+            <a
+              class="button button-accent"
+              data-deploy
+              target="_blank"
+              rel="noopener noreferrer"
+              aria-describedby="host-new-tab"
+            >
+              Set up with Cloudflare <span aria-hidden="true">↗</span>
+            </a>
+            <span class="sr-only" id="host-new-tab">Opens in a new tab</span>
+            <p>You’ll need Cloudflare and either GitHub or GitLab. Your friends won’t.</p>
+          </div>
         </header>
+
         <div class="host-guide">
-          <div class="card">
-            <h2>Set up once on Cloudflare</h2>
-            <ol class="host-steps" data-template-copy hidden>
+          <h2>Need a hand?</h2>
+          <details id="host-walkthrough" data-template-copy hidden>
+            <summary>What do I fill in on Cloudflare?</summary>
+            <ol>
               <li>
-                Sign in to Cloudflare, connect GitHub or GitLab, and choose a name for your copy.
+                Sign in to Cloudflare. Connect GitHub or GitLab to save your copy of WatchSesh.
+                Choose a name for your site and leave the project directory at the default.
               </li>
               <li>
-                <code>SERVICE_ADMIN_KEY</code> is the password for your WatchSesh dashboard.
-                Generate a random 32-character password in your password manager, save it, and paste
-                it into that field.
+                Use a password manager to generate and save a new password of 32 random letters
+                and numbers. Paste it into <code>SERVICE_ADMIN_KEY</code>. This is your private
+                dashboard password. Never share it with guests.
               </li>
               <li>
-                Confirm deployment. Cloudflare builds the site and gives you an address ending in
-                <code>workers.dev</code>.
+                Choose <strong>Deploy</strong>. When Cloudflare finishes, bookmark your new site.
+                Its address usually ends in <code>workers.dev</code>.
               </li>
             </ol>
-            <a class="button button-accent" data-deploy hidden
-              >Deploy to Cloudflare <span aria-hidden="true">↗</span></a
-            >
-            <details id="host-local">
-              <summary>Prefer the command line?</summary>
+          </details>
+          <details>
+            <summary>How do I invite my friends?</summary>
+            <div>
               <p>
-                Follow the
+                On your new site, open <strong>Host dashboard</strong> and paste your saved
+                password into <strong>Owner key</strong>. Choose <strong>Create a room</strong>
+                and pick a video. Connect your video first to be the host.
+              </p>
+              <p>
+                Send friends the invite link. If you send just the room code, include your site
+                address too. Guests can chat in a browser or install the extension to watch in sync.
+              </p>
+            </div>
+          </details>
+          <details>
+            <summary>What will it cost?</summary>
+            <div>
+              <p>
+                Playback and chat use your Cloudflare plan. Check your
+                <a href="https://developers.cloudflare.com/workers/platform/pricing/" rel="noreferrer"
+                  >plan limits</a
+                >
+                before you start. Everyone needs their own access to the video.
+              </p>
+              <p>
+                Voice and video calls are off by default. They need
+                <a
+                  href="https://github.com/Golps/WatchSesh/blob/main/docs/self-hosting.md#optional-voice-and-video"
+                  rel="noreferrer"
+                  >extra setup</a
+                >
+                and can add to your Cloudflare bill.
+              </p>
+            </div>
+          </details>
+          <details id="host-local" open>
+            <summary>Other ways to set up</summary>
+            <div>
+              <p>
+                Prefer the command line? Follow the
                 <a
                   href="https://github.com/Golps/WatchSesh/blob/main/docs/self-hosting.md#manual-deployment-and-local-development"
                   rel="noreferrer"
                   >manual deployment guide</a
-                >
-                to build and deploy from a terminal.
+                >.
               </p>
               <a class="text-link" data-source hidden>View the source</a>
-            </details>
-          </div>
-          <div class="card">
-            <img src="/images/bots-light.webp" alt="" width="432" height="288" loading="lazy" />
-            <h2>Start your first room</h2>
-            <p>
-              Open the address Cloudflare gave you and bookmark it. Choose
-              <strong>Host dashboard</strong>, unlock it with your saved password, and pick a video.
-            </p>
-            <p>
-              Send friends the room invite link. If you share just the room code, include your site
-              address too. Guests can chat in the browser or install the extension to watch in sync.
-            </p>
-            <p class="help">
-              This setup includes playback and text chat. Voice and video calls need additional
-              Cloudflare setup.
-            </p>
-          </div>
+            </div>
+          </details>
         </div>
       </section>
 

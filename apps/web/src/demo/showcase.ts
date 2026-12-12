@@ -10,6 +10,7 @@ import {
 } from '../../../extension/src/overlay/frame-messages';
 import { installHost, type CallFeed } from './host';
 import { DemoPlayback } from './playback';
+import { movieControls } from './movie-controls';
 import { stillCams } from './still-cams';
 import { DemoScenarios, type DemoAction } from './scenarios';
 
@@ -36,9 +37,6 @@ export async function startShowcase(stage: HTMLElement): Promise<void> {
   const tap = find<HTMLButtonElement>('.demo-tap');
   const motion = find<HTMLButtonElement>('.demo-motion');
   const restart = find<HTMLButtonElement>('.demo-restart');
-  const scrub = find<HTMLInputElement>('.demo-track');
-  const clock = find('.demo-time');
-  const play = find<HTMLButtonElement>('.demo-play');
   const reveal = find<HTMLButtonElement>('.demo-open');
   const controls = find('.demo-controls');
   const tools = find('.demo-tools');
@@ -77,7 +75,6 @@ export async function startShowcase(stage: HTMLElement): Promise<void> {
   let clipTime = 0;
   let seeking = false;
   let seekVersion = 0;
-  let dragging = false;
   let desiredPlay = true;
   const timers: { due: number; run: () => void }[] = [];
   const schedule = (ms: number, run: () => void) => timers.push({ due: now + ms, run });
@@ -102,6 +99,14 @@ export async function startShowcase(stage: HTMLElement): Promise<void> {
   const cameras = made ?? stillCams();
   const { cams } = cameras;
   const playback = new DemoPlayback(video, OFFSET, unavailable, needsTap);
+  const { paintClock, setPlayback, stopDragging } = movieControls(video, {
+    toggle() {
+      void command(!desiredPlay);
+      if (active.size) describe();
+      else note.textContent = '';
+    },
+    seek: (seconds) => void command(desiredPlay, seconds),
+  });
   function unavailable(): void {
     if (closed) return;
     closed = true;
@@ -221,10 +226,7 @@ export async function startShowcase(stage: HTMLElement): Promise<void> {
     const line = room.timeline;
     const paused = seeking || line.rate === 0 || line.at > now;
     if (paused !== playback.paused) playback.setPaused(paused);
-    // A deliberate pause during a wait must override the scheduled resume.
-    play.classList.toggle('is-paused', !desiredPlay);
-    const label = desiredPlay ? 'Pause movie' : 'Play movie';
-    if (play.getAttribute('aria-label') !== label) play.setAttribute('aria-label', label);
+    setPlayback(desiredPlay, paused);
   }
   async function command(playing: boolean, target?: number): Promise<void> {
     if (closed || frozen) return;
@@ -386,7 +388,8 @@ export async function startShowcase(stage: HTMLElement): Promise<void> {
     timers.length = 0;
     note.textContent = '';
     desiredPlay = true;
-    inCall = callChosen = seeking = dragging = false;
+    inCall = callChosen = seeking = false;
+    stopDragging();
     clipTime = 0;
     feed.speaking = [];
     buttons.forEach((button) => {
@@ -443,14 +446,6 @@ export async function startShowcase(stage: HTMLElement): Promise<void> {
     introduce();
   }
 
-  function paintClock(): void {
-    if (dragging) return;
-    const seconds = Math.floor(video.currentTime);
-    const display = '0:' + String(seconds).padStart(2, '0');
-    if (clock.textContent !== display) clock.textContent = display;
-    const value = Math.round(video.currentTime * 10) / 10;
-    if (scrub.valueAsNumber !== value) scrub.valueAsNumber = value;
-  }
   function tick(stamp: number): void {
     if (!running) return;
     const elapsed = Math.max(0, Math.min(250, stamp - last));
@@ -498,7 +493,7 @@ export async function startShowcase(stage: HTMLElement): Promise<void> {
   function pauseDemo(paused: boolean): void {
     frozen = paused;
     motion.textContent = paused ? 'Resume demo' : 'Pause demo';
-    controls.inert = tools.inert = chat.inert = reveal.inert = paused;
+    controls.inert = tools.inert = chat.inert = paused;
     sync();
   }
   motion.addEventListener('click', () => pauseDemo(!frozen));
@@ -534,31 +529,6 @@ export async function startShowcase(stage: HTMLElement): Promise<void> {
     playback.tapToPlay();
     made?.tapToPlay();
   });
-  play.addEventListener('click', () => {
-    void command(!desiredPlay);
-    if (active.size) describe();
-    else note.textContent = '';
-  });
-  find('.demo-back').addEventListener(
-    'click',
-    () => void command(desiredPlay, Math.max(0, video.currentTime - 5)),
-  );
-  video.addEventListener('loadedmetadata', () => {
-    if (Number.isFinite(video.duration)) scrub.max = String(video.duration);
-  });
-  scrub.addEventListener('input', () => {
-    dragging = true;
-    clock.textContent = '0:' + String(Math.floor(scrub.valueAsNumber)).padStart(2, '0');
-  });
-  scrub.addEventListener('change', () => {
-    dragging = false;
-    void command(desiredPlay, Math.min(scrub.valueAsNumber, Number(scrub.max) - 0.1));
-  });
-  const stopDragging = () => {
-    dragging = false;
-  };
-  scrub.addEventListener('pointercancel', stopDragging);
-  scrub.addEventListener('blur', stopDragging);
   for (const button of buttons) {
     button.dataset.label = button.textContent!.trim();
     button.addEventListener('click', () => experiment(button.dataset.case!));
@@ -585,8 +555,11 @@ export async function startShowcase(stage: HTMLElement): Promise<void> {
   window.addEventListener('message', (event) => {
     const layout = readLayout(event, chat);
     if (layout?.kind === 'panel' || layout?.kind === 'launcher') {
+      const focused = document.activeElement;
       reveal.hidden = layout.kind === 'panel';
       box.classList.toggle('chat-closed', !reveal.hidden);
+      if (focused === chat && !reveal.hidden) reveal.focus();
+      if (focused === reveal && reveal.hidden && !chat.inert) chat.focus();
     }
     const drag = readGesture(event, chat);
     if (!drag || !box.clientWidth) return;

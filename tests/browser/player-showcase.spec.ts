@@ -1,0 +1,76 @@
+import { expect, test, type Page } from '@playwright/test';
+
+async function playClip(page: Page): Promise<void> {
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await page.goto('/#inside');
+  const film = page.locator('.demo-show');
+  await film.scrollIntoViewIfNeeded();
+  await expect.poll(() => film.evaluate((v: HTMLVideoElement) => v.currentTime), {
+    timeout: 20_000,
+  }).toBeGreaterThan(0.2);
+}
+
+test('movie controls fade, wake for keyboard focus and preserve a deliberate pause when seeking', async ({ page }) => {
+  await playClip(page);
+  const controls = page.locator('.demo-controls');
+  const film = page.locator('.demo-show');
+  const slider = controls.getByRole('slider', { name: 'Seek in clip' });
+  const button = (name: string) => controls.getByRole('button', { name, exact: true });
+  await page.mouse.move(0, 0);
+  await expect(controls).toHaveCSS('opacity', '0', { timeout: 10_000 });
+  await expect(controls).toHaveCSS('pointer-events', 'none');
+  await slider.focus();
+  await expect(controls).toHaveCSS('opacity', '1');
+  await slider.press('k');
+  await expect(button('Play movie')).toBeVisible();
+  await expect(film).toHaveJSProperty('paused', true);
+  await slider.press('Home');
+  await expect(controls.locator('.demo-time')).toHaveText('0:00');
+  await button('Forward 5 seconds').click();
+  await expect(controls.locator('.demo-time')).toHaveText('0:05');
+  await expect(controls.locator('.demo-duration')).toHaveText(/\d+:\d\d/);
+  await expect(film).toHaveJSProperty('paused', true);
+  await button('Rewind 5 seconds').click();
+  await expect(controls.locator('.demo-time')).toHaveText('0:00');
+  await button('Play movie').press('Space');
+  await expect(film).toHaveJSProperty('paused', false);
+  await page.getByRole('button', { name: 'Buffering', exact: true }).click();
+  await expect(film).toHaveJSProperty('paused', true);
+  await expect(controls).toHaveCSS('opacity', '1');
+  await expect(button('Pause movie')).toBeVisible();
+});
+
+test.describe('small touch player', () => {
+  test.use({ hasTouch: true, viewport: { width: 320, height: 640 } });
+
+  test('a tap wakes controls and the chat shortcut remains on the film after they fade', async ({ page }) => {
+    await playClip(page);
+    const player = page.locator('.demo-player');
+    const panel = page.frameLocator('.demo-chat');
+    await panel.getByRole('button', { name: 'Hide chat' }).tap();
+    const open = player.getByRole('button', { name: 'Show chat' });
+    await expect(open).toBeVisible();
+    await player.scrollIntoViewIfNeeded();
+    const controls = player.locator('.demo-controls');
+    await expect(controls).toHaveCSS('opacity', '0', { timeout: 10_000 });
+    await expect(open).toBeInViewport();
+    await player.tap({ position: { x: 48, y: 42 } });
+    await expect(controls).toHaveCSS('opacity', '1');
+    await expect(player.locator('.demo-show')).toHaveJSProperty('paused', false);
+    expect(await controls.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+    await open.press('Enter');
+    await expect(panel.getByRole('textbox', { name: 'Message', exact: true })).toBeVisible();
+  });
+});
+
+test('the chat shortcut still works without a playable movie', async ({ page }) => {
+  await page.route('**/media/tears-of-steel-*.mp4', (route) => route.abort());
+  await page.goto('/#inside');
+  const panel = page.frameLocator('.demo-chat');
+  await expect(page.locator('.demo-status')).toContainText('Playback unavailable', { timeout: 20_000 });
+  await panel.getByRole('button', { name: 'Hide chat' }).press('Enter');
+  const open = page.locator('.demo-player').getByRole('button', { name: 'Show chat' });
+  await expect(open).toBeFocused();
+  await open.press('Enter');
+  await expect(panel.getByRole('textbox', { name: 'Message', exact: true })).toBeVisible();
+});

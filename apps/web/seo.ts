@@ -151,13 +151,27 @@ export function seoArtifacts(indexable: boolean, headers: string, origin: string
   };
 }
 
-export function seoPlugin(origin: string): Plugin {
+export function seoPlugin(origin: string, repository = ''): Plugin {
   const indexable = process.env.WATCHSESH_INDEXABLE !== 'false';
   return {
     name: 'watchsesh-seo',
     transformIndexHtml(html, { path }) {
       // The embedded demo frames already declare their own titles and noindex.
       if (path.startsWith('/demo/')) return html;
+      // Keep the setup guide usable even if the app script never loads. The repository
+      // was validated in vite.config.ts. Builds without a template show the manual guide.
+      if (repository) {
+        const deploy =
+          'https://deploy.workers.cloudflare.com/?url=' + encodeURIComponent(repository);
+        html = html
+          .replace(/(data-host-start|data-template-copy)(?:="")?\s+hidden(?:="")?/g, '$1')
+          .replace(/data-deploy(?:="")?/, `data-deploy href="${deploy}"`)
+          .replace(
+            /data-source(?:="")?\s+hidden(?:="")?/,
+            `data-source href="${escape(repository)}"`,
+          )
+          .replace(/id="host-local"\s+open(?:="")?/, 'id="host-local"');
+      }
       return renderSeo(html, '/', indexable, origin);
     },
     async writeBundle(options) {

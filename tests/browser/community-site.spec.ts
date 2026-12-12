@@ -24,15 +24,26 @@ for (const width of [390, 1280]) {
       await page.locator('.host-own').click();
       await expect(page.getByRole('heading', { name: 'Host your own.' })).toBeVisible();
       await expect(page.locator('#host-local summary')).toBeVisible();
-      const deploy = page.getByRole('link', { name: 'Deploy to Cloudflare' });
+      const deploy = page.getByRole('link', { name: 'Set up with Cloudflare' });
       if (await deploy.count()) {
         await expect(deploy).toHaveAttribute(
           'href',
           /^https:\/\/deploy\.workers\.cloudflare\.com\/\?url=https%3A%2F%2F/,
         );
-        await expect(page.locator('[data-template-copy]')).toContainText('SERVICE_ADMIN_KEY');
+        await expect(deploy).toHaveAttribute('target', '_blank');
+        const setup = page.locator('[data-template-copy]');
+        const password = setup.getByText('SERVICE_ADMIN_KEY', { exact: true });
+        await expect(password).toBeHidden();
+        await setup.locator('summary').press('Enter');
+        await expect(password).toBeVisible();
+        await expect(setup).toContainText('Never share it with guests');
+        await setup.locator('summary').press('Enter');
+        await expect(password).toBeHidden();
         await expect(page.locator('#host-local')).toHaveJSProperty('open', false);
       }
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+        width + 1,
+      );
       await expect(
         page.getByRole('navigation', { name: 'Footer' }).getByRole('link', { name: 'GitHub' }),
       ).toHaveAttribute('href', 'https://github.com/Golps/WatchSesh');

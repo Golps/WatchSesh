@@ -1292,23 +1292,6 @@ window.addEventListener('hashchange', () => {
   element(target).scrollIntoView();
 });
 
-element<HTMLDetailsElement>('host-local').open = !__DEPLOY_URL__;
-if (__DEPLOY_URL__) {
-  const sourceUrl = new URL(__DEPLOY_URL__).searchParams.get('url');
-  if (sourceUrl) {
-    const source = document.querySelector<HTMLAnchorElement>('[data-source]')!;
-    source.href = sourceUrl;
-    source.textContent = 'View the source';
-    source.hidden = false;
-  }
-  document.querySelector<HTMLElement>('[data-template-copy]')!.hidden = false;
-}
-for (const link of document.querySelectorAll<HTMLAnchorElement>('[data-deploy]')) {
-  if (__DEPLOY_URL__) {
-    link.href = __DEPLOY_URL__;
-    link.hidden = false;
-  }
-}
 if (/^\/host\/?$/.test(location.pathname)) {
   show('host', false);
   document.title = 'Host your own — WatchSesh';
