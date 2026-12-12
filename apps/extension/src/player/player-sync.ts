@@ -506,6 +506,19 @@ export class PlayerSync {
       if (video.paused) this.tick();
       return;
     }
+    // A hold already promises to resume. A returning decoder can autoplay
+    // on canplay even while a recent click still activates the page.
+    if (
+      event === 'play' &&
+      follow.line.hold &&
+      Date.now() < this.#settleUntil &&
+      !this.#viewerSeekUntil &&
+      !this.#awaiting
+    ) {
+      this.#returning = true;
+      this.#command(false);
+      return;
+    }
     if (this.#seekingSince !== null) return;
     // A queued provider landing during recovery is not a viewer scrub.
     // Trusted seeks were handled above.

@@ -370,12 +370,16 @@ test('three installed viewers create, join, seek and recover from an ad', async 
     await expect
       .poll(() =>
         returning.evaluate(
-          (v: HTMLVideoElement, pos) =>
-            v.paused && !v.seeking && v.readyState >= 3 && Math.abs(v.currentTime - pos) <= 0.1,
+          (v: HTMLVideoElement, pos) => ({
+            paused: v.paused,
+            seeking: v.seeking,
+            playable: v.readyState >= 3,
+            aligned: Math.abs(v.currentTime - pos) <= 0.1,
+          }),
           held.pos,
         ),
       )
-      .toBe(true);
+      .toEqual({ paused: true, seeking: false, playable: true, aligned: true });
     await expect.poll(waits).toEqual(['', '', 'ad']);
     expect((await room(0))!.timeline).toEqual(held);
     await otherAd.evaluate((el) => el.classList.remove('ad-showing'));
