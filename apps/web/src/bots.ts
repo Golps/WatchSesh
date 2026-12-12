@@ -550,16 +550,20 @@ export function startBots(stage: HTMLElement): void {
     ndc.set(((cx - rect.left) / rect.width) * 2 - 1, -((cy - rect.top) / rect.height) * 2 + 1);
   // Real controls work with touch, switch access and the keyboard. Their
   // bounds follow the projected resting positions, never the bouncing heads.
-  const pause = stage.querySelector<HTMLButtonElement>('.bot-pause')!;
   const answer = stage.querySelector<HTMLElement>('.bot-answer')!;
-  const hint = stage.querySelector<HTMLElement>('.bots-tip span')!;
+  stage.setAttribute('aria-keyshortcuts', 'P');
   const choices = [null, ...bots].map((bot) => {
     const button = document.createElement('button');
     button.type = 'button';
     button.className = 'bot-target';
     button.setAttribute('aria-label', bot ? 'Tap ' + NAMES[bot.name] : 'Change TV scene');
+    button.setAttribute('aria-describedby', 'bot-keys');
     stage.insertBefore(button, layer);
     button.addEventListener('click', () => {
+      if (!playing) {
+        playing = true;
+        sync();
+      }
       if (!running) return;
       interrupt();
       if (bot) {
@@ -1230,12 +1234,13 @@ export function startBots(stage: HTMLElement): void {
       pointer.at = -1e9;
     }
   }
-  pause.addEventListener('click', () => {
+  // Only handle the shortcut while a robot or the TV has focus.
+  stage.addEventListener('keydown', (event) => {
+    if (event.key.toLowerCase() !== 'p' || event.repeat || event.defaultPrevented) return;
+    if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+    event.preventDefault();
     playing = !playing;
-    pause.setAttribute('aria-label', playing ? 'Pause robots' : 'Resume robots');
-    hint.textContent = playing ? 'Tap a bot or the TV' : 'Robots paused';
-    for (const { button } of choices) button.disabled = !playing;
-    stage.classList.toggle('is-paused', !playing);
+    answer.textContent = playing ? 'Robots playing' : 'Robots paused';
     sync();
   });
   canvas.addEventListener('webglcontextlost', (event) => {

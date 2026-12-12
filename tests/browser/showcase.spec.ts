@@ -255,6 +255,58 @@ test('reduced motion loads no film or camera footage before opting in', async ({
   expect(clips).toEqual([]);
 });
 
+test('the phone hero starts each sentence on a fresh line without clipping', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.goto('/');
+  await page.evaluate(() => document.fonts.ready);
+  for (const width of [320, 360, 390, 420, 430]) {
+    await page.setViewportSize({ width, height: 800 });
+    const layout = await page.locator('.hero-pitch .lede').evaluate((copy) => {
+      const rect = copy.getBoundingClientRect();
+      const first = copy.firstElementChild!.getBoundingClientRect();
+      const second = copy.lastElementChild!.getBoundingClientRect();
+      const line = parseFloat(getComputedStyle(copy).lineHeight);
+      return {
+        separate: second.top >= first.bottom - 1,
+        lines: [first.height, second.height].map((height) => Math.round(height / line)),
+        fits: copy.scrollWidth <= copy.clientWidth && rect.left >= 0 && rect.right <= innerWidth,
+      };
+    });
+    expect(layout).toEqual({ separate: true, lines: [1, 2], fits: true });
+  }
+});
+
+test('the title accent stays beside the first line and inside the hero', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.goto('/');
+  await page.evaluate(() => document.fonts.ready);
+  const title = page.locator('#home-title');
+  await expect(title.locator('svg')).toHaveAttribute('aria-hidden', 'true');
+  for (const width of [320, 390, 420, 720, 721, 768, 844, 951, 1024, 1280, 1600]) {
+    await page.setViewportSize({ width, height: width > 720 && width < 1024 ? 430 : 800 });
+    const layout = await title.evaluate((heading) => {
+      const text = heading.querySelector('.hero-first span')!.getBoundingClientRect();
+      const accent = heading.querySelector('svg')!.getBoundingClientRect();
+      const next = heading.lastElementChild!.getBoundingClientRect();
+      const bounds = heading.getBoundingClientRect();
+      const em = parseFloat(getComputedStyle(heading).fontSize);
+      return {
+        gap: (accent.left - text.right) / em,
+        size: accent.width / em,
+        inside:
+          accent.top >= bounds.top - 1 &&
+          accent.bottom <= next.top &&
+          accent.right <= Math.min(bounds.right + 1, innerWidth),
+        offset: Math.abs((text.left + accent.right - next.left - next.right) / 2),
+      };
+    });
+    expect(layout.gap).toBeCloseTo(0.12, 2);
+    expect(layout.size).toBeCloseTo(0.62, 2);
+    expect(layout.inside).toBe(true);
+    if (width <= 720) expect(layout.offset).toBeLessThan(1);
+  }
+});
+
 test('reduced motion keeps the homepage robots on their still poster', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.goto('/');
@@ -299,7 +351,12 @@ test('homepage robots share one reply, change TV scenes and pause', async ({ pag
       () => (window as Window & { robotFrames: { at: number; draws: number }[] }).robotFrames,
     );
   await expect.poll(async () => (await samples()).length).toBeGreaterThan(6);
-  await button('Pause robots').click();
+  await expect(bots.getByRole('button')).toHaveCount(4);
+  const tv = button('Change TV scene');
+  await expect(tv).toHaveAccessibleDescription('Press P to pause or resume the robots.');
+  await tv.press('p');
+  await expect(tv).toBeFocused();
+  await expect(bots.getByRole('status')).toHaveText('Robots paused');
   const frames = await samples();
   const recent = frames.slice(2);
   const calls = recent.map((frame) => frame.draws).toSorted((a, b) => a - b);
@@ -310,9 +367,15 @@ test('homepage robots share one reply, change TV scenes and pause', async ({ pag
   expect(typical).toBeGreaterThan(20);
   await page.waitForTimeout(250);
   expect(await samples()).toHaveLength(frames.length);
-  await button('Resume robots').click();
+  await tv.press('p');
   await expect.poll(async () => (await samples()).length).toBeGreaterThan(frames.length);
-  await expect(button('Pause robots')).toBeVisible();
+  await expect(bots.getByRole('status')).toHaveText('Robots playing');
+  await tv.press('p');
+  await button('Tap Pip').press('Enter');
+  await expect(bots.getByRole('status')).toContainText('Pip says');
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await expect(bots).not.toHaveClass(/\bis-live\b/);
+  await expect(bots.getByRole('button')).toHaveCount(0);
 });
 
 test('a failed film download offers a working way back to the demo', async ({ page }) => {

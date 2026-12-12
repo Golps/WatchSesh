@@ -99,6 +99,14 @@ function seekableAt(ranges: TimeRanges | undefined, pos: number): boolean {
   return !ranges?.length || containsTime(ranges, pos, true);
 }
 
+// Compare against the decoder at the gesture, allowing playback or a stall.
+// The room may already be outside this player's seekable range.
+function jumpedSince(video: VideoState, pos: number, elapsed: number): boolean {
+  const rate = Math.max(1 + NUDGE.maxChange, video.playbackRate ?? 1);
+  const movement = video.currentTime - pos;
+  return movement < -PAUSED_SEC || movement > (elapsed * rate) / 1000 + PAUSED_SEC;
+}
+
 type Target = { readonly playing: boolean; readonly pos: number };
 
 /** Where `line` wants a player at room time `now`. */
@@ -129,7 +137,12 @@ export class PlayerSync {
   } | null = null;
   #viewerSeekPlaying: boolean | null = null;
   /** Playback command still awaiting its matching native event. */
-  #asked: { playing: boolean; staleEvent: boolean; previous: boolean } | null = null;
+  #asked: {
+    playing: boolean;
+    staleEvent: boolean;
+    previous: boolean;
+    restoredPause?: boolean;
+  } | null = null;
   #seekingSince: number | null = null;
   #settledSince: number | null = null;
   /** How long this player's seeks take, learned as they happen. */
@@ -293,7 +306,15 @@ export class PlayerSync {
   #discardViewerSeek(): void {
     if (!this.#viewerSeekUntil) return;
     const from = this.#viewerSeekFrom;
-    if (from?.phase === 'pending' && this.video()?.seeking) from.phase = 'seeking';
+    if (from?.phase === 'pending') {
+      const video = this.video();
+      if (video?.seeking) from.phase = 'seeking';
+      // A fast seek can land before either native event is dispatched.
+      else if (video && jumpedSince(video, from.pos, Math.max(0, Date.now() - from.at))) {
+        from.phase = 'settled';
+        this.#viewerSeekUntil = Date.now() + SEEK_EVENT_GRACE_MS;
+      }
+    }
     if (!from || from.phase === 'pending') {
       this.#clearViewerSeek();
       return;
@@ -390,7 +411,7 @@ export class PlayerSync {
         // Consume our command acknowledgement even during a positioning seek.
         this.#asked = null;
         if (!this.#unavailable) return;
-      } else if (asked?.staleEvent) {
+      } else if (asked?.staleEvent || asked?.restoredPause) {
         // Our queued event was followed by a confirmed opposite transition.
         // A later return to the requested state belongs to a new action.
         this.#asked = null;
@@ -474,12 +495,8 @@ export class PlayerSync {
       const from = this.#viewerSeekFrom;
       if (video.seeking || (from && from.phase !== 'pending')) return;
       if (from) {
-        // Compare against the decoder at the gesture, allowing ordinary playback
-        // or a stall. The room may already be outside this player's seekable range.
         const elapsed = Math.max(0, Date.now() - from.at);
-        const rate = Math.max(1 + NUDGE.maxChange, video.playbackRate ?? 1);
-        const movement = video.currentTime - from.pos;
-        if (movement < -PAUSED_SEC || movement > (elapsed * rate) / 1000 + PAUSED_SEC) return;
+        if (jumpedSince(video, from.pos, elapsed)) return;
         // A short scrub can finish between ticks. Give its queued seeked a
         // chance to arrive before treating the service pause as a viewer press.
         if (event === 'pause' && want.playing && elapsed < SEEK_EVENT_GRACE_MS) {
@@ -720,7 +737,12 @@ export class PlayerSync {
     if (playing) {
       this.#lastPlayTry = Date.now();
       this.controls.play(() => {
-        if (this.#asked === asked) this.#asked = null;
+        if (this.#asked !== asked) return;
+        // A rejected play has no event. Keep its preceding pause through
+        // retries, unless a new play confirms the decoder has moved on.
+        this.#asked = asked.previous
+          ? { playing: false, staleEvent: false, previous: false, restoredPause: true }
+          : null;
       });
     } else this.controls.pause();
   }

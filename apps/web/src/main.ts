@@ -30,7 +30,7 @@ document.querySelector('.skip-link')?.addEventListener('click', (event) => {
   if (!main) return;
   event.preventDefault();
   main.focus({ preventScroll: true });
-  main.scrollIntoView({ block: 'start' });
+  window.scrollTo({ top: 0, behavior: 'instant' });
 });
 // Keep one source of truth for the official artwork in the service guide.
 const strip = document.querySelector('.service-strip');

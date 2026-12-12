@@ -1,0 +1,53 @@
+/* Only the website loads this stylesheet. The outer viewport opts in.
+   Neither a desktop dock nor the installed extension changes layout. */
+html[data-phone] .panel.docked {
+  position: relative;
+  inset: auto;
+  border: none;
+}
+html[data-phone] .resize-handle {
+  display: none;
+}
+html[data-phone] .panel .call-region {
+  max-height: none;
+  overflow: clip;
+  overscroll-behavior: auto;
+  transition: none;
+}
+/* Present the two most recent entries. The full conversation stays in the
+   mounted extension, and is available again when the layout widens. */
+html[data-phone] .panel .messages {
+  flex: none;
+  min-height: 154px;
+  justify-content: flex-end;
+  overflow: visible;
+  overscroll-behavior: auto;
+}
+html[data-phone] .messages > li:nth-last-child(n + 3) {
+  display: none;
+}
+html[data-phone] .composer input {
+  font-size: 16px;
+  min-height: 36px;
+}
+html[data-phone] .composer .send {
+  width: 40px;
+  height: 40px;
+}
+/* Give open sheets their natural height and include them in the measured
+   preview. A phone swipe should continue down the page, even over a form. */
+html[data-phone] #app dialog[open] {
+  margin: 14px auto auto;
+  max-height: none;
+  height: max-content;
+  overflow: visible;
+  overscroll-behavior: auto;
+}
+html[data-phone] #app dialog[open] :is(form, .profile-fields, .settings-body) {
+  max-height: none;
+  overflow: visible;
+  overscroll-behavior: auto;
+}
+html[data-phone] #app dialog[open] input {
+  font-size: 16px;
+}

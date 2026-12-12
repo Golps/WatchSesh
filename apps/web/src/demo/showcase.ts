@@ -40,6 +40,7 @@ export async function startShowcase(stage: HTMLElement): Promise<void> {
   const reveal = find<HTMLButtonElement>('.demo-open');
   const controls = find('.demo-controls');
   const tools = find('.demo-tools');
+  const picker = find<HTMLSelectElement>('.demo-picker');
   const buttons = [...stage.querySelectorAll<HTMLButtonElement>('[data-case]')];
   const feed: CallFeed = { me: null, members: [], speaking: [] };
   const listeners = new Set<() => void>();
@@ -120,7 +121,7 @@ export async function startShowcase(stage: HTMLElement): Promise<void> {
     motion.hidden = tap.hidden = controls.hidden = tools.hidden = true;
     chat.inert = reveal.disabled = false;
     restart.hidden = false;
-    restart.textContent = 'Reload page';
+    find('.demo-restart span').textContent = 'Reload page';
     status.textContent = 'Playback unavailable · Room preview';
     status.hidden = false;
   }
@@ -223,7 +224,7 @@ export async function startShowcase(stage: HTMLElement): Promise<void> {
         'watchsesh-chat-open': false,
       });
       pauseDemo(true);
-      motion.hidden = tap.hidden = true;
+      motion.hidden = tap.hidden = tools.hidden = true;
       restart.hidden = false;
       restart.focus();
       note.textContent = 'You left the preview. Restart the demo to join again.';
@@ -301,6 +302,7 @@ export async function startShowcase(stage: HTMLElement): Promise<void> {
         : ad
           ? 'End Ravi’s ad'
           : 'Recover Emma';
+    picker.options[buttons.indexOf(control) + 1]!.text = control.textContent;
     // Invalidate old responses even if the visitor ends and repeats a case.
     const view = ++sceneId;
     if (ending) {
@@ -392,7 +394,8 @@ export async function startShowcase(stage: HTMLElement): Promise<void> {
     stopDragging();
     clipTime = 0;
     feed.speaking = [];
-    buttons.forEach((button) => {
+    buttons.forEach((button, index) => {
+      picker.options[index + 1]!.text = button.dataset.label!;
       button.setAttribute('aria-pressed', 'false');
       button.textContent = button.dataset.label!;
     });
@@ -492,7 +495,9 @@ export async function startShowcase(stage: HTMLElement): Promise<void> {
   }
   function pauseDemo(paused: boolean): void {
     frozen = paused;
-    motion.textContent = paused ? 'Resume demo' : 'Pause demo';
+    find('.demo-motion span').textContent = paused ? 'Resume demo' : 'Pause demo';
+    motion.classList.toggle('is-frozen', paused);
+    stage.classList.toggle('demo-paused', paused);
     controls.inert = tools.inert = chat.inert = reveal.disabled = paused;
     sync();
   }
@@ -511,6 +516,7 @@ export async function startShowcase(stage: HTMLElement): Promise<void> {
         // Restart does not clear the browser’s need for a play gesture.
         if (!started || playback.refused) tap.hidden = false;
         motion.hidden = !tap.hidden;
+        tools.hidden = !started;
       }
       place();
       align();
@@ -531,9 +537,16 @@ export async function startShowcase(stage: HTMLElement): Promise<void> {
     made?.tapToPlay();
   });
   for (const button of buttons) {
+    const kind = button.dataset.case!;
     button.dataset.label = button.textContent!.trim();
-    button.addEventListener('click', () => experiment(button.dataset.case!));
+    picker.add(new Option(button.dataset.label, kind));
+    button.addEventListener('click', () => experiment(kind));
   }
+  picker.addEventListener('change', () => {
+    const kind = picker.value;
+    picker.selectedIndex = 0;
+    if (kind) experiment(kind);
+  });
 
   // Resizing never remounts an iframe or starts over. A phone can open
   // into two columns while the call, draft and outstanding waits survive.
@@ -591,6 +604,37 @@ export async function startShowcase(stage: HTMLElement): Promise<void> {
     chat.addEventListener('load', () => resolve(), { once: true });
     chat.src = '/demo/chat.html';
   });
+  // The desktop sidebar is narrow too. Only the outer page decides whether
+  // chat should flow with the page. Observe content, never the frame viewport.
+  const compact = matchMedia('(max-width: 799px), (max-height: 480px) and (pointer: coarse)');
+  const doc = chat.contentDocument!;
+  const app = doc.getElementById('app')!;
+  const fitChat = () => {
+    if (!compact.matches) return;
+    const dialog = app.querySelector('dialog[open]');
+    const height = Math.max(app.offsetHeight, dialog ? dialog.clientHeight + 40 : 0);
+    if (height) chat.style.setProperty('--room-height', height + 4 + 'px');
+  };
+  const contentSize = new ResizeObserver(fitChat);
+  const watchDialog = () => {
+    contentSize.disconnect();
+    if (!compact.matches) return;
+    contentSize.observe(app);
+    const dialog = app.querySelector('dialog[open]');
+    if (dialog) contentSize.observe(dialog);
+    fitChat();
+  };
+  const dialogs = new MutationObserver(watchDialog);
+  const fitMode = () => {
+    doc.documentElement.toggleAttribute('data-phone', compact.matches);
+    dialogs.disconnect();
+    if (compact.matches) {
+      dialogs.observe(app, { subtree: true, attributes: true, attributeFilter: ['open'] });
+    }
+    watchDialog();
+  };
+  compact.addEventListener('change', fitMode);
+  fitMode();
   place();
   chat.contentDocument?.addEventListener(
     'click',

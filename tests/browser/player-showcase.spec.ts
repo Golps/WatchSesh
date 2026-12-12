@@ -47,19 +47,72 @@ test('movie controls fade, wake for keyboard focus and preserve a deliberate pau
 test.describe('small touch player', () => {
   test.use({ hasTouch: true, viewport: { width: 320, height: 640 } });
 
+  test('the phone demo keeps the film, scenarios and live chat on one scroll surface', async ({
+    page,
+  }) => {
+    test.setTimeout(55_000);
+    await playClip(page);
+    const picker = page.getByRole('combobox', { name: 'Try a scenario' });
+    const chat = page.frameLocator('.demo-chat');
+    const input = chat.getByRole('textbox', { name: 'Message', exact: true });
+    await expect(chat.locator('.call-region.ready')).toBeVisible({ timeout: 20_000 });
+    await expect(page.locator('.experiments')).toBeHidden();
+    await picker.selectOption('ad');
+    await expect(page.locator('.demo-event')).toContainText('Ravi has an ad');
+    await expect(picker.locator('[value="ad"]')).toHaveText('End Ravi’s ad');
+    await picker.selectOption('ad');
+    await expect(page.locator('.demo-event')).toContainText('Everyone is back');
+    await input.fill('Ready to watch');
+    await input.press('Enter');
+    await expect(input).toHaveValue('');
+    await expect(chat.locator('.messages')).toContainText('Ready to watch');
+    for (const [width, height] of [
+      [320, 640],
+      [420, 890],
+      [844, 390],
+      [382, 580],
+    ] as const) {
+      await page.setViewportSize({ width, height });
+      await expect(picker).toBeVisible();
+      await expect(chat.locator('.messages > li:visible')).toHaveCount(2);
+      await expect
+        .poll(() =>
+          chat.locator('html').evaluate((root) => {
+            const frames = [root, ...root.querySelectorAll('.messages, .call-region, .panel')];
+            return frames.every(
+              (el) => el.scrollHeight <= el.clientHeight + 1 && el.scrollWidth <= el.clientWidth + 1,
+            );
+          }),
+        )
+        .toBe(true);
+      await expect
+        .poll(() =>
+          page.evaluate(() => {
+            const actions = document.querySelector('.demo-actions')!.getBoundingClientRect();
+            const picker = document.querySelector('.demo-picker')!.getBoundingClientRect();
+            return picker.height >= 44 && picker.right <= actions.left && actions.right <= innerWidth;
+          }),
+        )
+        .toBe(true);
+    }
+    await page.setViewportSize({ width: 1100, height: 760 });
+    await expect(picker).toBeHidden();
+    await expect(page.locator('.experiments')).toBeVisible();
+    await expect(chat.locator('html')).not.toHaveAttribute('data-phone', '');
+    await expect(chat.getByText('Ready to watch', { exact: true })).toBeVisible();
+  });
+
   test('a tap wakes controls and the chat shortcut remains on the film after they fade', async ({
     page,
   }) => {
     await playClip(page);
     const player = page.locator('.demo-player');
     const panel = page.frameLocator('.demo-chat');
-    // At 320px the heading wraps and the first chat row starts below the film.
-    // Scroll the frame into view before handing a real touch to the child.
-    const frame = page.locator('.demo-chat');
     const hide = panel.getByRole('button', { name: 'Hide chat' });
-    await frame.evaluate((el) => el.scrollIntoView({ block: 'center', behavior: 'instant' }));
-    // Fractional pixels round at the iframe edge. The button itself must fit.
-    await expect(frame).toBeInViewport({ ratio: 0.999 });
+    // The room can be taller than the phone. The touch target must fit.
+    await page.locator('.demo-chat').evaluate((el) => {
+      window.scrollBy({ top: el.getBoundingClientRect().top - 110, behavior: 'instant' });
+    });
     await expect(hide).toBeInViewport({ ratio: 1 });
     await hide.tap();
     const open = player.getByRole('button', { name: 'Show chat' });

@@ -84,12 +84,17 @@
         <div class="hero container">
           <div class="hero-copy hero-pitch">
             <h1 id="home-title" tabindex="-1">
-              Movie night.
+              <span class="hero-first">
+                <span>Movie night.</span>
+                <svg viewBox="0 0 32 32" aria-hidden="true">
+                  <path d="M3 15 12 3M11 22 20 10M19 29 28 17" />
+                </svg>
+              </span>
               <span>From anywhere.</span>
             </h1>
             <p class="lede">
-              Watch in sync with up to nine friends. Pause, rewind and chat together, wherever you
-              are.
+              <span>Watch in sync with up to nine friends.</span>
+              <span>Pause, rewind and chat together, wherever you are.</span>
             </p>
             <div class="hero-links">
               <a class="button button-accent host-own" href="/host"
@@ -113,15 +118,7 @@
             </svg>
             <canvas aria-hidden="true"></canvas>
             <div class="bots-bubbles" aria-hidden="true"></div>
-            <div class="bots-tip">
-              <span>Tap a bot or the TV</span>
-              <button class="bot-pause" type="button" aria-label="Pause robots">
-                <svg viewBox="0 0 20 20" aria-hidden="true">
-                  <path d="M6 4v12M14 4v12" />
-                  <path d="M6 4l10 6-10 6Z" />
-                </svg>
-              </button>
-            </div>
+            <span id="bot-keys" hidden>Press P to pause or resume the robots.</span>
             <span class="bot-answer" role="status"></span>
           </div>
 
@@ -174,14 +171,21 @@
             <div class="demo-heading">
               <div>
                 <h2 id="inside-title">Try a <span>watch party.</span></h2>
-                <p>Pause, rewind or send a message. Watch how the room responds.</p>
+                <p>Pause, rewind or send a message. <span>Watch how the room responds.</span></p>
               </div>
               <div class="demo-actions">
                 <button type="button" class="demo-motion button button-small" hidden>
-                  Pause demo
+                  <svg class="icon-fill" viewBox="0 0 24 24" aria-hidden="true">
+                    <path class="pause-mark" d="M5 3h5v18H5zm9 0h5v18h-5z" />
+                    <path class="resume-mark" d="M5 3v18l15-9z" />
+                  </svg>
+                  <span>Pause demo</span>
                 </button>
                 <button type="button" class="demo-restart button button-small" hidden>
-                  Restart demo
+                  <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+                    <path d="M3 12a9 9 0 1 0 3-6.7L3 8m0-6v6h6" />
+                  </svg>
+                  <span>Restart demo</span>
                 </button>
               </div>
             </div>
@@ -278,6 +282,9 @@
               ></iframe>
             </div>
             <div class="demo-tools" hidden>
+              <select class="demo-picker" aria-label="Try a scenario">
+                <option value="" disabled selected>Try a scenario</option>
+              </select>
               <div class="experiments" role="group" aria-label="Simulate playback events">
                 <strong>Simulate</strong>
                 <button type="button" class="button button-small" data-case="buffering">
@@ -292,7 +299,7 @@
             </div>
             <p class="demo-event" role="status"></p>
             <figcaption>
-              Try the sidebar here without sharing your camera or microphone.
+              Your camera and microphone stay off in this demo.
               <small class="showcase-credit">Film: Tears of Steel · Blender Foundation</small>
               <details class="film-credits">
                 <summary>Credits</summary>

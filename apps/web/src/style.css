@@ -835,6 +835,19 @@ code {
   align-items: center;
   gap: 8px 24px;
 }
+@media (max-width: 560px) {
+  .site-footer nav {
+    width: 100%;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0 12px;
+  }
+  .site-footer nav a {
+    display: flex;
+    align-items: center;
+    min-height: 44px;
+  }
+}
 body[data-view='room'] .site-header,
 body[data-view='room'] .site-footer {
   display: none;
@@ -842,8 +855,10 @@ body[data-view='room'] .site-footer {
 .toast {
   position: fixed;
   left: 50%;
-  bottom: 24px;
+  bottom: calc(20px + env(safe-area-inset-bottom));
   z-index: 30;
+  width: max-content;
+  overflow-wrap: anywhere;
   transform: translateX(-50%);
   max-width: min(520px, calc(100vw - 32px));
   padding: 14px 18px;
@@ -940,32 +955,31 @@ body[data-view='home'] {
 }
 #home-title {
   display: inline-block;
-  position: relative;
   font-size: clamp(42px, 5.6vw, 80px);
   font-weight: var(--weight-display);
   line-height: 1.05;
 }
-#home-title span {
+.hero-first {
+  display: inline-flex;
+  align-items: flex-start;
+  gap: 0.12em;
+}
+.hero-first svg {
+  flex: none;
+  width: 0.62em;
+  height: 0.62em;
+  fill: none;
+  stroke: var(--tomato);
+  stroke-width: 4;
+  stroke-linecap: round;
+}
+#home-title > span:last-child {
   display: block;
   color: var(--marigold);
   font-size: 0.9em;
   -webkit-text-stroke: 0.07em var(--ink);
   paint-order: stroke fill;
   text-shadow: 0.04em 0.07em var(--ink);
-}
-#home-title::after {
-  content: '';
-  position: absolute;
-  top: -0.03em;
-  left: 86%;
-  width: 0.08em;
-  height: 0.35em;
-  background: var(--tomato);
-  border-radius: 8px;
-  rotate: 36deg;
-  box-shadow:
-    0.23em 0.07em var(--tomato),
-    0.4em 0.24em var(--tomato);
 }
 .hero-pitch .lede {
   color: var(--text);
@@ -1120,39 +1134,19 @@ body[data-view='home'] {
   touch-action: pan-y pinch-zoom;
   transition: opacity 0.5s var(--ease-out);
 }
-.bot-target,
-.bot-pause {
+.bot-target {
+  position: absolute;
   background: transparent;
   border: 0;
-  color: var(--muted);
   padding: 0;
   cursor: pointer;
   min-width: 44px;
   min-height: 44px;
-}
-.bot-target {
-  position: absolute;
   translate: -50% -50%;
   border-radius: 42%;
   touch-action: pan-y pinch-zoom;
 }
-.bot-pause {
-  display: grid;
-  place-items: center;
-  border-radius: 50%;
-}
-.bot-pause svg {
-  width: 16px;
-  height: 16px;
-  stroke: currentColor;
-  stroke-width: 2.75;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-  fill: currentColor;
-}
-.bots:not(.is-paused) .bot-pause path:last-child,
-.bots.is-paused .bot-pause path:first-child,
-.bots:not(.is-live) :is(.bot-target, .bots-tip) {
+.bots:not(.is-live) .bot-target {
   display: none;
 }
 .bot-answer {
@@ -1162,31 +1156,12 @@ body[data-view='home'] {
   overflow: hidden;
   clip-path: inset(50%);
 }
-.bots.is-live canvas,
-.bots.is-live .bots-tip {
+.bots.is-live canvas {
   opacity: 1;
 }
 .bots.is-live::after {
   opacity: 0;
 }
-/* Sits just under the rug, which ends about 80% of the way down the scene. */
-.bots-tip {
-  position: absolute;
-  left: 0;
-  right: 0;
-  top: 81%;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  margin: 0;
-  text-align: center;
-  font-size: 14px;
-  font-weight: 600;
-  color: var(--muted);
-  opacity: 0;
-  transition: opacity 0.5s var(--ease-out);
-}
-
 /* Speech bubbles ride above each bot's head. */
 .bots-bubbles {
   position: absolute;
@@ -1516,19 +1491,50 @@ body[data-view='home'] {
 .experiments .button {
   min-height: 44px;
 }
-@media (max-width: 799px) {
-  /* The section's 44px top padding counts toward the 86px header offset. */
+.demo-picker,
+.demo-actions svg,
+.demo-motion.is-frozen .pause-mark,
+.demo-motion:not(.is-frozen) .resume-mark {
+  display: none;
+}
+@media (max-width: 799px), (max-height: 480px) and (pointer: coarse) {
   #inside {
     scroll-margin-top: calc(42px + env(safe-area-inset-top));
   }
-  /* Keep the scenario controls next to the film and the room status.
-     The live iframe stays mounted across rotation and display changes. */
+  /* Keep the live call mounted across rotation. Only the page scrolls.
+     The two demo controls sit next to the single native scenario picker. */
   .showcase {
     display: grid;
-    grid-template-columns: minmax(0, 1fr);
+    grid-template-columns: minmax(0, 1fr) auto;
+    column-gap: 12px;
   }
-  .demo-stage {
+  .demo-stage,
+  .demo-heading {
     display: contents;
+  }
+  .demo-heading > div:first-child,
+  .demo-player,
+  .demo-chat,
+  .demo-event,
+  .showcase figcaption {
+    grid-column: 1 / -1;
+    min-width: 0;
+  }
+  .demo-heading > div:first-child {
+    text-align: center;
+    margin-bottom: 18px;
+  }
+  #inside-title {
+    font-size: clamp(29px, 8vw, 40px);
+  }
+  .demo-heading p {
+    margin-top: 12px;
+    text-wrap: balance;
+  }
+  .demo-heading p span,
+  .demo-tools .text-link,
+  .experiments {
+    display: none;
   }
   .demo-player,
   .demo-chat {
@@ -1536,9 +1542,76 @@ body[data-view='home'] {
     border-radius: 16px;
     box-shadow: 3px 4px 0 var(--edge);
   }
+  .demo-player {
+    grid-row: 2;
+    aspect-ratio: 16 / 9;
+    width: 100%;
+  }
+  .demo-actions,
   .demo-tools {
     grid-row: 3;
-    margin-top: 16px;
+    align-self: center;
+    margin: 14px 0 0;
+    gap: 6px;
+  }
+  .demo-tools {
+    grid-column: 1;
+    min-width: 0;
+  }
+  .demo-actions {
+    grid-column: 2;
+  }
+  .demo-paused .demo-tools {
+    opacity: 0.55;
+  }
+  .demo-picker {
+    display: block;
+    width: 100%;
+    max-width: 240px;
+    min-width: 0;
+    min-height: 44px;
+    padding: 0 8px;
+    font: inherit;
+    font-size: 16px;
+    font-weight: 700;
+    color: var(--text);
+    background-color: var(--card);
+    border: 2px solid var(--edge);
+    border-radius: 12px;
+  }
+  .demo-actions .button {
+    width: 44px;
+    padding: 0;
+    border: none;
+    border-radius: 50%;
+    box-shadow: none;
+    background: var(--sunk);
+  }
+  .demo-actions svg {
+    display: block;
+  }
+  .demo-actions .button span {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    clip-path: inset(50%);
+    overflow: hidden;
+  }
+  /* If the film fails or the visitor leaves, name the recovery action. */
+  .showcase:has(.demo-motion[hidden]):has(.demo-tap[hidden]) .demo-actions {
+    grid-column: 1 / -1;
+    justify-content: center;
+  }
+  .showcase:has(.demo-motion[hidden]):has(.demo-tap[hidden]) .demo-restart {
+    width: auto;
+    padding-inline: 16px;
+    border-radius: 12px;
+  }
+  .showcase:has(.demo-motion[hidden]):has(.demo-tap[hidden]) .demo-restart span {
+    position: static;
+    width: auto;
+    height: auto;
+    clip-path: none;
   }
   .demo-event {
     grid-row: 4;
@@ -1549,47 +1622,14 @@ body[data-view='home'] {
   .demo-event:empty {
     min-height: 0;
   }
-  .experiments {
-    width: 100%;
-    display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-  }
-  .experiments strong {
-    grid-column: 1 / -1;
-  }
-  .demo-tools .text-link {
-    display: none;
-  }
-  .demo-tools .button {
-    min-width: 0;
-    white-space: normal;
-    line-height: 1.15;
-  }
-  .demo-player {
-    aspect-ratio: 16 / 9;
-    width: 100%;
-  }
   .demo-chat {
-    height: clamp(480px, 65svh, 590px);
+    height: var(--room-height, 400px);
     grid-row: 5;
   }
   .showcase figcaption {
     grid-row: 6;
-  }
-  .demo-actions,
-  .experiments {
-    gap: 10px;
-  }
-  .demo-tools .button,
-  .demo-actions .button {
+    text-wrap: balance;
     font-size: 14px;
-    padding-inline: 10px;
-  }
-}
-@media (max-width: 380px) {
-  .demo-tools .button {
-    font-size: 13px;
-    padding-inline: 3px;
   }
 }
 @media (max-height: 480px) {
@@ -2872,7 +2912,11 @@ body[data-view='home'] {
   }
   .hero-pitch .lede {
     margin: 16px auto;
-    font-size: 18px;
+    font-size: clamp(16px, 5vw, 18px);
+  }
+  .hero-pitch .lede span {
+    display: block;
+    text-wrap: balance;
   }
   .hero-note {
     margin-top: 14px;

@@ -110,6 +110,7 @@ test('the AI setup prompt matches the preview and handles clipboard denial', asy
   await expect(prompt).toHaveJSProperty('selectionStart', 0);
   await expect(prompt).toHaveJSProperty('selectionEnd', content.length);
   await expect(page.locator('#notice')).toContainText('Copy the selected text');
+  expect(await page.locator('#notice').evaluate((el) => el.offsetWidth)).toBeGreaterThan(220);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(321);
 });
 
