@@ -48,7 +48,8 @@ type Scenario =
   | 'expired-read'
   | 'restoring';
 
-async function reconnect(when: Scenario, advance: () => void = () => {}) {
+async function reconnect(when: Scenario, advance: () => void = () => {}, drop?: 'read' | 'send') {
+  let interrupted = false;
   const name = deferred<string>();
   const actions: string[] = [];
   const reading = deferred<void>();
@@ -144,6 +145,13 @@ async function reconnect(when: Scenario, advance: () => void = () => {}) {
         if (when === 'peer-seek') {
           assert.equal(args.replaySeq, peerSeek.seq);
           actions.push(`position ${args.pos}`);
+          if (drop === 'send' && !interrupted) {
+            interrupted = true;
+            this.open = false;
+            this.admitted = false;
+            this.events.dropped();
+            return { ok: false, code: 'N02' };
+          }
         }
         if (!sync && args.playing && args.pressId !== pressId) actions.push('lost receipt');
         actions.push(this.admitted ? (args.playing ? 'play' : 'pause') : 'not admitted');
@@ -306,6 +314,11 @@ async function reconnect(when: Scenario, advance: () => void = () => {}) {
   if (when === 'expired-before-read') advance();
   name.resolve('Guest');
   await flush();
+  if (drop === 'read') {
+    link.open = false;
+    link.admitted = false;
+    link.events.dropped();
+  }
   if (when === 'replace') state = { ...state, tabId: 8 };
   if (when === 'peer-cue') link.events.event({ ev: 'timeline', rev: 2, timeline: peerHeld });
   if (when === 'remote') await session.remote('pause', room.code);
@@ -313,7 +326,7 @@ async function reconnect(when: Scenario, advance: () => void = () => {}) {
   reading.resolve();
   chat.resolve();
   await flush();
-  if (when === 'retry') {
+  if (when === 'retry' || drop) {
     assert.equal(state.link, 'reconnecting');
     advance();
     await reopen();
@@ -381,6 +394,20 @@ test('an offline pause respects a peer seek and never cancels a newer cue', asyn
   assert.deepEqual(await reconnect('peer-cue'), ['join', 'rejoin']);
   assert.deepEqual(await reconnect('peer-hold'), ['join', 'rejoin']);
 });
+
+for (const drop of ['read', 'send'] as const) {
+  test(`a second drop during replay ${drop} preserves the peer seek`, async (t) => {
+    t.mock.timers.enable({ apis: ['Date'], now: 10_000 });
+    assert.deepEqual(await reconnect('peer-seek', undefined, drop), [
+      'join',
+      'rejoin',
+      ...(drop === 'send' ? ['position 42'] : []),
+      'rejoin',
+      'position 42',
+      'pause',
+    ]);
+  });
+}
 
 test('a second disconnect keeps the original press deadline', async (t) => {
   t.mock.timers.enable({ apis: ['Date'], now: 10_000 });

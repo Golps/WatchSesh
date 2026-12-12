@@ -18,7 +18,8 @@ html[data-phone] .panel .call-region {
    mounted extension, and is available again when the layout widens. */
 html[data-phone] .panel .messages {
   flex: none;
-  min-height: 154px;
+  min-height: 112px;
+  padding-block: 4px 8px;
   justify-content: flex-end;
   overflow: visible;
   overscroll-behavior: auto;

@@ -174,7 +174,13 @@ export class PlayerSync {
     seq: number;
     since: number;
     seek?: { pos: number; paused: boolean };
-    press?: { id: string; playing: boolean; latest: boolean; cancelStart: boolean };
+    press?: {
+      id: string;
+      playing: boolean;
+      latest: boolean;
+      cancelStart: boolean;
+      explicitPause?: boolean;
+    };
   } | null = null;
   /** Catch-up seeks made while playing since the player was last in sync. */
   #catchUps: { count: number; last: number } = { count: 0, last: -Infinity };
@@ -255,8 +261,7 @@ export class PlayerSync {
     if (
       changedSource ||
       (next.declinedPressId && next.declinedPressId === pending?.press?.id) ||
-      !next.mayControl ||
-      next.line.hold
+      !next.mayControl
     ) {
       this.#awaiting = null;
     } else if (pending && changed) {
@@ -270,7 +275,11 @@ export class PlayerSync {
         Date.now() - pending.since < INTENT_GIVE_UP_MS
       ) {
         const video = this.video();
-        if (video && !video.paused === press.latest)
+        // A held Play will resume when the peer recovers. Only the viewer's
+        // explicit Pause can cancel it, never a provider's automatic pause.
+        if (video && next.line.hold && press.explicitPause)
+          this.#sendPress(next, video, { replaySeq: next.line.seq });
+        else if (video && !next.line.hold && !video.paused === press.latest)
           this.#sendPress(next, video, { afterSeq: next.line.seq });
       }
     }
@@ -365,8 +374,6 @@ export class PlayerSync {
     const now = Date.now();
     if (
       !follow?.mayControl ||
-      !waitsForStart(follow.line, now + follow.offset) ||
-      this.#awaiting ||
       this.#unavailable ||
       this.#seekingSince !== null ||
       this.#viewerSeekUntil > now ||
@@ -375,7 +382,14 @@ export class PlayerSync {
       return;
     const video = this.video();
     if (!video || video.seeking) return;
-    this.#sendPress(follow, video, { replaySeq: follow.line.seq });
+    // The gesture can precede both the Play receipt and the native pause event.
+    const press = this.#awaiting?.press;
+    if (press?.playing) {
+      press.explicitPause = true;
+      press.latest = false;
+    } else if (!this.#awaiting && waitsForStart(follow.line, now + follow.offset)) {
+      this.#sendPress(follow, video, { replaySeq: follow.line.seq });
+    }
   }
 
   /** A trusted gesture on the service's seek controls, before its seeked event. */
@@ -601,8 +615,10 @@ export class PlayerSync {
       return;
     }
     if (event !== 'seeked') {
-      if (this.#awaiting?.press) this.#awaiting.press.latest = playing;
-      else this.#sendPress(follow, video);
+      if (this.#awaiting?.press) {
+        this.#awaiting.press.latest = playing;
+        if (playing) this.#awaiting.press.explicitPause = false;
+      } else this.#sendPress(follow, video);
       return;
     }
     this.#awaiting = { seq: follow.line.seq, since: Date.now() };
