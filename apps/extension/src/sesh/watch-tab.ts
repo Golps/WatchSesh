@@ -75,7 +75,7 @@ export class WatchTab {
               'sync:navigate',
               { service: room.service, mediaId },
               { tabId },
-            ).catch(() => false);
+            ).then(Boolean, () => false);
             this.#route = { tabId, mediaId, result };
           }
           routed = await this.#route.result;
