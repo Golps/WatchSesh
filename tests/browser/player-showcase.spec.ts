@@ -91,9 +91,7 @@ test.describe('small touch player', () => {
           page.evaluate(() => {
             const actions = document.querySelector('.demo-actions')!.getBoundingClientRect();
             const menu = document.querySelector('.demo-picker')!.getBoundingClientRect();
-            return (
-              menu.height >= 44 && menu.right <= actions.left && actions.right <= innerWidth
-            );
+            return menu.height >= 44 && menu.right <= actions.left && actions.right <= innerWidth;
           }),
         )
         .toBe(true);
