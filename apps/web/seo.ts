@@ -135,6 +135,14 @@ export function renderSeo(
       return view === page.view ? clean : clean.replace(/>$/, ' hidden>');
     });
   }
+  if (path === '/host') {
+    result = result
+      .replace(/<a data-source\b[^>]*>[^<]*<\/a>/, '')
+      .replace(
+        /(<textarea\s+id="host-prompt"[^>]*>)[\s\S]*?<\/textarea>/,
+        (_, tag) => tag + escape(SETUP_PROMPT) + '</textarea>',
+      );
+  }
   return result;
 }
 
@@ -151,46 +159,36 @@ export function seoArtifacts(indexable: boolean, headers: string, origin: string
   };
 }
 
-// Use the same validated public links as the setup page. Never include runtime URLs or account data.
-function setupPrompt(repository: string, deploy: string): string {
-  return `Help me set up my own WatchSesh site on Cloudflare. Guide me one step at a time in plain language. Wait for me to finish each step.
+// Use one reviewed public release. Never interpolate the visitor's URL, account or invite.
+const SETUP_PROMPT = `Set up a new WatchSesh 1.3.2 site for me on Cloudflare Workers Free. Use plain language. I will approve the destination and sign in myself.
 
-Use the WatchSesh template at ${repository} and its docs/self-hosting.md guide. Give me this setup link so I can open it myself:
-${deploy}
+Check capabilities first. You need a local workspace with Git, Node.js 24 and pnpm 11.25.0, authorized Cloudflare API and Wrangler access, and a masked input I can control privately. If any step is unavailable, stop before making changes. Tell me what is missing and the smallest safe next step, such as opening this prompt in a local coding agent. Never request or expose passwords, tokens, sign-in codes, private URLs or screenshots of secrets. Do not print credentials, put them in files or commands, or ask me to paste them in chat.
 
-Walk me through signing in to Cloudflare, connecting GitHub or GitLab, naming a new site and keeping the project at the repository root. I will sign in, authorize access and confirm deployment myself. Leave paid upgrades and optional voice and video calls off.
+Use the public Golps/WatchSesh repository linked in the footer of https://watchsesh.com/. Fetch that repository anonymously over HTTPS into a fresh directory. Require the exact public project name, no fork, and verify a clean detached checkout of commit 6e3a93e89e79b2ef852507357cc8099228331a06. Stop if the source or commit does not match. Review docs/self-hosting.md and wrangler.jsonc there. Use only the pinned dependencies and repository Wrangler. Run pnpm install --frozen-lockfile.
 
-For SERVICE_ADMIN_KEY, remind me to generate and save 32 random letters and numbers in my password manager and paste it directly into Cloudflare. Never ask me to share passwords, tokens, sign-in codes or screenshots of secrets.
+Use authorized Cloudflare tools or a browser sign-in I control. Explain any retained access before I sign in. No source hosting account or API token copying. Use read-only checks to confirm Workers Free, my account name and ID, its workers.dev address and an unused random Worker name. Show me the destination, planned changes and permissions. Wait for my explicit confirmation before any Cloudflare write. Pin CLOUDFLARE_ACCOUNT_ID to that verified account on every command. Stop if the address needs setup, the target is unclear, an installation exists, rate limit IDs conflict or a paid service, billing, DNS or permission change is required. Leave voice and video calls off.
 
-Once deployed, help me bookmark my new HTTPS address, open /owner on that site and enter my saved key privately. Walk me through creating a room, connecting my video first and sending the invite link to friends. If I choose a room password, remind me to share it privately with guests and keep the dashboard key to myself. If a step fails, ask for the error with private details removed.`;
-}
+Replace NAME below with the approved name. For the build, set WATCHSESH_INDEXABLE=false and WATCHSESH_PUBLIC_SITE_URL to the intended HTTPS origin. Run pnpm build and pnpm run deploy --dry-run --name NAME --strict with the new name. Check that the community build includes the assets, three SQLite Durable Object classes, three rate limits and no extra services. Reserve the new name using Cloudflare API POST /accounts/{account_id}/workers/workers with previews and logging disabled. Verify the returned immutable ID and empty history before writing to it. Never overwrite an existing Worker. Stop on a collision.
+
+Have me save a random 32-character alphanumeric dashboard password in my password manager and enter it privately at the masked prompt for pnpm --filter @watchsesh/server exec wrangler secret put SERVICE_ADMIN_KEY --config ../../wrangler.jsonc --name NAME. Use an interactive terminal under my control with input capture and logging off. Never read or capture my input. Stop on any unexpected request to create or replace a Worker. Recheck ownership and expected state before each write, then run pnpm run deploy --name NAME --strict. On any failure, stop, report only verified progress and give me one safe recovery step. Check for a partial install before retrying. Do not delete anything or create a second site.
+
+Only report success after verifying the new HTTPS origin without redirects. Check /api/health, /api/instance for community invite-only with calls off, /api/access for private mode, /api/extension/build and /downloads/build.json for matching 6e3a93e stamps, all three extension ZIPs at version 1.3.2, and the /owner dashboard. Give me my verified personal link. Explain how to end any setup-only authorization. Help me open /owner, unlock it privately, create a room, connect my video first and share only the room invite. Remind me to share any room password privately with guests.`;
 
 export function seoPlugin(origin: string, repository = ''): Plugin {
   const indexable = process.env.WATCHSESH_INDEXABLE !== 'false';
   return {
     name: 'watchsesh-seo',
-    transformIndexHtml(html, { path }) {
+    transformIndexHtml(html, { path, originalUrl }) {
       // The embedded demo frames already declare their own titles and noindex.
       if (path.startsWith('/demo/')) return html;
-      // Keep the setup guide usable even if the app script never loads. The repository
-      // was validated in vite.config.ts. Builds without a template show the manual guide.
       if (repository) {
-        const deploy =
-          'https://deploy.workers.cloudflare.com/?url=' + encodeURIComponent(repository);
-        html = html
-          .replace(/(data-host-start|data-template-copy)(?:="")?\s+hidden(?:="")?/g, '$1')
-          .replace(/data-deploy(?:="")?/, `data-deploy href="${deploy}"`)
-          .replace(
-            /data-source(?:="")?\s+hidden(?:="")?/,
-            `data-source href="${escape(repository)}"`,
-          )
-          .replace(
-            /(<textarea id="host-prompt"[^>]*>)/,
-            `$1${escape(setupPrompt(repository, deploy))}`,
-          )
-          .replace(/id="host-local"\s+open(?:="")?/, 'id="host-local"');
+        html = html.replace(
+          /data-source(?:="")?\s+hidden(?:="")?/,
+          `data-source href="${escape(repository)}"`,
+        );
       }
-      return renderSeo(html, '/', indexable, origin);
+      const host = /^\/host\/?(?:[?#]|$)/.test(originalUrl ?? path);
+      return renderSeo(html, host ? '/host' : '/', indexable, origin);
     },
     async writeBundle(options) {
       const output = resolve(options.dir ?? 'dist');

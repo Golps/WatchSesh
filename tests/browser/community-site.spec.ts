@@ -25,40 +25,21 @@ for (const width of [390, 1280]) {
       await page.goto('/');
       await page.locator('.host-own').click();
       await expect(page.getByRole('heading', { name: 'Host your own.' })).toBeVisible();
-      await expect(page.locator('#host-local summary')).toBeVisible();
-      const deploy = page.getByRole('link', { name: 'Set up with Cloudflare' });
       await expect(page.locator('.host-welcome .lede')).toHaveText(
         'Only the host needs a Cloudflare account. Guests join with your link.',
       );
-      if (await page.locator('[data-deploy][href]').count()) {
-        const advanced = page.locator('#host-advanced');
-        await expect(advanced).toHaveJSProperty('open', false);
-        await expect(deploy).toHaveCount(0);
-        await expect(page.locator('#copy-host-prompt')).toBeHidden();
-        await page.locator('#host-advanced > summary').press('Enter');
-        await expect(deploy).toBeVisible();
-        await expect(advanced).toContainText('build and update your site');
-        await expect(deploy).toHaveAttribute(
-          'href',
-          /^https:\/\/deploy\.workers\.cloudflare\.com\/\?url=https%3A%2F%2F/,
-        );
-        await expect(deploy).toHaveAttribute('target', '_blank');
-        const setup = page.locator('[data-template-copy]');
-        const password = setup.getByText('SERVICE_ADMIN_KEY', { exact: true });
-        await expect(password).toBeHidden();
-        await setup.locator('summary').press('Enter');
-        await expect(password).toBeVisible();
-        await expect(setup).toContainText('Never share it with guests');
-        await setup.locator('summary').press('Enter');
-        await expect(password).toBeHidden();
-        await expect(page.locator('#host-local')).toHaveJSProperty('open', false);
-      }
+      await expect(page.getByRole('button', { name: 'Copy AI setup prompt' })).toBeVisible();
+      await expect(page.locator('#host')).toContainText('coding agent');
+      await expect(page.locator('.host-steps li')).toHaveCount(3);
+      await expect(
+        page.locator(
+          'a[href*="github.com"],a[href*="gitlab.com"],a[href*="deploy.workers.cloudflare.com"]',
+        ),
+      ).toHaveCount(0);
+      await expect(page.getByRole('link', { name: 'Host dashboard' })).toHaveCount(0);
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
         width + 1,
       );
-      await expect(
-        page.getByRole('navigation', { name: 'Footer' }).getByRole('link', { name: 'GitHub' }),
-      ).toHaveAttribute('href', 'https://github.com/Golps/WatchSesh');
       await page.goto('/install#room=ABC234DEFG');
       const skip = page.getByRole('link', { name: 'Skip to content' });
       await skip.focus();
@@ -86,43 +67,84 @@ for (const width of [390, 1280]) {
   );
 }
 
-test('the AI setup prompt matches the preview and handles clipboard denial', async ({ page }) => {
-  await page.setViewportSize({ width: 320, height: 740 });
+test('hosts can preview and copy the exact setup by keyboard without moving the illustration', async ({
+  page,
+  context,
+}) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: base.origin });
   await page.goto('/host?from=private-test#room=ABC234DEFG');
-  const deploy = page.locator('[data-deploy][href]');
-  if (!(await deploy.count())) {
-    await expect(page.locator('#copy-host-prompt')).toBeHidden();
-    return;
+  await page.evaluate(() => document.fonts.ready);
+  const copy = page.getByRole('button', { name: 'Copy AI setup prompt' });
+  const read = page.getByRole('link', { name: 'Read the prompt' });
+  const dialog = page.getByRole('dialog', { name: 'AI setup prompt' });
+  const prompt = page.locator('#host-prompt');
+  const content = await prompt.inputValue();
+  expect(content).toContain('6e3a93e89e79b2ef852507357cc8099228331a06');
+  expect(content).not.toMatch(/private-test|ABC234DEFG|127\.0\.0\.1|localhost|github|gitlab/i);
+  for (const [width, height] of [
+    [320, 740],
+    [390, 844],
+    [430, 932],
+    [540, 720],
+    [720, 540],
+    [860, 820],
+    [1280, 844],
+  ]) {
+    await page.setViewportSize({ width, height });
+    const art = page.locator('.host-art');
+    const before = await art.boundingBox();
+    expect(before?.width).toBeGreaterThan(0);
+    await expect(copy).toBeInViewport();
+    await copy.focus();
+    await page.keyboard.press('Tab');
+    await expect(read).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect(dialog).toBeVisible();
+    await expect(page.locator('#host-prompt-title')).toBeFocused();
+    expect(await art.boundingBox()).toEqual(before);
+    expect(await dialog.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+    await dialog.getByRole('button', { name: 'Copy prompt' }).press('Enter');
+    await expect(dialog.getByRole('status')).toContainText('Prompt copied');
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(content);
+    await page.keyboard.press('Escape');
+    await expect(dialog).toBeHidden();
+    await expect(read).toBeFocused();
+    await page.evaluate(() => navigator.clipboard.writeText(''));
+    await copy.press('Enter');
+    await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(content);
+    expect(await art.boundingBox()).toEqual(before);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+      width + 1,
+    );
   }
+});
+
+test('clipboard denial opens a selected, read-only fallback and keeps the return focus', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 320, height: 740 });
+  await page.goto('/host');
   await page.evaluate(() => {
     Object.defineProperty(navigator, 'clipboard', {
       value: {
-        async writeText(value: string) {
-          const data = document.documentElement.dataset;
-          if (data['copied']) throw new Error('Denied');
-          data['copied'] = value;
+        async writeText() {
+          throw new Error('Denied');
         },
       },
     });
   });
-  await page.locator('#host-advanced > summary').click();
   const copy = page.getByRole('button', { name: 'Copy AI setup prompt' });
   const prompt = page.locator('#host-prompt');
-  await expect(prompt).toBeHidden();
-  const content = await prompt.inputValue();
-  expect(content).toContain(await deploy.getAttribute('href'));
-  expect(content).not.toMatch(/private-test|ABC234DEFG|127\.0\.0\.1|localhost/);
   await copy.press('Enter');
-  await expect(page.locator('html')).toHaveAttribute('data-copied', content);
-  await expect(page.locator('#notice')).toContainText('Prompt copied');
-  await copy.click();
   await expect(prompt).toBeFocused();
   await expect(prompt).toHaveJSProperty('readOnly', true);
   await expect(prompt).toHaveJSProperty('selectionStart', 0);
-  await expect(prompt).toHaveJSProperty('selectionEnd', content.length);
-  await expect(page.locator('#notice')).toContainText('Copy the selected text');
-  expect(await page.locator('#notice').evaluate((el) => el.offsetWidth)).toBeGreaterThan(220);
-  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(321);
+  await expect(prompt).toHaveJSProperty('selectionEnd', (await prompt.inputValue()).length);
+  const dialog = page.getByRole('dialog', { name: 'AI setup prompt' });
+  await expect(dialog.getByRole('status')).toContainText('Copy the selected text');
+  await dialog.getByRole('button', { name: 'Close' }).press('Enter');
+  await expect(dialog).toBeHidden();
+  await expect(copy).toBeFocused();
 });
 
 test('host setup stays usable at 320px with JavaScript off', async ({ browser }) => {
@@ -137,23 +159,12 @@ test('host setup stays usable at 320px with JavaScript off', async ({ browser })
     await page.goto(new URL('/host', base).href);
     const host = page.locator('#host');
     await expect(host).toBeVisible();
-    const setup = host.getByRole('link', { name: 'Set up with Cloudflare' });
-    if (await host.locator('[data-deploy][href]').count()) {
-      await expect(setup).toHaveCount(0);
-      await host.locator('#host-advanced > summary').click();
-      await expect(setup).toBeInViewport();
-      await expect(setup).toHaveAttribute('href', /^https:\/\/deploy\.workers\.cloudflare\.com\//);
-      await expect(host.locator('#copy-host-prompt')).toBeHidden();
-      await host.getByText('Read the prompt').click();
-      await expect(host.locator('#host-prompt')).toHaveValue(/SERVICE_ADMIN_KEY/);
-      const steps = host.locator('[data-template-copy]');
-      await steps.locator('summary').press('Enter');
-      await expect(steps.getByText('SERVICE_ADMIN_KEY', { exact: true })).toBeVisible();
-    } else {
-      await expect(host.getByRole('link', { name: 'manual deployment guide' })).toBeVisible();
-    }
-    await host.getByText('What will it cost?').click();
-    await expect(host.getByRole('link', { name: 'plan limits' })).toBeVisible();
+    await expect(host.locator('#copy-host-prompt')).toBeHidden();
+    await host.getByRole('link', { name: 'Read the prompt' }).press('Enter');
+    const prompt = host.getByRole('textbox', { name: 'AI setup prompt' });
+    await expect(prompt).toBeInViewport();
+    await expect(prompt).toHaveValue(/SERVICE_ADMIN_KEY/);
+    await expect(host.getByRole('link', { name: 'free allowance' })).toBeVisible();
     expect(await host.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
   } finally {
     await context.close();

@@ -1342,22 +1342,51 @@ if (/^\/host\/?$/.test(location.pathname)) {
   show('host', false);
   document.title = 'Host your own — WatchSesh';
   const prompt = element<HTMLTextAreaElement>('host-prompt');
-  if (prompt.defaultValue) {
-    const copy = element<HTMLButtonElement>('copy-host-prompt');
-    copy.hidden = false;
-    copy.addEventListener('click', async () => {
-      try {
-        await navigator.clipboard.writeText(prompt.defaultValue);
-      } catch {
-        if (view !== 'host') return;
-        element<HTMLDetailsElement>('host-prompt-preview').open = true;
-        prompt.focus();
-        prompt.select();
-        notify('Copy the selected text and paste it into your AI assistant.');
-        return;
-      }
-      if (view === 'host') notify('Prompt copied. Paste it into your AI assistant.');
+  const preview = element<HTMLDialogElement>('host-prompt-preview');
+  const read = element<HTMLAnchorElement>('read-host-prompt');
+  const copy = element<HTMLButtonElement>('copy-host-prompt');
+  const status = element('host-copy-status');
+  const instructions = status.textContent;
+  const hasModal = typeof preview.showModal === 'function';
+
+  function showPrompt(): void {
+    if (preview.open) return;
+    status.textContent = instructions;
+    prompt.setSelectionRange(0, 0);
+    prompt.scrollTop = 0;
+    preview.showModal();
+    element('host-prompt-title').focus({ preventScroll: true });
+  }
+  // Keep the original, selectable text on the page if the browser cannot open a dialog.
+  if (hasModal) {
+    preview.append(element('host-instructions'));
+    element('host-preview-actions').hidden = false;
+    read.setAttribute('aria-haspopup', 'dialog');
+    read.addEventListener('click', (event) => {
+      event.preventDefault();
+      showPrompt();
     });
+  }
+  async function copyPrompt(): Promise<void> {
+    const inDialog = preview.open;
+    try {
+      await navigator.clipboard.writeText(prompt.defaultValue);
+      if (view !== 'host') return;
+      const message = 'Prompt copied. Paste it into your coding agent.';
+      if (preview.open) status.textContent = message;
+      else notify(message);
+    } catch {
+      if (view !== 'host' || (inDialog && !preview.open)) return;
+      if (hasModal) showPrompt();
+      status.textContent = 'Copy the selected text and paste it into your coding agent.';
+      prompt.focus();
+      prompt.select();
+    }
+  }
+  if (prompt.defaultValue) {
+    copy.hidden = false;
+    copy.addEventListener('click', copyPrompt);
+    element('copy-host-preview').addEventListener('click', copyPrompt);
   }
 } else if (/^\/owner\/?$/.test(location.pathname)) {
   show('owner', false);
