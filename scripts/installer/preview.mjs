@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { createServer as httpServer } from 'node:http';
 import { createServer as httpsServer } from 'node:https';
-import { loopback, label } from './cloudflare.mjs';
+import { loopback, label, random } from './cloudflare.mjs';
 import { session } from './session.mjs';
 import { page } from './page.mjs';
 import { commit, digest } from './release.mjs';
@@ -12,7 +12,8 @@ const assets = new Map([
   ['/mark.svg', ['image/svg+xml', '../../apps/web/public/images/logo-mark.svg']],
   ['/setup.css', ['text/css', './setup.css']],
 ]);
-const headers = {
+export const headers = {
+  'X-Robots-Tag': 'noindex, nofollow',
   'Cache-Control': 'no-store',
   'Referrer-Policy': 'same-origin',
   'X-Content-Type-Options': 'nosniff',
@@ -47,12 +48,13 @@ async function fieldsOf(request) {
   return new URLSearchParams(data);
 }
 
-// Single-use, loopback-only preview. No access logs or persistence. The callback is a POST,
+// Single browser session. No access logs or persistence. The callback is a POST,
 // so the browser never puts the authorization code or the host password in a URL.
-export function handler(flow) {
+export function handler(flow, live = () => true) {
   const { origin } = flow;
   const cookie = '__Host-setup=' + flow.id;
   let claimed = false;
+  let ticket;
   return async (req, res) => {
     const reply = (status, type, body, extra = {}) => {
       res.writeHead(status, { ...headers, 'Content-Type': type, ...extra });
@@ -61,7 +63,12 @@ export function handler(flow) {
     const redirect = (location = '/') => reply(303, 'text/plain', '', { Location: location });
     const stop = () => reply(400, 'text/plain', 'Return to the original setup tab and try again.');
     try {
-      if (req.headers.host !== new URL(origin).host) return stop();
+      if (
+        !live() ||
+        req.headers.host !== new URL(origin).host ||
+        (flow.hosted && !req.socket.encrypted)
+      )
+        return stop();
       const asset = assets.get(req.url);
       if (asset && req.method === 'GET') {
         return reply(200, asset[0], readFileSync(new URL(asset[1], import.meta.url)));
@@ -70,7 +77,10 @@ export function handler(flow) {
       if (req.method === 'GET' && req.url === '/') {
         if (claimed && !bound) return stop();
         claimed = true;
-        return reply(200, 'text/html; charset=utf-8', page(flow.view()), {
+        const view = flow.view();
+        if (flow.hosted && ticket?.stage !== view.stage)
+          ticket = { stage: view.stage, code: random() };
+        return reply(200, 'text/html; charset=utf-8', page(view, ticket?.code), {
           'Set-Cookie': cookie + '; Path=/; Secure; HttpOnly; SameSite=None',
         });
       }
@@ -87,14 +97,28 @@ export function handler(flow) {
           req.headers['sec-fetch-mode'] === 'navigate' &&
           req.headers['sec-fetch-dest'] === 'document';
         if (!nativePost && req.headers.origin !== 'https://dash.cloudflare.com') return stop();
-        return flow.callback(await fieldsOf(req)) ? redirect() : stop();
+        const fields = await fieldsOf(req);
+        return live() && flow.callback(fields) ? redirect() : stop();
       }
       if (req.url !== '/' || req.headers.origin !== origin) return stop();
       const fields = await fieldsOf(req);
       const view = flow.view();
+      if (!live() || fields.getAll('action').length !== 1) return stop();
+      if (flow.hosted) {
+        if (
+          !ticket ||
+          ticket.stage !== view.stage ||
+          fields.getAll('ticket').length !== 1 ||
+          fields.get('ticket') !== ticket.code
+        )
+          return stop();
+        ticket = undefined;
+      }
       switch (fields.get('action')) {
-        case 'start':
-          return redirect(flow.start());
+        case 'start': {
+          const url = flow.start();
+          return url ? redirect(url) : stop();
+        }
         case 'cancel':
           await flow.cancel();
           break;
@@ -104,7 +128,11 @@ export function handler(flow) {
           break;
         }
         case 'install':
-          if (view.stage === 'save' && fields.get('saved') !== 'on') return stop();
+          if (
+            view.stage === 'save' &&
+            (fields.getAll('saved').length !== 1 || fields.get('saved') !== 'on')
+          )
+            return stop();
           if (!flow.proceed()) return stop();
           break;
         default:
@@ -119,6 +147,8 @@ export function handler(flow) {
 
 if (import.meta.main) {
   const config = JSON.parse(readFileSync('.private/installer.json', 'utf8'));
+  if (config.hostedOrigin !== undefined)
+    throw new Error('Use the hosted preview for a hosted origin');
   const release = checked(readFileSync(config.bundle), config.sha256);
   const flow = session(config, release);
   const server =

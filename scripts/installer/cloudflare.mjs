@@ -1,5 +1,5 @@
 import { randomBytes, createHash, randomInt } from 'node:crypto';
-import { stamp } from './release.mjs';
+import { stamp, digest } from './release.mjs';
 
 const dash = 'https://dash.cloudflare.com/oauth2/';
 const base = 'https://api.cloudflare.com/client/v4/accounts/';
@@ -79,6 +79,30 @@ export async function exchange(send, client, callback, verifier, code, discard) 
 export class Conflict extends Error {}
 export class AddressTaken extends Error {}
 class RateLimited extends Error {}
+
+// Hosted consent has to describe exactly one account. Never infer which one
+// the person meant from ordering, or use a filtered name/ID query as proof.
+export async function confirmGrant(send, signal, token, account, accountName) {
+  signal.throwIfAborted();
+  const response = await send('https://api.cloudflare.com/client/v4/accounts?page=1&per_page=5', {
+    ...options,
+    headers: { Authorization: 'Bearer ' + token },
+    signal: AbortSignal.any([signal, AbortSignal.timeout(15000)]),
+  });
+  if (!response.ok) throw new Conflict();
+  const { success, result, result_info: info } = await response.json();
+  if (
+    success !== true ||
+    !Array.isArray(result) ||
+    result.length !== 1 ||
+    info?.page !== 1 ||
+    info.count !== 1 ||
+    info.total_count !== 1 ||
+    result[0]?.id !== account ||
+    result[0].name !== accountName
+  )
+    throw new Conflict();
+}
 
 export function connection(send, account, token) {
   return async (signal, path = '', method = 'GET', body, jwt) => {
@@ -243,15 +267,25 @@ export async function install(api, signal, plan, release, show) {
   show('Reserving your WatchSesh site');
   if (!worker && !plan.id) {
     plan.started = true;
-    worker = await call(workers, 'POST', {
-      name,
-      tags: [plan.tag],
-      subdomain: { enabled: true, previews_enabled: false },
-      observability: { enabled: false },
-      logpush: false,
-    });
+    // A lost creation response can precede a stale GET by name. Never submit
+    // another reservation until Cloudflare explicitly rejects the first.
+    if (plan.reserving) throw new Error('Waiting for reservation');
+    plan.reserving = true;
+    try {
+      worker = await call(workers, 'POST', {
+        name,
+        tags: [plan.tag],
+        subdomain: { enabled: true, previews_enabled: false },
+        observability: { enabled: false },
+        logpush: false,
+      });
+    } catch (error) {
+      if (error instanceof RateLimited) plan.reserving = false;
+      throw error;
+    }
   }
   owned(plan, worker);
+  plan.reserving = false;
   const path = workers + '/' + plan.id;
   const versions = path + '/versions';
   const list = await call(versions + '?per_page=2');
@@ -285,20 +319,21 @@ export async function install(api, signal, plan, release, show) {
   }
 }
 
-export async function verify(send, signal, host) {
-  const read = async (path, html = false) => {
+export async function verify(send, signal, host, release) {
+  const read = async (path, kind = 'json') => {
     signal.throwIfAborted();
     const res = await send('https://' + host + path, {
       ...options,
       signal: AbortSignal.any([signal, AbortSignal.timeout(8000)]),
     });
     if (!res.ok) throw new Error('Site unavailable');
-    return html ? res.text() : res.json();
+    if (kind === 'archive') return res;
+    return kind === 'html' ? res.text() : res.json();
   };
   const info = await read('/api/instance');
   const access = await read('/api/access');
   const build = await read('/api/extension/build');
-  const file = await read('/downloads/build.json');
+  const stampFile = await read('/downloads/build.json');
   if (
     info.app !== 'WatchSesh' ||
     info.edition !== 'community' ||
@@ -311,11 +346,29 @@ export async function verify(send, signal, host) {
     access.callsEnabled !== false ||
     build.commit !== stamp.commit ||
     build.time !== stamp.time ||
-    file.commit !== stamp.commit ||
-    file.time !== stamp.time ||
-    file.edition !== stamp.edition ||
-    !(await read('/owner', true)).includes('id="owner-auth"')
+    stampFile.commit !== stamp.commit ||
+    stampFile.time !== stamp.time ||
+    stampFile.edition !== stamp.edition ||
+    !(await read('/owner', 'html')).includes('id="owner-auth"')
   ) {
     throw new Error('Site not ready');
+  }
+  // A build stamp alone does not prove the downloadable archives arrived.
+  // Bound each public read to the exact size and hash of the pinned artifact.
+  for (const browser of ['chrome', 'firefox', 'safari']) {
+    const path = '/downloads/watchsesh-' + browser + '.zip';
+    const file = release.assets[path];
+    if (!file?.size) throw new Error('Missing release archive');
+    const response = await read(path, 'archive');
+    const hash = createHash('sha256');
+    let size = 0;
+    for await (const chunk of response.body) {
+      size += chunk.byteLength;
+      if (size > file.size) throw new Error('Unexpected archive size');
+      hash.update(chunk);
+    }
+    const expected = Buffer.from(release.contents[file.hash].data, 'base64');
+    if (size !== file.size || hash.digest('hex') !== digest(expected))
+      throw new Error('Wrong archive');
   }
 }

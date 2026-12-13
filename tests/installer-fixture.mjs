@@ -19,6 +19,10 @@ export const release = {
   module: 'ZXhwb3J0IGRlZmF1bHQge307',
 };
 
+for (const browser of ['chrome', 'firefox', 'safari']) {
+  release.assets['/downloads/watchsesh-' + browser + '.zip'] = { hash, size: 2 };
+}
+
 const answer = (result, status = 200) => Response.json({ success: true, result }, { status });
 const missing = () => Response.json({ success: false, errors: [{ code: 10007 }] }, { status: 404 });
 
@@ -48,6 +52,13 @@ export function fixture(httpLoopback = false) {
         });
       }
       if (path === '/oauth2/revoke') return new Response(null, { status: 200 });
+    }
+    if (url === 'https://api.cloudflare.com/client/v4/accounts?page=1&per_page=5') {
+      return Response.json({
+        success: true,
+        result: [{ id: config.account, name: config.accountName }],
+        result_info: { page: 1, count: 1, total_count: 1 },
+      });
     }
     if (hostname === 'api.cloudflare.com' && pathname.startsWith(account)) {
       if (!path) return answer({ id: config.account, name: 'Kitchen <club>' });
@@ -97,6 +108,7 @@ export function fixture(httpLoopback = false) {
       if (path === '/api/extension/build' || path === '/downloads/build.json') {
         return Response.json(state.site === 'ready' ? stamp : { commit: 'local', time: 0 });
       }
+      if (path.endsWith('.zip') && release.assets[path]) return new Response('hi');
       if (path === '/owner') return new Response('<form id="owner-auth"></form>');
     }
     throw new Error('Unexpected route');
@@ -111,5 +123,5 @@ export function fixture(httpLoopback = false) {
     return query;
   }
   const writes = () => requests.filter((r) => !r.path.startsWith('/oauth2/') && r.method !== 'GET');
-  return { flow, state, signIn, writes, begin };
+  return { flow, state, signIn, writes, begin, send };
 }

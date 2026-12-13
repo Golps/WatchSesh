@@ -8,7 +8,7 @@ import { Readable } from 'node:stream';
 import { checked, handler } from '../scripts/installer/preview.mjs';
 import { digest } from '../scripts/installer/release.mjs';
 
-test('only the private sandbox and verified 1.3.1 release are eligible', () => {
+test('only the private sandbox and verified 1.3.2 release are eligible', () => {
   const bytes = JSON.stringify(release);
   assert.deepEqual(checked(bytes, digest(bytes)), release);
   assert.throws(() => checked(bytes + ' ', digest(bytes)));

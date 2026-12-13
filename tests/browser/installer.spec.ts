@@ -1,4 +1,5 @@
-import { expect, test, type Page } from '@playwright/test';
+import { createHash, X509Certificate } from 'node:crypto';
+import { chromium, expect, test, type Page } from '@playwright/test';
 import { execFileSync } from 'node:child_process';
 import { once } from 'node:events';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
@@ -7,7 +8,8 @@ import { createServer as httpServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { handler } from '../../scripts/installer/preview.mjs';
-import { fixture } from '../installer-fixture.mjs';
+import { hosted } from '../../scripts/installer/hosted.mjs';
+import { config, fixture, release } from '../installer-fixture.mjs';
 
 test.use({ ignoreHTTPSErrors: true, screenshot: 'off', trace: 'off' });
 
@@ -145,5 +147,137 @@ test('native loopback installer accepts a browser form POST without a TLS except
     await showSetup(await context.newPage(), true);
   } finally {
     await context.close();
+  }
+});
+
+// A private HTTPS hostname, independent cookie jars and the actual browser's
+// form navigation. Only the consent document and Cloudflare API are fixtures.
+// DNS outside the test listener is disabled for this browser process.
+test('hosted HTTPS keeps consent and retries in the initiating browser', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'installer-hosted-'));
+  const key = join(dir, 'test-key.pem');
+  const cert = join(dir, 'test.pem');
+  const hostname = 'setup.watchsesh.test';
+  try {
+    execFileSync(
+      'openssl',
+      [
+        'req',
+        '-x509',
+        '-newkey',
+        'rsa:2048',
+        '-nodes',
+        '-days',
+        '1',
+        '-subj',
+        '/CN=' + hostname,
+        '-keyout',
+        key,
+        '-out',
+        cert,
+      ],
+      { stdio: 'ignore' },
+    );
+    const certificate = readFileSync(cert);
+    const pin = createHash('sha256')
+      .update(new X509Certificate(certificate).publicKey.export({ type: 'spki', format: 'der' }))
+      .digest('base64');
+    const server = httpsServer({ key: readFileSync(key), cert: certificate });
+    server.listen(0, '127.0.0.1');
+    await once(server, 'listening');
+    try {
+      const address = server.address();
+      if (!address || typeof address === 'string') throw new Error('No test port');
+      const hostedOrigin = 'https://' + hostname + ':' + address.port;
+      const { send, state, writes } = fixture();
+      state.address = 'cinema';
+      const app = hosted({ ...config, hostedOrigin }, release, send, async () => {});
+      // Resolve the provider only inside the disposable browser to this
+      // loopback listener, so Chromium follows the real 303 and form POST.
+      server.on('request', (req, res) => {
+        if (req.headers.host !== 'dash.cloudflare.com') return app.request(req, res);
+        const url = new URL(req.url ?? '/', 'https://dash.cloudflare.com');
+        const q = url.searchParams;
+        if (
+          req.method !== 'GET' ||
+          url.pathname !== '/oauth2/auth' ||
+          q.get('redirect_uri') !== hostedOrigin + '/callback' ||
+          q.get('response_mode') !== 'form_post' ||
+          q.get('code_challenge_method') !== 'S256' ||
+          q.get('scope') !== 'workers-scripts.admin' ||
+          !/^[a-f0-9]{64}$/.test(q.get('state') ?? '')
+        ) {
+          return res.writeHead(400).end();
+        }
+        res.writeHead(200, { 'Content-Type': 'text/html', 'Cache-Control': 'no-store' });
+        res.end(
+          `<form action="${hostedOrigin}/callback" method="post"><input name="state" type="hidden" value="${q.get('state')}"><button name="error" value="access_denied">Decline</button><button name="code" value="example">Approve</button></form>`,
+        );
+      });
+      const browser = await chromium.launch({
+        args: [
+          '--no-proxy-server',
+          '--disable-background-networking',
+          '--host-resolver-rules=MAP ' +
+            hostname +
+            ' 127.0.0.1, MAP dash.cloudflare.com:443 127.0.0.1:' +
+            address.port +
+            ', MAP * ~NOTFOUND',
+          '--ignore-certificate-errors-spki-list=' + pin,
+        ],
+      });
+      try {
+        const page = await browser.newPage({ viewport: { width: 350, height: 760 } });
+        const other = await browser.newPage();
+        const press = (name: string) =>
+          page.getByRole('button', { name, exact: true }).click({ timeout: 4700 });
+        await page.goto(hostedOrigin);
+        await other.goto(hostedOrigin);
+        await press('Sign in to Cloudflare');
+        await press('Decline');
+        await expect(page.getByRole('heading')).toHaveText('Setup stopped');
+        expect(writes()).toHaveLength(0);
+        await press('Sign in to Cloudflare');
+        await press('Approve');
+        await expect(page.getByText('watchsesh.cinema.workers.dev')).toBeVisible();
+        await press('Review setup');
+        await expect(page.getByRole('heading')).toHaveText('Save your password');
+        await other.reload();
+        await expect(other.getByRole('button', { name: 'Sign in to Cloudflare' })).toBeVisible();
+        await expect(other.locator('code')).toHaveCount(0);
+        await page.reload();
+        expect(writes()).toHaveLength(0);
+        expect(await page.evaluate(() => document.body.scrollWidth <= innerWidth)).toBe(true);
+        await page.getByRole('checkbox').check();
+        state.drop = true;
+        state.site = 'unavailable';
+        await press('Create my site');
+        await expect(page.getByRole('heading')).toHaveText('Setup paused');
+        await expect(page.getByRole('link')).toHaveCount(0);
+        await press('Retry setup');
+        await expect(page.getByRole('heading')).toHaveText('Still checking your site');
+        await expect(page.locator('code')).toHaveCount(0);
+        await expect(page.getByRole('link')).toHaveCount(0);
+        state.site = 'ready';
+        await press('Check again');
+        await expect(page.getByRole('link')).toHaveAttribute(
+          'href',
+          'https://watchsesh.cinema.workers.dev/owner',
+        );
+        expect(state.versions).toHaveLength(1);
+        expect(writes().filter((r) => r.method === 'PUT')).toHaveLength(0);
+        expect(state.requests.filter((r) => r.path === '/oauth2/revoke')).toHaveLength(1);
+        expect(await page.evaluate(() => localStorage.length + sessionStorage.length)).toBe(0);
+        expect(page.url()).toBe(hostedOrigin + '/');
+      } finally {
+        await browser.close();
+        await app.close();
+      }
+    } finally {
+      server.close();
+      server.closeAllConnections();
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
   }
 });

@@ -4,6 +4,8 @@ import {
   authorize,
   Conflict,
   connection,
+  confirmGrant,
+  label,
   exchange,
   install,
   loopback,
@@ -15,9 +17,8 @@ import {
   verify,
 } from './cloudflare.mjs';
 
-// One local user, one attempt. Only the fields in view() leave this closure.
-export function session(config, release, send = fetch, pause = wait) {
-  const { client, account, accountName, httpLoopback = false } = config;
+export function originFor(config) {
+  const { client, account, accountName, httpLoopback = false, hostedOrigin } = config;
   if (
     config.visibility !== 'private' ||
     config.environment !== 'isolated' ||
@@ -29,7 +30,26 @@ export function session(config, release, send = fetch, pause = wait) {
   ) {
     throw new Error('A private test client and a single isolated sandbox are required');
   }
-  const origin = httpLoopback ? loopback : httpsOrigin;
+  if (hostedOrigin === undefined) return httpLoopback ? loopback : httpsOrigin;
+  const url = new URL(hostedOrigin);
+  if (
+    httpLoopback ||
+    url.protocol !== 'https:' ||
+    url.origin !== hostedOrigin ||
+    !/^[a-z0-9.-]+\.[a-z]+$/.test(url.hostname) ||
+    url.hostname.endsWith('.localhost') ||
+    !url.hostname.split('.').every((part) => label.test(part))
+  ) {
+    throw new Error('Use the exact registered HTTPS origin');
+  }
+  return hostedOrigin;
+}
+
+// One browser, one active attempt. Only the fields in view() leave this closure.
+export function session(config, release, send = fetch, pause = wait) {
+  const { client, account, accountName } = config;
+  const origin = originFor(config);
+  const hosted = config.hostedOrigin !== undefined;
   const redirect = origin + '/callback';
   const id = random();
   let auth;
@@ -113,9 +133,12 @@ export function session(config, release, send = fetch, pause = wait) {
           'The account did not match or the site or address changed. Check Workers & Pages before trying again.',
         );
       } else if (fallback === 'retry') {
-        const detail = plan.submitted
-          ? 'Cloudflare has not confirmed the version. Retry only checks the original request. If it is still missing, check Workers & Pages.'
-          : 'Setup was interrupted. Retry checks what Cloudflare already saved.';
+        const detail =
+          plan.reserving && !plan.id
+            ? 'Cloudflare has not confirmed your site reservation. Retry checks for that reservation and continues only if it matches. Check Workers & Pages before starting over.'
+            : plan.submitted
+              ? 'Cloudflare has not confirmed the version. Retry only checks the original request. If it is still missing, check Workers & Pages.'
+              : 'Setup was interrupted. Retry checks what Cloudflare already saved.';
         change('retry', detail);
       } else if (fallback === 'checking') {
         change('checking', 'The site has not answered all checks yet. Check again in a moment.');
@@ -130,7 +153,7 @@ export function session(config, release, send = fetch, pause = wait) {
     for (const delay of [0, 1500, 3500, 6000]) {
       if (delay) await pause(delay, undefined, { signal });
       try {
-        await verify(send, signal, plan.host);
+        await verify(send, signal, plan.host, release);
         signal.throwIfAborted();
         change('ready');
         return;
@@ -175,8 +198,10 @@ export function session(config, release, send = fetch, pause = wait) {
       const grant = await exchange(send, client, redirect, verifier, fields.get('code'), discard);
       if (signal.aborted) return discard(grant);
       token = grant;
+      if (hosted) await confirmGrant(send, signal, token, account, accountName);
       const selected = await target(connection(send, account, token), signal, account, accountName);
       signal.throwIfAborted();
+      if (hosted && !selected.current) throw new Conflict();
       destination = selected;
       change('confirm');
     }, 'denied');
@@ -211,6 +236,7 @@ export function session(config, release, send = fetch, pause = wait) {
 
   return {
     id,
+    hosted,
     origin,
     view,
     start,

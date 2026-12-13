@@ -5,9 +5,12 @@ function button(text, action, style = 'raised tomato') {
   return `<button class="${style}" name="action" value="${action}">${text}</button>`;
 }
 
-function contents(view) {
+function contents(view, ticket) {
+  const form = ticket
+    ? '<form method="post"><input type="hidden" name="ticket" value="' + ticket + '">'
+    : '<form method="post">';
   const { stage, message, account, current, host, password, url } = view;
-  const cancel = '<form method="post">' + button('Cancel setup', 'cancel', 'quiet') + '</form>';
+  const cancel = form + button('Cancel setup', 'cancel', 'quiet') + '</form>';
   if (stage === 'confirm') {
     const address = current
       ? '<strong>watchsesh.' + current + '.workers.dev</strong>'
@@ -19,7 +22,7 @@ function contents(view) {
     return `<h1>Where will you host?</h1>
       ${message ? '<p role="alert">' + escape(message) + '</p>' : ''}
       <p>Your Cloudflare account is <strong>${escape(account)}</strong>.</p>
-      <form method="post">${address}${button('Review setup', 'choose')}</form>${cancel}`;
+      ${form}${address}${button('Review setup', 'choose')}</form>${cancel}`;
   }
   if (stage === 'save') {
     return `<h1>Save your password</h1>
@@ -27,7 +30,7 @@ function contents(view) {
       <details><summary>Show dashboard password</summary><code>${password}</code></details>
       <p>You’re creating <strong>${host}</strong> in ${escape(account)}.
       ${current ? '' : 'This also registers your new Cloudflare address.'}</p>
-      <form method="post"><label><input type="checkbox" name="saved" required /> I saved my password</label>
+      ${form}<label><input type="checkbox" name="saved" required /> I saved my password</label>
       ${button('Create my site', 'install')}</form>${cancel}`;
   }
   if (stage === 'ready') {
@@ -47,7 +50,7 @@ function contents(view) {
   if (stage === 'checking' || stage === 'retry') {
     return `<h1>${stage === 'retry' ? 'Setup paused' : 'Still checking your site'}</h1>
       <p>${escape(message)}</p><p>${host}</p>
-      <form method="post">${button(stage === 'retry' ? 'Retry setup' : 'Check again', 'install')}</form>
+      ${form}${button(stage === 'retry' ? 'Retry setup' : 'Check again', 'install')}</form>
       ${cancel}`;
   }
   if (stage === 'waiting') {
@@ -59,13 +62,14 @@ function contents(view) {
     ${message ? '<p role="alert">' + escape(message) + '</p>' : ''}
     <p>Get a WatchSesh link for your group. Guests just need your invite. This preview
     includes synchronized playback and chat.</p>
+    ${ticket ? '<p>This private server receives temporary Cloudflare access and generates your dashboard password in memory. Use only the approved test account with an existing workers.dev address.</p>' : ''}
     <p>Choose only <strong>${escape(view.expected)}</strong>. Workers Admin allows creating, changing
     or deleting any Worker in that account. We’ll ask before creating your site and request
     token revocation when setup ends.</p>
-    <form method="post">${button('Sign in to Cloudflare', 'start')}</form>`;
+    ${form}${button('Sign in to Cloudflare', 'start')}</form>`;
 }
 
-export function page(view) {
+export function page(view, ticket) {
   const busy = ['busy', 'stopping'].includes(view.stage);
   return `<!doctype html>
 <html lang="en"><head>
@@ -76,7 +80,7 @@ export function page(view) {
 </head><body><main>
   <header><img alt="" src="/mark.svg" width="40" height="30" />WatchSesh · Private preview</header>
   ${view.warning ? '<p role="alert">We couldn’t verify token revocation. Revoke this app in Cloudflare’s Connected Applications.</p>' : ''}
-  ${contents(view)}
+  ${contents(view, ticket)}
   ${
     view.consented &&
     !view.warning &&

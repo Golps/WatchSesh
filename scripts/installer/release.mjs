@@ -5,8 +5,8 @@ import { mkdtempSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { extname, join, resolve } from 'node:path';
 
-export const commit = 'd1dff6db7a2edb1ded8c247859f7487e40d1159d';
-export const stamp = { commit: 'd1dff6d', time: 1797117124, edition: 'community' };
+export const commit = '6e3a93e89e79b2ef852507357cc8099228331a06';
+export const stamp = { commit: '6e3a93e', time: 1797127707, edition: 'community' };
 export const digest = (bytes) => createHash('sha256').update(bytes).digest('hex');
 
 const types = {
@@ -65,7 +65,7 @@ export function pack(directory, module) {
     required.some((key) => !assets['/' + key]?.size) ||
     !module.length
   ) {
-    throw new Error('Expected the complete portable WatchSesh 1.3.1 release');
+    throw new Error('Expected the complete portable WatchSesh 1.3.2 release');
   }
   return JSON.stringify({ commit, assets, contents, headers, module: module.toString('base64') });
 }
