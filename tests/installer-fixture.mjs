@@ -6,6 +6,7 @@ import { session } from '../scripts/installer/session.mjs';
 export const config = {
   client: 'local-test',
   account: 'a'.repeat(32),
+  accountName: 'Kitchen <club>',
   environment: 'isolated',
   visibility: 'private',
 };
@@ -21,7 +22,7 @@ export const release = {
 const answer = (result, status = 200) => Response.json({ success: true, result }, { status });
 const missing = () => Response.json({ success: false, errors: [{ code: 10007 }] }, { status: 404 });
 
-export function fixture() {
+export function fixture(httpLoopback = false) {
   const requests = [];
   const grant = random();
   const upload = random();
@@ -43,7 +44,7 @@ export function fixture() {
         return Response.json({
           token_type: 'Bearer',
           access_token: grant,
-          scope: 'workers-scripts.write',
+          scope: 'workers-scripts.admin',
         });
       }
       if (path === '/oauth2/revoke') return new Response(null, { status: 200 });
@@ -101,7 +102,7 @@ export function fixture() {
     throw new Error('Unexpected route');
   }
 
-  const flow = session(config, release, send, async () => {});
+  const flow = session({ ...config, httpLoopback }, release, send, async () => {});
   const begin = () => new URL(flow.start()).searchParams;
   async function signIn() {
     const query = begin();

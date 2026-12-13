@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
-import { createServer } from 'node:https';
-import { origin, label } from './cloudflare.mjs';
+import { createServer as httpServer } from 'node:http';
+import { createServer as httpsServer } from 'node:https';
+import { loopback, label } from './cloudflare.mjs';
 import { session } from './session.mjs';
 import { page } from './page.mjs';
 import { commit, digest } from './release.mjs';
@@ -49,6 +50,7 @@ async function fieldsOf(request) {
 // Single-use, loopback-only preview. No access logs or persistence. The callback is a POST,
 // so the browser never puts the authorization code or the host password in a URL.
 export function handler(flow) {
+  const { origin } = flow;
   const cookie = '__Host-setup=' + flow.id;
   let claimed = false;
   return async (req, res) => {
@@ -74,7 +76,17 @@ export function handler(flow) {
       }
       if (!bound || req.method !== 'POST') return stop();
       if (req.url === '/callback') {
-        if (req.headers.origin !== 'https://dash.cloudflare.com') return stop();
+        // A secure provider returning to native HTTP loopback can send Origin: null.
+        // A navigation alone does not identify Cloudflare. Keep the session cookie,
+        // one-time state and PKCE mandatory. No exception for HTTPS or action forms.
+        const nativePost =
+          origin === loopback &&
+          req.socket.remoteAddress === '127.0.0.1' &&
+          req.headers.origin === 'null' &&
+          req.headers['sec-fetch-site'] === 'cross-site' &&
+          req.headers['sec-fetch-mode'] === 'navigate' &&
+          req.headers['sec-fetch-dest'] === 'document';
+        if (!nativePost && req.headers.origin !== 'https://dash.cloudflare.com') return stop();
         return flow.callback(await fieldsOf(req)) ? redirect() : stop();
       }
       if (req.url !== '/' || req.headers.origin !== origin) return stop();
@@ -109,9 +121,16 @@ if (import.meta.main) {
   const config = JSON.parse(readFileSync('.private/installer.json', 'utf8'));
   const release = checked(readFileSync(config.bundle), config.sha256);
   const flow = session(config, release);
-  const tls = { cert: readFileSync(config.cert), key: readFileSync(config.key) };
-  const server = createServer(tls, handler(flow));
-  server.listen(8789, '127.0.0.1', () => console.log('Private WatchSesh preview at ' + origin));
+  const server =
+    flow.origin === loopback
+      ? httpServer(handler(flow))
+      : httpsServer(
+          { cert: readFileSync(config.cert), key: readFileSync(config.key) },
+          handler(flow),
+        );
+  server.listen(8789, '127.0.0.1', () =>
+    console.log('Private WatchSesh preview at ' + flow.origin),
+  );
   const close = async () => {
     server.close();
     await flow.cancel();

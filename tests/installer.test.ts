@@ -4,7 +4,8 @@ import { createHash } from 'node:crypto';
 import { config, fixture, release } from './installer-fixture.mjs';
 import { session } from '../scripts/installer/session.mjs';
 import { page } from '../scripts/installer/page.mjs';
-import { checked } from '../scripts/installer/preview.mjs';
+import { Readable } from 'node:stream';
+import { checked, handler } from '../scripts/installer/preview.mjs';
 import { digest } from '../scripts/installer/release.mjs';
 
 test('only the private sandbox and verified 1.3.1 release are eligible', () => {
@@ -13,7 +14,13 @@ test('only the private sandbox and verified 1.3.1 release are eligible', () => {
   assert.throws(() => checked(bytes + ' ', digest(bytes)));
   const other = JSON.stringify({ ...release, commit: 'main' });
   assert.throws(() => checked(other, digest(other)));
-  for (const bad of [{ visibility: 'public' }, { environment: 'production' }, { account: '' }]) {
+  for (const bad of [
+    { visibility: 'public' },
+    { environment: 'production' },
+    { account: '' },
+    { accountName: '' },
+    { httpLoopback: 'true' },
+  ]) {
     assert.throws(() => session({ ...config, ...bad }, release));
   }
 });
@@ -27,6 +34,7 @@ test('denial, wrong state, replay and cancel do not reach Cloudflare writes', as
   assert.equal(flow.callback(denied), true);
   assert.equal(flow.callback(denied), false);
   assert.equal(flow.view().stage, 'denied');
+  assert.doesNotMatch(page(flow.view()), /Connected Applications/);
   const second = begin();
   assert.notEqual(second.get('state'), first.get('state'));
   assert.notEqual(second.get('code_challenge'), first.get('code_challenge'));
@@ -43,7 +51,8 @@ test('fresh install uses PKCE, creates once and verifies the matching private si
   const token = state.requests[0].body;
   const challenge = createHash('sha256').update(token.get('code_verifier')).digest('base64url');
   assert.equal(query.get('code_challenge'), challenge);
-  assert.equal(query.get('scope'), 'workers-scripts.write');
+  assert.equal(query.get('scope'), 'workers-scripts.admin');
+  assert.equal(token.get('redirect_uri'), query.get('redirect_uri'));
   assert.equal(query.get('code_challenge_method'), 'S256');
   assert.equal(query.get('response_mode'), 'form_post');
   assert.equal(query.get('redirect_uri'), 'https://localhost:8789/callback');
@@ -59,6 +68,7 @@ test('fresh install uses PKCE, creates once and verifies the matching private si
   assert.equal(flow.proceed(), false);
   await flow.settled();
   assert.equal(flow.view().url, 'https://watchsesh.movie-club.workers.dev/owner');
+  assert.match(page(flow.view()), /Connected Applications/);
   assert.equal(flow.proceed(), false);
   assert.equal(flow.start(), undefined);
   assert.equal(flow.view().password, undefined);
@@ -121,6 +131,7 @@ test('cancel after consent clears the password and revokes without creating a si
   assert.equal(flow.proceed(), false);
   assert.equal(writes().length, 0);
   assert.equal(state.requests.at(-1).path, '/oauth2/revoke');
+  assert.match(page(flow.view()), /Connected Applications/);
 });
 
 test('existing site or an address added by someone else remains untouched', async () => {
@@ -240,7 +251,7 @@ test('cancelling in flight stops before deployment and reclaims temporary access
   };
   await signIn();
   flow.choose('club');
-  flow.proceed();
+  assert.equal(flow.proceed(), true);
   await waiting.promise;
   await flow.cancel();
   await flow.settled();
@@ -304,4 +315,135 @@ test('unexpected offline access is rejected before any account mutation', async 
   assert.equal(flow.view().stage, 'denied');
   assert.equal(writes().length, 0);
   assert.equal(state.requests.filter((r) => r.path === '/oauth2/revoke').length, 2);
+});
+
+test('only a native loopback form may return with an opaque origin', async () => {
+  for (const http of [false, true]) {
+    const { flow, begin, state, writes } = fixture(http);
+    const preview = handler(flow);
+    const origin = http ? 'http://127.0.0.1:8789' : 'https://localhost:8789';
+    const query = begin();
+    assert.equal(query.get('redirect_uri'), origin + '/callback');
+    const valid = new URLSearchParams({ state: query.get('state'), error: 'access_denied' });
+    const post = async (
+      overrides = {},
+      path = '/callback',
+      fields = valid,
+      remoteAddress = '127.0.0.1',
+    ) => {
+      const req = Object.assign(Readable.from([fields.toString()]), {
+        url: path,
+        method: 'POST',
+        socket: { remoteAddress },
+        headers: {
+          host: new URL(origin).host,
+          origin: 'null',
+          'content-type': 'application/x-www-form-urlencoded',
+          cookie: '__Host-setup=' + flow.id,
+          'sec-fetch-site': 'cross-site',
+          'sec-fetch-mode': 'navigate',
+          'sec-fetch-dest': 'document',
+          ...overrides,
+        },
+      });
+      let status;
+      await preview(req, {
+        writeHead(code) {
+          status = code;
+        },
+        end() {},
+      });
+      return status;
+    };
+    for (const headers of [
+      { host: 'localhost:9000' },
+      { cookie: '' },
+      { origin: undefined },
+      { origin: 'https://example.org' },
+      { 'sec-fetch-mode': 'cors' },
+      { 'sec-fetch-dest': 'iframe' },
+      { 'sec-fetch-site': 'same-origin' },
+      { 'content-type': 'text/html' },
+    ])
+      assert.equal(await post(headers), 400);
+    assert.equal(await post({}, '/callback', valid, '::1'), 400);
+    assert.equal(await post({}, '/', new URLSearchParams({ action: 'cancel' })), 400);
+    const duplicate = new URLSearchParams(valid);
+    duplicate.append('state', query.get('state'));
+    assert.equal(await post({}, '/callback', duplicate), 400);
+    assert.equal(await post({}, '/callback?state='), 400);
+    assert.equal(flow.view().stage, 'waiting');
+    if (!http) assert.equal(await post(), 400);
+    assert.equal(await post(http ? {} : { origin: 'https://dash.cloudflare.com' }), 303);
+    assert.equal(flow.view().stage, 'denied');
+    assert.equal(await post({ origin: 'https://dash.cloudflare.com' }), 400);
+    assert.equal(state.requests.length, 0);
+    assert.equal(writes().length, 0);
+  }
+});
+
+test('unexpected scopes are revoked before the first account lookup', async () => {
+  for (const scope of [
+    undefined,
+    'workers-scripts.write',
+    'workers-scripts.admin offline_access',
+    'workers-scripts.admin account.write',
+  ]) {
+    const { flow, signIn, state, writes } = fixture();
+    state.intercept = (r) =>
+      r.path === '/oauth2/token'
+        ? Response.json({ scope, access_token: state.grant, token_type: 'Bearer' })
+        : undefined;
+    await signIn();
+    assert.equal(flow.view().stage, 'denied');
+    assert.deepEqual(
+      state.requests.map((r) => r.path),
+      ['/oauth2/token', '/oauth2/revoke'],
+    );
+    assert.equal(writes().length, 0);
+  }
+});
+
+test('the sandbox name and ID must both match before checking any Workers', async () => {
+  for (const wrong of [{ id: 'c'.repeat(32) }, { name: 'Another group' }]) {
+    const { flow, signIn, state, writes } = fixture(true);
+    state.intercept = (r) =>
+      r.path === ''
+        ? Response.json({
+            success: true,
+            result: { id: config.account, name: config.accountName, ...wrong },
+          })
+        : undefined;
+    const query = await signIn();
+    assert.equal(query.get('redirect_uri'), 'http://127.0.0.1:8789/callback');
+    assert.equal(state.requests[0].body.get('redirect_uri'), query.get('redirect_uri'));
+    assert.equal(flow.view().stage, 'blocked');
+    assert.deepEqual(
+      state.requests.map((r) => r.path),
+      ['/oauth2/token', '', '/oauth2/revoke'],
+    );
+    assert.equal(writes().length, 0);
+    assert.equal(flow.proceed(), false);
+  }
+});
+
+test('a rejected grant still warns the host if revocation fails', async () => {
+  const { signIn, flow, state, writes } = fixture();
+  state.intercept = (r) => {
+    if (r.path === '/oauth2/token')
+      return Response.json({
+        token_type: 'Bearer',
+        scope: 'workers-scripts.admin offline_access',
+        access_token: state.grant,
+        refresh_token: state.upload,
+      });
+    if (r.path === '/oauth2/revoke') return new Response(null, { status: 503 });
+  };
+  await signIn();
+  assert.equal(flow.view().stage, 'denied');
+  assert.equal(flow.view().warning, true);
+  assert.match(page(flow.view()), /couldn’t verify token revocation/);
+  assert.ok(!page(flow.view()).includes(state.grant) && !page(flow.view()).includes(state.upload));
+  assert.equal(state.requests.filter((r) => r.path === '/oauth2/revoke').length, 2);
+  assert.equal(writes().length, 0);
 });

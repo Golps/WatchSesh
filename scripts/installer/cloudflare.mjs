@@ -3,9 +3,9 @@ import { stamp } from './release.mjs';
 
 const dash = 'https://dash.cloudflare.com/oauth2/';
 const base = 'https://api.cloudflare.com/client/v4/accounts/';
-const scope = 'workers-scripts.write';
+const scope = 'workers-scripts.admin';
 export const origin = 'https://localhost:8789';
-const callback = origin + '/callback';
+export const loopback = 'http://127.0.0.1:8789';
 export const random = () => randomBytes(32).toString('hex');
 export const label = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
 const name = 'watchsesh';
@@ -15,7 +15,7 @@ const classes = {
   REALTIME_BUDGET: 'RealtimeBudget',
 };
 
-export function authorize(client) {
+export function authorize(client, callback) {
   const state = random();
   const verifier = random();
   const query = new URLSearchParams({
@@ -47,7 +47,7 @@ export async function revoke(send, client, token) {
   }
 }
 
-export async function exchange(send, client, verifier, code) {
+export async function exchange(send, client, callback, verifier, code, discard) {
   const response = await send(dash + 'token', {
     ...options,
     method: 'POST',
@@ -65,11 +65,11 @@ export async function exchange(send, client, verifier, code) {
   if (
     !grant.access_token ||
     grant.token_type?.toLowerCase() !== 'bearer' ||
-    (grant.scope !== undefined && grant.scope !== scope) ||
+    grant.scope !== scope ||
     grant.refresh_token
   ) {
     for (const token of [grant.refresh_token, grant.access_token]) {
-      if (token) await revoke(send, client, token);
+      if (token) await discard(token);
     }
     throw new Error('Unexpected grant');
   }
@@ -115,9 +115,9 @@ export function connection(send, account, token) {
   };
 }
 
-export async function target(api, signal, account) {
+export async function target(api, signal, account, accountName) {
   const selected = await api(signal);
-  if (selected.id !== account || !selected.name) throw new Conflict();
+  if (selected.id !== account || selected.name !== accountName) throw new Conflict();
   const address = await api(signal, '/workers/subdomain');
   if (address && (typeof address.subdomain !== 'string' || !label.test(address.subdomain))) {
     throw new Conflict();

@@ -56,8 +56,9 @@ function contents(view) {
     ${message ? '<p role="alert">' + escape(message) + '</p>' : ''}
     <p>Get a WatchSesh link for your group. Guests just need your invite. This preview
     includes synchronized playback and chat.</p>
-    <p>Choose only the test account. Cloudflare’s permission can edit any Worker there.
-    We’ll ask before creating your site and request revocation when setup ends.</p>
+    <p>Choose only <strong>${escape(view.expected)}</strong>. Workers Admin allows creating, changing
+    or deleting any Worker in that account. We’ll ask before creating your site and request
+    token revocation when setup ends.</p>
     <form method="post">${button('Sign in to Cloudflare', 'start')}</form>`;
 }
 
@@ -71,7 +72,14 @@ export function page(view) {
   <link rel="stylesheet" href="/brand.css" /><link rel="stylesheet" href="/setup.css" />
 </head><body><main>
   <header><img alt="" src="/mark.svg" width="40" height="30" />WatchSesh · Private preview</header>
-  ${view.warning ? '<p role="alert">Check connected apps in Cloudflare. We could not confirm revocation.</p>' : ''}
+  ${view.warning ? '<p role="alert">We couldn’t verify token revocation. Revoke this app in Cloudflare’s Connected Applications.</p>' : ''}
   ${contents(view)}
+  ${
+    view.consented &&
+    !view.warning &&
+    ['ready', 'checking', 'cancelled', 'denied', 'blocked'].includes(view.stage)
+      ? '<p><small>Cloudflare may still list this app after the token expires or is revoked. In Connected Applications, revoke only the WatchSesh installer. Your site stays in place.</small></p>'
+      : ''
+  }
 </main></body></html>`;
 }

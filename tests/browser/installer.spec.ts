@@ -1,44 +1,45 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 import { execFileSync } from 'node:child_process';
 import { once } from 'node:events';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
-import { createServer } from 'node:https';
+import { createServer as httpsServer } from 'node:https';
+import { createServer as httpServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { origin } from '../../scripts/installer/cloudflare.mjs';
 import { handler } from '../../scripts/installer/preview.mjs';
 import { fixture } from '../installer-fixture.mjs';
 
 test.use({ ignoreHTTPSErrors: true, screenshot: 'off', trace: 'off' });
 
-test('private installer handles denial, reload and site verification on a phone', async ({
-  page,
-}) => {
+async function showSetup(page: Page, httpLoopback: boolean) {
   const dir = mkdtempSync(join(tmpdir(), 'installer-test-'));
   const key = join(dir, 'key.pem');
   const cert = join(dir, 'cert.pem');
-  execFileSync(
-    'openssl',
-    [
-      'req',
-      '-x509',
-      '-newkey',
-      'rsa:2048',
-      '-nodes',
-      '-subj',
-      '/CN=localhost',
-      '-days',
-      '1',
-      '-keyout',
-      key,
-      '-out',
-      cert,
-    ],
-    { stdio: 'ignore' },
-  );
-  const { flow, state, writes } = fixture();
-  const tls = { key: readFileSync(key), cert: readFileSync(cert) };
-  const server = createServer(tls, handler(flow));
+  if (!httpLoopback)
+    execFileSync(
+      'openssl',
+      [
+        'req',
+        '-x509',
+        '-newkey',
+        'rsa:2048',
+        '-nodes',
+        '-subj',
+        '/CN=localhost',
+        '-days',
+        '1',
+        '-keyout',
+        key,
+        '-out',
+        cert,
+      ],
+      { stdio: 'ignore' },
+    );
+  const { flow, state, writes } = fixture(httpLoopback);
+  const { origin } = flow;
+  const server = httpLoopback
+    ? httpServer(handler(flow))
+    : httpsServer({ key: readFileSync(key), cert: readFileSync(cert) }, handler(flow));
   server.listen(8789, '127.0.0.1');
   try {
     await once(server, 'listening');
@@ -74,6 +75,8 @@ test('private installer handles denial, reload and site verification on a phone'
     });
     await page.setViewportSize({ width: 320, height: 640 });
     const response = await page.goto(origin);
+    await expect(page.getByText('Kitchen <club>', { exact: true })).toBeVisible();
+    await expect(page.getByText(/Workers Admin/)).toBeVisible();
     expect(response?.headers()['cache-control']).toBe('no-store');
     const press = (name: string) => page.getByRole('button', { name }).click();
     const fits = async () => {
@@ -83,6 +86,11 @@ test('private installer handles denial, reload and site verification on a phone'
       next = '';
       await press('Sign in to Cloudflare');
       await expect(page.getByText('Continue')).toBeVisible();
+      const params = new URL(next).searchParams;
+      expect(params.get('redirect_uri')).toBe(origin + '/callback');
+      expect(params.get('code_challenge_method')).toBe('S256');
+      expect(params.get('response_mode')).toBe('form_post');
+      expect(params.get('scope')).toBe('workers-scripts.admin');
       await page.goto(next);
     };
     await consent();
@@ -111,6 +119,7 @@ test('private installer handles denial, reload and site verification on a phone'
       'https://watchsesh.movie-night.workers.dev/owner',
     );
     await fits();
+    await expect(page.getByText(/Connected Applications/)).toBeVisible();
     expect(state.versions).toHaveLength(1);
     expect(await page.evaluate(() => localStorage.length + sessionStorage.length)).toBe(0);
     expect(page.url()).toBe(origin + '/');
@@ -119,5 +128,22 @@ test('private installer handles denial, reload and site verification on a phone'
     server.close();
     server.closeAllConnections();
     rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+test('private HTTPS installer handles denial, reload and readiness on a narrow screen', async ({
+  page,
+}) => {
+  await showSetup(page, false);
+});
+
+test('native loopback installer accepts a browser form POST without a TLS exception', async ({
+  browser,
+}) => {
+  const context = await browser.newContext({ ignoreHTTPSErrors: false });
+  try {
+    await showSetup(await context.newPage(), true);
+  } finally {
+    await context.close();
   }
 });

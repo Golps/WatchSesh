@@ -6,6 +6,8 @@ import {
   connection,
   exchange,
   install,
+  loopback,
+  origin as httpsOrigin,
   prepare,
   random,
   revoke,
@@ -15,15 +17,20 @@ import {
 
 // One local user, one attempt. Only the fields in view() leave this closure.
 export function session(config, release, send = fetch, pause = wait) {
-  const { client, account } = config;
+  const { client, account, accountName, httpLoopback = false } = config;
   if (
     config.visibility !== 'private' ||
     config.environment !== 'isolated' ||
+    typeof httpLoopback !== 'boolean' ||
+    typeof accountName !== 'string' ||
+    !accountName.trim() ||
     !/^[0-9a-f]{32}$/.test(account) ||
     !/^[A-Za-z0-9_-]{6,128}$/.test(client)
   ) {
     throw new Error('A private test client and a single isolated sandbox are required');
   }
+  const origin = httpLoopback ? loopback : httpsOrigin;
+  const redirect = origin + '/callback';
   const id = random();
   let auth;
   let token;
@@ -32,6 +39,7 @@ export function session(config, release, send = fetch, pause = wait) {
   let stage = 'start';
   let message = '';
   let warning = false;
+  let consented = false;
   let controller = new AbortController();
   let deadline;
   let callbackDeadline;
@@ -42,6 +50,8 @@ export function session(config, release, send = fetch, pause = wait) {
       stage,
       message,
       warning,
+      consented,
+      expected: accountName,
       account: destination?.account,
       current: destination?.current,
       host: plan?.host,
@@ -55,13 +65,17 @@ export function session(config, release, send = fetch, pause = wait) {
     message = text;
   }
 
+  async function discard(grant) {
+    if (!(await revoke(send, client, grant))) warning = true;
+  }
+
   async function forget() {
     clearTimeout(deadline);
     auth = undefined;
     if (plan) plan.password = undefined;
     const grant = token;
     token = undefined;
-    if (grant && !(await revoke(send, client, grant))) warning = true;
+    if (grant) await discard(grant);
   }
 
   async function cancel() {
@@ -83,7 +97,10 @@ export function session(config, release, send = fetch, pause = wait) {
         plan = undefined;
         change('confirm', 'That address is taken. Choose another name and save the new password.');
       } else if (error instanceof Conflict) {
-        change('blocked', 'This address or site already exists or changed. We left it alone.');
+        change(
+          'blocked',
+          'The account did not match or the site or address changed. Check Workers & Pages before trying again.',
+        );
         await forget();
       } else if (fallback === 'retry') {
         const detail = plan.submitted
@@ -119,7 +136,7 @@ export function session(config, release, send = fetch, pause = wait) {
     if (!['start', 'cancelled', 'denied', 'blocked'].includes(stage)) return;
     controller = new AbortController();
     destination = plan = undefined;
-    auth = authorize(client);
+    auth = authorize(client, redirect);
     callbackDeadline = Date.now() + 5 * 60000;
     deadline = setTimeout(cancel, 10 * 60000).unref();
     change('waiting');
@@ -143,15 +160,13 @@ export function session(config, release, send = fetch, pause = wait) {
       change('denied', 'Cloudflare sign-in was cancelled. No site was created.');
       return true;
     }
+    consented = true;
     change('busy', 'Checking the selected Cloudflare account');
     run(async (signal) => {
-      const grant = await exchange(send, client, verifier, fields.get('code'));
-      if (signal.aborted) {
-        if (!(await revoke(send, client, grant))) warning = true;
-        return;
-      }
+      const grant = await exchange(send, client, redirect, verifier, fields.get('code'), discard);
+      if (signal.aborted) return discard(grant);
       token = grant;
-      const selected = await target(connection(send, account, token), signal, account);
+      const selected = await target(connection(send, account, token), signal, account, accountName);
       signal.throwIfAborted();
       destination = selected;
       change('confirm');
@@ -177,7 +192,7 @@ export function session(config, release, send = fetch, pause = wait) {
         if (!signal.aborted) change('busy', line);
       });
       signal.throwIfAborted();
-      change('busy', 'Ending Cloudflare access');
+      change('busy', 'Revoking the setup token');
       await forget();
       signal.throwIfAborted();
       run(check, 'checking');
@@ -187,6 +202,7 @@ export function session(config, release, send = fetch, pause = wait) {
 
   return {
     id,
+    origin,
     view,
     start,
     callback,
