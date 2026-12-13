@@ -36,10 +36,13 @@ function contents(view) {
       video. Send friends the room invite.</p>
       <a class="raised tomato" href="${url}" rel="noreferrer">Open host dashboard</a>`;
   }
-  if (stage === 'busy' || stage === 'stopping') {
-    return `<h1 role="status">${message || 'Stopping setup'}</h1>
-      <p>Keep this tab open. We’ll check your site before you open it.</p>
-      ${stage === 'busy' ? cancel : ''}`;
+  if (stage === 'stopping') {
+    return `<h1 role="status">Ending setup</h1>
+      <p>Keep this tab open while we finish checking temporary access.</p>`;
+  }
+  if (stage === 'busy') {
+    return `<h1 role="status">${message}</h1>
+      <p>Keep this tab open. We’ll check your site before you open it.</p>${cancel}`;
   }
   if (stage === 'checking' || stage === 'retry') {
     return `<h1>${stage === 'retry' ? 'Setup paused' : 'Still checking your site'}</h1>

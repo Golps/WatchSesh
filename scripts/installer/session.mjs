@@ -79,14 +79,25 @@ export function session(config, release, send = fetch, pause = wait) {
   }
 
   async function cancel() {
+    if (stage === 'stopping') return task;
     if (['ready', 'cancelled', 'denied', 'blocked', 'start'].includes(stage)) return;
     controller.abort();
     change('stopping');
+    // A pending exchange can still deliver a token after cancellation.
+    // Keep the page refreshing until that task has also finished revoking it.
+    task = Promise.all([task, forget()]).then(() => {
+      const detail = plan?.started
+        ? 'Cloudflare may have kept the address or site. Check Workers & Pages before starting over.'
+        : 'No site was created.';
+      change('cancelled', detail);
+    });
+    return task;
+  }
+
+  async function stopWith(next, detail) {
+    change('stopping');
     await forget();
-    const detail = plan?.started
-      ? 'Cloudflare may have kept the address or site. Check Workers & Pages before starting over.'
-      : 'No site was created.';
-    change('cancelled', detail);
+    change(next, detail);
   }
 
   function run(work, fallback) {
@@ -97,11 +108,10 @@ export function session(config, release, send = fetch, pause = wait) {
         plan = undefined;
         change('confirm', 'That address is taken. Choose another name and save the new password.');
       } else if (error instanceof Conflict) {
-        change(
+        await stopWith(
           'blocked',
           'The account did not match or the site or address changed. Check Workers & Pages before trying again.',
         );
-        await forget();
       } else if (fallback === 'retry') {
         const detail = plan.submitted
           ? 'Cloudflare has not confirmed the version. Retry only checks the original request. If it is still missing, check Workers & Pages.'
@@ -110,8 +120,7 @@ export function session(config, release, send = fetch, pause = wait) {
       } else if (fallback === 'checking') {
         change('checking', 'The site has not answered all checks yet. Check again in a moment.');
       } else {
-        change('denied', 'Sign-in did not finish. No site was created.');
-        await forget();
+        await stopWith('denied', 'Sign-in did not finish. No site was created.');
       }
     });
   }

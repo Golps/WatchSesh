@@ -447,3 +447,75 @@ test('a rejected grant still warns the host if revocation fails', async () => {
   assert.equal(state.requests.filter((r) => r.path === '/oauth2/revoke').length, 2);
   assert.equal(writes().length, 0);
 });
+
+test(
+  'a failed sign-in keeps the page refreshing until revocation settles',
+  { timeout: 3000 },
+  async () => {
+    for (const failure of ['blocked', 'denied']) {
+      const { flow, signIn, state, writes } = fixture();
+      const started = Promise.withResolvers();
+      const pending = Promise.withResolvers();
+      state.intercept = (r) => {
+        if (r.path === '')
+          return failure === 'blocked'
+            ? Response.json({ success: true, result: { id: config.account, name: 'Other' } })
+            : new Response(null, { status: 503 });
+        if (r.path === '/oauth2/revoke') {
+          started.resolve();
+          return pending.promise;
+        }
+      };
+      const attempt = signIn();
+      await started.promise;
+      const during = flow.view();
+      pending.resolve(new Response(null, { status: 503 }));
+      await attempt;
+      assert.equal(during.stage, 'stopping');
+      assert.match(page(during), /http-equiv="refresh"/);
+      assert.equal(flow.view().stage, failure);
+      assert.match(page(flow.view()), /couldn’t verify token revocation/);
+      assert.equal(writes().length, 0);
+    }
+  },
+);
+
+test(
+  'cancel waits for a late grant and shows a delayed revocation failure',
+  { timeout: 3000 },
+  async () => {
+    const { flow, signIn, state, writes } = fixture();
+    const started = Promise.withResolvers();
+    const pending = Promise.withResolvers();
+    state.intercept = (r) => {
+      if (r.path === '/oauth2/token') {
+        started.resolve();
+        return pending.promise;
+      }
+      if (r.path === '/oauth2/revoke') return new Response(null, { status: 503 });
+    };
+    const attempt = signIn();
+    await started.promise;
+    const stop = flow.cancel();
+    await new Promise((resolve) => setImmediate(resolve));
+    const during = flow.view();
+    pending.resolve(
+      Response.json({
+        scope: 'workers-scripts.admin',
+        token_type: 'Bearer',
+        access_token: state.grant,
+      }),
+    );
+    await stop;
+    const finished = flow.view();
+    await attempt;
+    assert.equal(during.stage, 'stopping');
+    assert.equal(finished.stage, 'cancelled');
+    assert.equal(finished.warning, true);
+    assert.equal(writes().length, 0);
+    assert.deepEqual(
+      state.requests.map((r) => r.path),
+      ['/oauth2/token', '/oauth2/revoke'],
+    );
+  },
+);
