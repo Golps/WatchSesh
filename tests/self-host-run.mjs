@@ -49,7 +49,14 @@ try {
   const test = process.argv.includes('--playback') ? 'integration' : 'self-host.integration';
   await run(process.execPath, ['--import', 'tsx', 'tests/' + test + '.ts']);
   if (process.argv.includes('--browser')) {
-    await run('pnpm', ['exec', 'playwright', 'test', 'community-site.spec.ts', 'showcase.spec.ts']);
+    await run('pnpm', [
+      'exec',
+      'playwright',
+      'test',
+      'community-site.spec.ts',
+      'showcase.spec.ts',
+      'installer.spec.ts',
+    ]);
   }
 } finally {
   await Promise.all([local.close(), other.close()]);
