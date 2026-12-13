@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { staticSite } from '../tests/static-site.mjs';
 import { execFileSync, spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { createHash, randomBytes, X509Certificate } from 'node:crypto';
@@ -51,6 +52,7 @@ const sockets = [];
 let browser;
 let server;
 let testingBridge = true;
+const publicSite = livePlayer ? null : staticSite();
 try {
   const extension = join(work, 'extension');
   await mkdir(extension);
@@ -64,6 +66,25 @@ try {
   const names = ['alpha.localhost', 'bravo.localhost'];
   manifest.host_permissions.push(...names.map((name) => 'https://' + name + '/*'));
   await writeFile(manifestPath, JSON.stringify(manifest));
+  // Optional previous release. Keep the production archive untouched and
+  // grant only the disposable test origin in its extracted copy too.
+  const baseline = process.env.TEST_BASELINE_ZIP;
+  const legacy = join(work, 'previous');
+  if (baseline && !livePlayer) {
+    assert.equal(
+      createHash('sha256')
+        .update(await readFile(baseline))
+        .digest('hex'),
+      'd0616d6dea5b8f19ee16f7e16972e56f55f11e5db59f2c18a93230e8221fec94',
+      'Wrong 1.3.2 archive',
+    );
+    await mkdir(legacy);
+    execFileSync('unzip', ['-q', baseline, '-d', legacy]);
+    const previous = JSON.parse(await readFile(join(legacy, 'manifest.json'), 'utf8'));
+    assert.equal(previous.version, '1.3.2');
+    previous.host_permissions.push('https://bravo.localhost/*');
+    await writeFile(join(legacy, 'manifest.json'), JSON.stringify(previous));
+  }
   const cert = join(work, 'certificate.pem');
   const key = join(work, 'key.pem');
   execFileSync(
@@ -421,6 +442,8 @@ try {
         ...process.env,
         PLAYWRIGHT_JSON_OUTPUT_NAME: join(work, 'results.json'),
         TEST_EXTENSION_PATH: extension,
+        ...(publicSite && { TEST_STATIC_SITE: (await publicSite.listen()).url.origin }),
+        ...(baseline && !livePlayer && { TEST_LEGACY_EXTENSION: legacy }),
         ...(livePlayer && {
           TEST_LOCAL_CERT_PIN: createHash('sha256')
             .update(
@@ -444,6 +467,7 @@ try {
   assert.equal(stats.flaky, 0, 'A retry cannot qualify a regression for release.');
 } finally {
   await browser?.close();
+  await publicSite?.close();
   if (server) await new Promise((done) => server.close(done));
   for (const socket of sockets) socket.close();
   await Promise.all(instances.map(({ harness }) => harness.close()));

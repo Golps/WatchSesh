@@ -5,7 +5,11 @@
 
 ## Host a group or join a friend
 
-**Hosting?** The Deploy button opens Cloudflare’s setup form. Connect GitHub or GitLab. For `SERVICE_ADMIN_KEY`, generate and save a new password with 32–256 random letters and digits in your password manager. Open the address Cloudflare gives you and use that password in **Host dashboard** to create a room. Share its invite link with your friends. Playback and text chat use your account’s allowance. Calls are optional. [Self-hosting guide](docs/self-hosting.md)
+**Hosting?** Open **Host your own → Set up my site** on the released website. The [guided local setup](docs/self-hosting.md#guided-setup) uses a published revision, your own computer and Cloudflare Workers Free. Git reads the public source without a GitHub login. Sign in privately through Wrangler and confirm the exact account before it creates a new site. A coding agent can explain the same command. No WatchSesh-operated installer handles your credentials.
+
+**Already deployed?** Open `/install#host` on your own site to connect your browser, open the dashboard and create a room. Connect your player first. Only share the room invitation and any room password you set.
+
+**Developer setup.** The Deploy button below opens Cloudflare’s setup form. Connect GitHub or GitLab. For `SERVICE_ADMIN_KEY`, generate and save a new password with 32–256 random letters and digits in your password manager. Open the address Cloudflare gives you and use that password in **Host dashboard** to create a room. Share its invite link with your friends. Playback and text chat use your account’s allowance. Calls are optional. [Self-hosting guide](docs/self-hosting.md)
 
 [![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https%3A%2F%2Fgithub.com%2FGolps%2FWatchSesh)
 
@@ -73,7 +77,7 @@ pnpm build
 
 Run `pnpm test:integration` for the real Worker playback and reconnect suite. After installing Chromium with `pnpm exec playwright install chromium`, run `pnpm test:community` and `pnpm test:community:browser` for the guest website and installed extension.
 
-The build produces the website and three extension archives in `apps/web/dist/`. Use `pnpm run dev:community` to exercise a local Worker. [Self-hosting and local setup](docs/self-hosting.md) · [Playback and admission test cases](docs/reliability.md) · [Supported services](docs/support-matrix.md) · [Data use](PRIVACY.md)
+The build produces the website and three extension archives in `apps/web/dist/`. For a separate public site without a room server, follow with `pnpm build:site` and serve `dist/site/` with 404 responses for missing paths. Use `pnpm run dev:community` to exercise a local Worker. [Self-hosting and local setup](docs/self-hosting.md) · [Playback and admission test cases](docs/reliability.md) · [Supported services](docs/support-matrix.md) · [Data use](PRIVACY.md)
 
 | Directory         | Contents                                                                         |
 | ----------------- | -------------------------------------------------------------------------------- |

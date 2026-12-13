@@ -1,7 +1,242 @@
-import { test, expect, type BrowserContext } from '@playwright/test';
-import { rm, readFile } from 'node:fs/promises';
+import { test, expect, type BrowserContext, type Page } from '@playwright/test';
+import { rm, readFile, mkdtemp, mkdir } from 'node:fs/promises';
+import { execFileSync } from 'node:child_process';
 import { resolve } from 'node:path';
+import { PLAYERS, servePlayer } from './players';
 import { fixtureOrigin, hostCurrentVideo, openExtension, roomKey, saveSettings } from './extension';
+
+// The private dashboard and invitation must stay out of browser failure artifacts.
+test.use({ screenshot: 'off', trace: 'off', video: 'off' });
+
+// Render the exact static build at the public origin while DNS is blocked.
+// Never send a room code or any request to a real site.
+async function website(page: Page) {
+  const base = new URL(process.env['TEST_STATIC_SITE'] ?? '');
+  if (!['localhost', '127.0.0.1'].includes(base.hostname))
+    throw new Error('Local static site required');
+  await page.route('https://watchsesh.com/**', async (route) => {
+    const { pathname } = new URL(route.request().url());
+    if (/^\/(api|parties)\//.test(pathname))
+      throw new Error('Unexpected public site backend dependency');
+    const response = await page.request.get(base.origin + pathname, { maxRedirects: 0 });
+    await route.fulfill({ response });
+  });
+}
+
+const media = (page: Page) =>
+  page.locator('video').evaluate((v: HTMLVideoElement) => ({
+    paused: v.paused,
+    pos: v.currentTime,
+    playable: v.readyState >= 2 && !v.seeking,
+  }));
+
+test.describe('first use', () => {
+  test('the downloaded Chrome package starts in a new profile without host permission', async ({
+    page,
+  }) => {
+    await website(page);
+    await page.goto('https://watchsesh.com/install');
+    const ready = page.waitForEvent('download');
+    await page.getByRole('link', { name: 'Download Chrome ZIP', exact: true }).click();
+    const download = await ready;
+    const path = await download.path();
+    expect(
+      (await readFile(path)).equals(await readFile('apps/web/dist/downloads/watchsesh-chrome.zip')),
+    ).toBe(true);
+    await mkdir(resolve('.private/integration'), { recursive: true });
+    const extracted = await mkdtemp(resolve('.private/integration/exact-'));
+    try {
+      execFileSync('unzip', ['-q', path, '-d', extracted]);
+      const { profile, context, id } = await openExtension({
+        extensionDir: extracted,
+        manualPairing: true,
+      });
+      try {
+        const popup = await context.newPage();
+        await popup.goto('chrome-extension://' + id + '/popup.html');
+        await popup.getByLabel('Host or invite link').fill(fixtureOrigin() + '/install#host');
+        await expect(popup.getByRole('button', { name: 'Connect to host' })).toBeEnabled();
+        const origins = await popup.evaluate(async () => {
+          const { permissions } = (
+            globalThis as unknown as {
+              chrome: { permissions: { getAll(): Promise<{ origins: string[] }> } };
+            }
+          ).chrome;
+          return (await permissions.getAll()).origins;
+        });
+        expect(origins).not.toContain('https://bravo.localhost/*');
+        expect(origins).not.toContain('https://*/*');
+      } finally {
+        await context.close();
+        await rm(profile, { recursive: true, force: true });
+      }
+    } finally {
+      await rm(extracted, { recursive: true, force: true });
+    }
+  });
+  test('host setup, existing pairing and a guest invite use the installed extension on the same site', async () => {
+    test.setTimeout(90000);
+    const origin = fixtureOrigin();
+    const key = process.env['TEST_SERVICE_ADMIN_KEY'];
+    if (!key) throw new Error('Isolated Worker required');
+    const player = PLAYERS.find((p) => p.id === 'youtube')!;
+    const profiles: Awaited<ReturnType<typeof openExtension>>[] = [];
+    const launch = async (profile?: string) => {
+      const client = await openExtension({
+        manualPairing: true,
+        ...(profile && { profile }),
+        ...(!profiles.length && process.env['TEST_LEGACY_EXTENSION']
+          ? { extensionDir: process.env['TEST_LEGACY_EXTENSION'] }
+          : {}),
+        args: ['--autoplay-policy=no-user-gesture-required'],
+      });
+      profiles.push(client);
+      const { context, id } = client;
+      await servePlayer(context, player);
+      await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin });
+      const site = await context.newPage();
+      async function pair() {
+        await site.locator('#install-next-step').click();
+        await expect(site.locator('#install-join-link')).toBeHidden();
+        await site.locator('#copy-pair-link').click();
+        await expect(site.locator('#install-status')).toContainText('Link copied');
+        const link = await site.evaluate(() => navigator.clipboard.readText());
+        expect(link === site.url() && new URL(link).origin === origin).toBe(true);
+        await site.evaluate(() => navigator.clipboard.writeText(''));
+        const popup = await context.newPage();
+        await popup.goto('chrome-extension://' + id + '/popup.html');
+        await popup.getByLabel('Host or invite link').fill(link);
+        const connected = context.waitForEvent('page');
+        await popup.getByRole('button', { name: 'Connect to host' }).click();
+        const next = await connected;
+        await next.waitForURL(link);
+        await expect(next.locator('#install-join-link')).toBeVisible({ timeout: 15000 });
+        await popup.close();
+        await site.close();
+        return next;
+      }
+      return { context, site, pair, profile: client.profile };
+    };
+    // A browser-native permission dialog is outside Playwright. Only the local
+    // test origins are pre-granted by the parent runner. The actual popup and
+    // the origin validation, reload and bridge are exercised here.
+    try {
+      const host = await launch();
+      const resume = origin + '/install#host';
+      await host.site.goto(resume);
+      await expect(host.site.locator('#install-browser')).toBeVisible();
+      const dashboard = await host.pair();
+      await expect(dashboard.locator('#install-join-link')).toHaveAttribute(
+        'href',
+        '/owner#first-room',
+      );
+      await dashboard.reload();
+      await expect(dashboard.locator('#install-join-link')).toBeVisible();
+      await expect(dashboard.locator('#install-browser')).toBeHidden();
+      await dashboard.getByRole('link', { name: 'Open Host dashboard' }).click();
+      await dashboard.waitForURL(origin + '/owner#first-room');
+      await dashboard.locator('#owner-key').fill(key);
+      await dashboard.getByRole('button', { name: 'Unlock' }).click();
+      await dashboard.getByRole('button', { name: 'Create first room' }).click();
+      await dashboard.locator('#member-name').fill('Host');
+      await dashboard.locator('#video-url').fill(player.watchUrl);
+      await dashboard.locator('#submit-room').click();
+      await expect(dashboard.locator('#connect-panel')).toHaveAttribute('data-state', 'found');
+      const videoTab = host.context.waitForEvent('page');
+      await dashboard.locator('#connect-video').click();
+      const hostVideo = await videoTab;
+      await hostVideo.waitForURL(player.watchUrl);
+      await expect(dashboard.locator('#connect-panel')).toHaveAttribute('data-state', 'connected', {
+        timeout: 15000,
+      });
+      await dashboard.bringToFront();
+      await dashboard.locator('#copy-invite-ticket').click();
+      await expect(dashboard.locator('#notice')).toContainText('Invite copied');
+      const invite = await dashboard.evaluate(() => navigator.clipboard.readText());
+      await dashboard.evaluate(() => navigator.clipboard.writeText(''));
+      expect(
+        invite === dashboard.url() && !invite.includes(key) && new URL(invite).origin === origin,
+      ).toBe(true);
+      const guest = await launch();
+      await website(guest.site);
+      await guest.site.goto('https://watchsesh.com/');
+      await guest.site.locator('#hero-join-code').fill(invite);
+      await guest.site.locator('#hero-join-code').press('Enter');
+      await expect(guest.site.locator('#invite-host')).toHaveText(new URL(origin).host);
+      await guest.site.locator('#open-host-invite').click();
+      await guest.site.waitForURL(invite);
+      await guest.site.locator('#get-video-setup').click();
+      await expect(guest.site.locator('#install-resume')).toBeHidden();
+      await expect(guest.site.getByRole('link', { name: 'Host dashboard' })).toHaveCount(0);
+      const guestVideo = await guest.pair();
+      const link = await guestVideo
+        .locator('#install-join-link')
+        .evaluate((el: HTMLAnchorElement) => el.href);
+      expect(link === invite).toBe(true);
+      await guestVideo.locator('#install-join-link').click();
+      await guestVideo.waitForURL(player.watchUrl, { timeout: 20000 });
+      await expect(dashboard.locator('#members li')).toHaveCount(2);
+      const composer = guestVideo
+        .frameLocator('iframe[src*="chat.html"]')
+        .getByPlaceholder('Message the sesh');
+      await composer.fill('Here for the movie');
+      await composer.press('Enter');
+      await expect(dashboard.locator('#messages')).toContainText('Here for the movie');
+      const direct = await guest.context.newPage();
+      await direct.goto(invite);
+      await expect(direct.locator('#notice')).toContainText('already in this sesh');
+      await expect(dashboard.locator('#members li')).toHaveCount(2);
+      async function follow(video: Page) {
+        const toggle = dashboard.locator('[data-control="toggle"]');
+        await dashboard.bringToFront();
+        await expect(toggle).toHaveAccessibleName('Play for everyone', { timeout: 15000 });
+        await toggle.click();
+        const start = (await media(hostVideo)).pos;
+        await expect
+          .poll(
+            async () => {
+              const both = await Promise.all([media(hostVideo), media(video)]);
+              return both.every((v) => v.playable && !v.paused && v.pos > start + 0.5);
+            },
+            { timeout: 15000 },
+          )
+          .toBe(true);
+        await expect(toggle).toHaveAccessibleName('Pause for everyone');
+        await toggle.click();
+        await expect
+          .poll(
+            async () => {
+              const both = await Promise.all([media(hostVideo), media(video)]);
+              return both.every((v) => v.playable && v.paused && v.pos > start + 0.4);
+            },
+            { timeout: 15000 },
+          )
+          .toBe(true);
+        const [a, b] = await Promise.all([media(hostVideo), media(video)]);
+        const gap = Math.round(Math.abs(a.pos - b.pos) * 1000);
+        console.log('First-room paused media difference (ms) = ' + gap);
+        expect(gap).toBeLessThanOrEqual(400);
+      }
+      await follow(guestVideo);
+      await guest.context.close();
+      const rejoined = await launch(guest.profile);
+      await rejoined.site.goto(invite);
+      await rejoined.site.waitForURL(player.watchUrl, { timeout: 20000 });
+      await expect(dashboard.locator('#members li')).toHaveCount(2);
+      await follow(rejoined.site);
+      await expect(
+        dashboard.locator('#messages').getByText('Here for the movie', { exact: true }),
+      ).toHaveCount(1);
+      await dashboard.locator('#leave').click();
+      await expect(dashboard.locator('#home')).toBeVisible();
+    } finally {
+      for (const { context, profile } of profiles) {
+        await context.close();
+        await rm(profile, { recursive: true, force: true });
+      }
+    }
+  });
+});
 
 test('installed extension preserves join errors across the background boundary', async () => {
   const { profile, context, id } = await openExtension();

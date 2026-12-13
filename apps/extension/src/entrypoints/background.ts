@@ -246,8 +246,30 @@ async function joinFromWebsite(
 ): Promise<void> {
   const state = await readSesh();
   guard();
-  if (state.membership?.code === command.code && state.tabId !== null) {
-    await bringForward(state.tabId);
+  if (state.membership?.code === command.code) {
+    const saved = state.tabId;
+    if (saved !== null && (await browser.tabs.get(saved).catch(() => null))) {
+      guard();
+      await bringForward(saved);
+      return;
+    }
+    // Restart can restore membership without restoring the video tab. Reuse
+    // this seat and the explicit invite instead of attempting a second join.
+    await sesh.resume();
+    guard();
+    const tabId = command.tab === 'here' ? siteTabId : await newTab();
+    await updateSesh((current) => {
+      guard();
+      if (
+        current.tabId !== saved ||
+        current.membership?.code !== command.code ||
+        current.membership.memberId !== state.membership?.memberId
+      )
+        throw new WatchSeshError('J03');
+      return { ...current, tabId };
+    });
+    guard();
+    await sesh.backToShow();
     return;
   }
   if (state.membership) throw new WatchSeshError('J03');

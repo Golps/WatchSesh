@@ -95,35 +95,92 @@ test('an unconfigured community instance never points people back to the private
   assert.match(own, /content="noindex, nofollow"/);
 });
 
-test('host setup needs no client script and only links a configured template', async () => {
+test('static pages remove the dashboard and keep full invite entry without affecting self-hosts', () => {
   const markup = readFileSync(new URL('../apps/web/index.html', import.meta.url), 'utf8');
-  const source = 'https://gitlab.com/example/watch';
-  for (const repository of [source, '']) {
-    const transform = seoPlugin('', repository).transformIndexHtml;
+  const site = renderSeo(markup, '/', true, 'https://watchsesh.com', true);
+  assert.doesNotMatch(site, /href="\/owner"|id="owner-key"|id="owner-auth"/);
+  assert.match(site, /Paste your full invite link/);
+  const host = renderSeo(markup, '/owner', false, '');
+  assert.match(host, /id="owner-key"/);
+});
+test('only the hosting page offers a pinned, private agent setup, independent of template settings', async () => {
+  const markup = readFileSync(new URL('../apps/web/index.html', import.meta.url), 'utf8');
+  for (const source of [
+    'https://github.com/Golps/WatchSesh',
+    'https://gitlab.com/example/watch',
+    '',
+  ]) {
+    const transform = seoPlugin('', source).transformIndexHtml;
     assert.ok(typeof transform === 'function');
     const result = await transform(markup, { path: '/index.html', filename: 'index.html' });
     assert.ok(typeof result === 'string');
     const page = renderSeo(result, '/host', false, '');
     assert.match(page, /<section id="host"[^>]*aria-labelledby="host-title">/);
-    const prompt = page.match(/<textarea id="host-prompt"[^>]*>([\s\S]*?)<\/textarea>/)?.[1];
-    assert.ok(prompt !== undefined);
-    if (repository) {
-      const deploy = 'https://deploy.workers.cloudflare.com/?url=' + encodeURIComponent(source);
-      assert.ok(page.includes(`data-deploy href="${deploy}"`));
-      assert.ok(prompt.includes(source) && prompt.includes(deploy));
-      assert.match(prompt, /SERVICE_ADMIN_KEY/);
-      assert.match(prompt, /Never ask me to share passwords/);
-      assert.match(prompt, /open \/owner/);
-      assert.match(prompt, /room password/);
-      assert.ok(page.includes(`data-source href="${source}"`));
-      assert.match(page, /<details id="host-walkthrough" data-template-copy>/);
-      assert.match(page, /<details id="host-local">/);
-      assert.doesNotMatch(page, /data-host-start hidden/);
+    assert.doesNotMatch(
+      page,
+      /href="https:\/\/(?:github|gitlab)|deploy\.workers\.cloudflare\.com|data-deploy|id="deploy-host"/i,
+    );
+    assert.match(page, /id="start-host"/);
+    const command =
+      page.match(/<textarea\s+id="direct-command"[^>]*>([\s\S]*?)<\/textarea>/)?.[1] ?? '';
+    const prompt = page.match(/<textarea\s+id="host-prompt"[^>]*>([\s\S]*?)<\/textarea>/)?.[1];
+    assert.ok(prompt);
+    assert.doesNotMatch(result, /verify a clean detached checkout/);
+    assert.match(prompt, /clean detached checkout of commit (?:[a-f0-9]{40}|\[unavailable\])/);
+    if (prompt.includes('[unavailable]')) {
+      assert.match(prompt, /Stop now without signing in/);
+      assert.equal(command, '');
     } else {
-      assert.equal(prompt, '');
-      assert.match(page, /data-host-start hidden/);
-      assert.doesNotMatch(page, /data-deploy href/);
-      assert.match(page, /<details id="host-local" open>/);
+      assert.match(
+        command,
+        /^git clone --depth 1 --no-checkout --branch v1\.4\.0 https:\/\/github.com\/Golps\/WatchSesh\.git watchsesh-1\.4\.0 &amp;&amp; cd watchsesh-1\.4\.0 &amp;&amp; git checkout --detach ([a-f0-9]{40}) &amp;&amp; node scripts\/setup\.mjs \1$/,
+      );
+      assert.ok(prompt.includes(command));
     }
+    assert.doesNotMatch(prompt, /wrangler secret put|pnpm run deploy --name/);
+    if (source) assert.ok(result.includes(`href="${source}"`));
+    for (const part of [
+      '1.4.0',
+      'verified immutable ID',
+      'Wrangler device login',
+      '/install#host',
+      'Workers Free',
+      'https://dash.cloudflare.com/?to=/:account/workers-and-pages',
+      'Account details → Subdomain',
+      'Never register or change an account address for me',
+      'repeat all read-only checks on the same account',
+      'pnpm install --frozen-lockfile',
+      'stop before making changes',
+      'Never request or expose passwords, tokens',
+      'explicit confirmation before any Cloudflare write',
+      'same checkout',
+      'billing',
+      'Never overwrite',
+      'SERVICE_ADMIN_KEY',
+      'masked prompt',
+      '--dry-run',
+      '/api/instance',
+      '/downloads/build.json',
+      'verify',
+      '/owner',
+      'room password',
+    ])
+      assert.ok(prompt.includes(part), part);
+    const dev = await transform(markup, {
+      path: '/index.html',
+      originalUrl: '/host?test=never-include-this',
+      filename: 'index.html',
+    });
+    assert.ok(
+      typeof dev === 'string' && dev.includes(prompt) && !dev.includes('never-include-this'),
+    );
   }
+  const readme = readFileSync(new URL('../README.md', import.meta.url), 'utf8');
+  const guide = readFileSync(new URL('../docs/self-hosting.md', import.meta.url), 'utf8');
+  assert.match(
+    readme,
+    /deploy\.workers\.cloudflare\.com\/\?url=https%3A%2F%2Fgithub\.com%2FGolps%2FWatchSesh/,
+  );
+  assert.match(guide, /GitHub or GitLab/);
+  assert.match(guide, /## Manual deployment and local development/);
 });

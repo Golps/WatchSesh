@@ -4,13 +4,13 @@ Each WatchSesh server runs in its host’s Cloudflare account. Here’s what the
 
 ## Who runs your room
 
-The address in your invite identifies the host. Your browser connects to that address for the room, chat, and playback sync. A room on watchsesh.com uses that site’s server. A room on a friend’s address uses their server. Running the WatchSesh project gives its maintainers no access to an independently hosted account or its rooms.
+The address in your invite identifies the host. Your browser connects to that address for the room, chat, and playback sync. Your friend’s invitation takes you to the server they chose. Hosting a room does not by itself give WatchSesh maintainers access to that room or its Cloudflare account.
 
 ## Your dashboard key
 
 The owner key unlocks the host dashboard. Enter it only at /owner on the address you deployed. The dashboard keeps the entered key in the page’s memory and sends it over HTTPS to that same server to verify owner actions. Locking the dashboard or leaving the page clears its copy. Friends only need their room invite and any room password.
 
-Cloudflare stores the key as an encrypted Worker secret and hides its saved value in the Cloudflare dashboard. Your Worker can read it to check requests. On an independently hosted copy, the key is never sent to the WatchSesh project. Invite links never include it. Anyone you authorize to deploy different code to your Worker can change how it handles secrets.
+Cloudflare stores the key as an encrypted Worker secret and hides its saved value in the Cloudflare dashboard. Your Worker can read it to check requests. Guided setup runs on your computer. Cloudflare’s Wrangler tool requests account read and Workers script access, which may cover more than one account. Wrangler stores temporary sign-in credentials in a private folder on your device. The helper requests logout and removes that folder on exit. A crash may leave a folder or authorization behind. Your checkout keeps the site address, account and Worker identifiers, release and progress for safe retries. The helper sends your dashboard password to Cloudflare as a Worker secret. No WatchSesh setup service receives your password or credentials. Invite links never include it. Anyone you authorize to deploy different code to your Worker can change how it handles secrets.
 
 ## Playback and profiles
 

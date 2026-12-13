@@ -131,8 +131,13 @@
               </svg>
             </div>
             <div class="invite-pitch">
-              <label for="hero-join-code">Have an invite?</label>
-              <p id="hero-invite-help">Room codes work on your host’s site.</p>
+              <label for="hero-join-code">Joining a friend?</label>
+              <p id="hero-invite-help">
+                Paste an invite or use a code on your friend’s site. No WatchSesh account needed.
+              </p>
+              <a class="guest-extension" id="hero-extension" href="/install"
+                >Get the extension to watch in sync</a
+              >
             </div>
             <form id="hero-join" class="hero-join" novalidate>
               <div class="join-row">
@@ -373,8 +378,8 @@
                 <summary>Do my friends need Cloudflare?</summary>
                 <div class="faq-answer">
                   <p>
-                    Only the host needs a Cloudflare account. As a guest, use the link or room code
-                    your host shares. If they set a room password, they’ll share that too.
+                    Only the host needs a Cloudflare account. Open the invitation or use the room
+                    code on your host’s site. If they set a room password, they’ll share that too.
                   </p>
                 </div>
               </details>
@@ -791,130 +796,145 @@
       <section id="host" class="view container hosting" aria-labelledby="host-title" hidden>
         <header class="host-welcome">
           <h1 id="host-title" tabindex="-1">Host your <span>own.</span></h1>
-          <p class="lede">Only the host needs a Cloudflare account. Guests join with your link.</p>
+          <p class="lede">
+            Only the host needs a Cloudflare account. <span>Guests join with your link.</span>
+          </p>
           <div class="host-art" aria-hidden="true"></div>
           <div class="host-start">
-            <p>
-              Set up once, then open <strong>Host dashboard</strong> on your own WatchSesh site to
-              pick a video and invite up to nine friends.
+            <p id="host-description">
+              Run setup once on your computer. Get your own address for every movie night on
+              Cloudflare’s free plan.
             </p>
-            <details id="host-advanced" data-host-start hidden>
-              <summary>Advanced setup with GitHub or GitLab</summary>
-              <p>
-                Cloudflare copies WatchSesh to your GitHub or GitLab account and uses that copy to
-                build and update your site. Guests don’t need either account.
-              </p>
-              <a
-                class="button button-accent"
-                data-deploy
-                target="_blank"
-                rel="noopener noreferrer"
-                aria-describedby="host-new-tab"
+            <div class="host-actions">
+              <a id="start-host" class="button button-accent" href="#direct-guide"
+                >Set up my site <span aria-hidden="true">›</span></a
               >
-                Set up with Cloudflare <span aria-hidden="true">↗</span>
-              </a>
-              <span class="sr-only" id="host-new-tab">Opens in a new tab</span>
-              <div class="host-actions">
-                <button
-                  id="copy-host-prompt"
-                  type="button"
-                  class="button button-outline"
-                  aria-describedby="host-prompt-help"
-                  hidden
-                >
-                  <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
-                    <rect x="8" y="8" width="13" height="13" rx="3" />
-                    <path d="M4 16a2 2 0 0 1-1-2V6a3 3 0 0 1 3-3h8a2 2 0 0 1 2 1" />
-                  </svg>
-                  Copy AI setup prompt
-                </button>
-                <details id="host-prompt-preview">
-                  <summary>Read the prompt</summary>
-                  <label id="host-prompt-help" for="host-prompt">
-                    This prompt walks you through the same setup with GitHub or GitLab. Keep
-                    passwords and sign-in codes private.
-                  </label>
-                  <textarea id="host-prompt" class="input" rows="8" readonly></textarea>
-                </details>
-              </div>
-            </details>
+              <button
+                id="copy-host-prompt"
+                type="button"
+                class="text-link"
+                aria-describedby="host-prompt-help"
+                hidden
+              >
+                <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+                  <rect x="8" y="8" width="13" height="13" rx="3" />
+                  <path d="M4 16a2 2 0 0 1-1-2V6a3 3 0 0 1 3-3h8a2 2 0 0 1 2 1" />
+                </svg>
+                Copy AI setup prompt
+              </button>
+              <a id="read-host-prompt" class="text-link" href="#host-prompt">Read the prompt</a>
+            </div>
+            <p id="host-prompt-help">
+              Prefer help? A coding agent can guide you. You handle sign-in privately.
+            </p>
           </div>
         </header>
-
-        <div class="host-guide">
-          <h2>Need a hand?</h2>
-          <details id="host-walkthrough" data-template-copy hidden>
-            <summary>What does Cloudflare ask for during advanced setup?</summary>
-            <ol>
-              <li>
-                Sign in to Cloudflare. Connect GitHub or GitLab to save your copy of WatchSesh.
-                Choose a name for your site and leave the project directory at the default.
-              </li>
-              <li>
-                Have your password manager generate and save 32 random letters and numbers. Paste
-                the password into <code>SERVICE_ADMIN_KEY</code>. This is your private dashboard
-                password. Never share it with guests.
-              </li>
-              <li>
-                Choose <strong>Deploy</strong>. When Cloudflare finishes, bookmark your new site.
-                Its address usually ends in <code>workers.dev</code>.
-              </li>
-            </ol>
+        <ol class="host-steps" aria-label="How setup works" role="list">
+          <li>
+            <h2>Approve setup</h2>
+            <p>
+              Choose your Cloudflare account. Check your free workers.dev address in Workers &amp;
+              Pages. New here? Wait for one to appear.
+            </p>
+          </li>
+          <li>
+            <h2>Connect your browser</h2>
+            <p>
+              Save your dashboard password and bookmark your setup link. Open it on a computer to
+              connect the extension.
+            </p>
+          </li>
+          <li>
+            <h2>Invite your friends</h2>
+            <p>
+              In <strong>Host dashboard</strong>, create a room. Connect your video first, then copy
+              the invite link for up to nine friends.
+            </p>
+          </li>
+        </ol>
+        <div class="host-notes">
+          <p>
+            <strong>Keep your dashboard password private.</strong> Enter it only in the private
+            setup prompt and on your own dashboard.
+          </p>
+          <p>
+            Playback and chat use your
+            <a href="https://developers.cloudflare.com/workers/platform/pricing/" rel="noreferrer"
+              >free allowance</a
+            >. Calls are off. Everyone needs access to the video.
+          </p>
+        </div>
+        <dialog id="direct-preview" class="guest-dialog" aria-labelledby="direct-title"></dialog>
+        <div id="direct-guide">
+          <h2 id="direct-title" tabindex="-1">Set up on your computer</h2>
+          <p class="help">
+            Use a Mac or Linux computer with
+            <a href="https://git-scm.com/downloads" rel="noreferrer">Git</a>,
+            <a href="https://nodejs.org/en/download" rel="noreferrer">Node 24</a> and
+            <a href="https://pnpm.io/installation" rel="noreferrer">pnpm 11.25.0</a>. On Windows,
+            use Linux through WSL.
+          </p>
+          <ol>
+            <li>
+              Copy the command into a private terminal. It downloads and checks the WatchSesh
+              release, then builds your site.
+            </li>
+            <li>
+              Sign in through Cloudflare’s Wrangler tool. Confirm your account, free plan and
+              address. Keep your new dashboard password in your password manager.
+            </li>
+            <li>Open the verified link to connect your extension and create a room.</li>
+          </ol>
+          <p class="help" id="direct-access">
+            Wrangler can change Workers across your accounts. Setup writes only to the account you
+            confirm. It uses a temporary sign-in folder and requests logout when it finishes.
+          </p>
+          <details id="direct-source">
+            <summary>Review the setup command</summary>
+            <textarea
+              id="direct-command"
+              aria-label="Setup command"
+              class="input"
+              rows="6"
+              readonly
+              spellcheck="false"
+            ></textarea>
           </details>
-          <details>
-            <summary>How do I invite my friends?</summary>
-            <div>
-              <p>
-                On your new site, open <strong>Host dashboard</strong> and paste your saved password
-                into <strong>Owner key</strong>. Choose <strong>Create a room</strong> and pick a
-                video. Connect your video first to be the host.
-              </p>
-              <p>
-                Send friends the invite link. Share any room password privately. If you send just
-                the room code, include your site address too. Guests can chat in a browser or
-                install the extension to watch in sync.
-              </p>
-            </div>
-          </details>
-          <details>
-            <summary>What will it cost?</summary>
-            <div>
-              <p>
-                Playback and chat use your Cloudflare plan. Check your
-                <a
-                  href="https://developers.cloudflare.com/workers/platform/pricing/"
-                  rel="noreferrer"
-                  >plan limits</a
-                >
-                before you start. Everyone needs their own access to the video.
-              </p>
-              <p>
-                Voice and video calls are off by default. They need
-                <a
-                  href="https://github.com/Golps/WatchSesh/blob/main/docs/self-hosting.md#optional-voice-and-video"
-                  rel="noreferrer"
-                  >extra setup</a
-                >
-                and can add to your Cloudflare bill.
-              </p>
-            </div>
-          </details>
-          <details id="host-local" open>
-            <summary>Can I set up from the command line?</summary>
-            <div>
-              <p>
-                You’ll need the WatchSesh source, Node.js 24, the version of pnpm listed in
-                <code>package.json</code> and a Cloudflare account. Build the site and sign in with
-                Wrangler as shown in the
-                <a
-                  href="https://github.com/Golps/WatchSesh/blob/main/docs/self-hosting.md#manual-deployment-and-local-development"
-                  rel="noreferrer"
-                  >manual deployment guide</a
-                >.
-              </p>
-              <a class="text-link" data-source hidden>View the source</a>
-            </div>
-          </details>
+          <p id="direct-status" role="status"></p>
+          <form id="direct-actions" method="dialog" hidden>
+            <button class="button button-paper" value="close">Close</button>
+            <button type="button" class="button button-accent" id="copy-direct">
+              Copy command
+            </button>
+          </form>
+        </div>
+        <dialog
+          id="host-prompt-preview"
+          class="guest-dialog"
+          aria-labelledby="host-prompt-title"
+        ></dialog>
+        <div id="host-instructions">
+          <h2 id="host-prompt-title" tabindex="-1">
+            <label for="host-prompt">AI setup prompt</label>
+          </h2>
+          <p id="host-copy-status" role="status">
+            Paste this into your coding agent. Keep passwords and sign-in codes out of the
+            conversation.
+          </p>
+          <textarea
+            id="host-prompt"
+            class="input"
+            rows="10"
+            readonly
+            spellcheck="false"
+            aria-describedby="host-copy-status"
+          ></textarea>
+          <form id="host-preview-actions" method="dialog" hidden>
+            <button class="button button-paper" value="close">Close</button>
+            <button type="button" class="button button-accent" id="copy-host-preview">
+              Copy prompt
+            </button>
+          </form>
         </div>
       </section>
 
@@ -928,6 +948,9 @@
             deployed WatchSesh elsewhere, open the dashboard at the address Cloudflare gave you.
           </p>
         </header>
+        <p class="help" id="first-room-help" hidden>
+          Unlock this site, then choose a video. <a href="/install#host">Check your extension</a>
+        </p>
         <form id="owner-auth" class="card">
           <label for="owner-key">Owner key</label>
           <input
@@ -940,9 +963,8 @@
             required
           />
           <p class="help" id="owner-key-help">
-            Use the dashboard password you saved during Cloudflare setup. Your browser sends it only
-            to this site’s server. Self-hosting gives the WatchSesh maintainers no access to your
-            key.
+            Enter the dashboard password you saved during setup. This form sends it only to this
+            site.
             <a href="/privacy">How your key is handled</a>
           </p>
           <button class="button button-accent" type="submit" disabled>Unlock</button>
@@ -993,6 +1015,9 @@
           <p id="setup-lede" class="lede-sm">
             Name yourself, paste what you’re watching, and you’ll get a link to share.
           </p>
+          <a class="guest-extension" id="get-video-setup" href="/install" hidden
+            >Get the extension to watch in sync</a
+          >
           <figure id="setup-help" class="address-help">
             <div class="mini-browser mini-browser-wide" aria-hidden="true">
               <div class="mini-browser-bar">
@@ -1236,12 +1261,17 @@
                 friends.
               </p>
               <p id="invite-password-note" class="help" hidden>
-                They’ll need your password too, so send it separately.
+                Send the room password separately. Keep your dashboard password private.
               </p>
               <div class="ticket-row">
                 <label class="sr-only" for="invite-link">Invite link</label>
                 <input id="invite-link" class="ticket-input mono" readonly />
-                <button id="copy-invite-ticket" type="button" class="button button-accent">
+                <button
+                  id="copy-invite-ticket"
+                  type="button"
+                  class="button button-accent"
+                  aria-label="Copy room invite link"
+                >
                   <svg class="icon" viewBox="0 0 16 16" aria-hidden="true">
                     <rect x="5" y="5" width="9" height="9" rx="2" />
                     <path
@@ -1526,17 +1556,24 @@
       </section>
 
       <!-- Extension setup -->
-      <section id="install" class="view" aria-labelledby="install-title" hidden>
+      <section id="install" data-first-room="1" class="view" aria-labelledby="install-title" hidden>
         <header>
           <h1 id="install-title" tabindex="-1">Get ready to <span>watch.</span></h1>
           <p id="install-intro" class="muted">
-            Set up the desktop extension to sync your video with friends.
+            Joining a friend? Get the WatchSesh extension, then open your invite or enter the room
+            code on your friend’s site. No WatchSesh account needed.
           </p>
           <button id="show-desktop" type="button" class="text-link" hidden>
             Show desktop instructions
           </button>
         </header>
 
+        <div class="resume-strip" id="install-resume" hidden>
+          <p id="resume-description">Save this setup link to continue on a computer.</p>
+          <button id="copy-setup-link" type="button" class="text-link">Copy setup link</button>
+          <input class="input" id="manual-setup-link" readonly aria-label="Setup link" hidden />
+          <span id="setup-copy-result" role="status"></span>
+        </div>
         <div id="install-guide">
           <nav class="setup-steps" aria-label="Setup steps">
             <button type="button" aria-controls="install-browser" aria-current="step">
@@ -1546,14 +1583,14 @@
               <b aria-hidden="true">2</b>Connect
             </button>
             <button type="button" aria-controls="install-join" disabled>
-              <b aria-hidden="true">3</b>Join
+              <b aria-hidden="true">3</b><span id="install-final-step">Join</span>
             </button>
           </nav>
           <div class="install-card">
             <div class="setup-copy">
               <div id="install-browser">
                 <h2 tabindex="-1">Install WatchSesh</h2>
-                <p class="muted">Choose the browser you use to watch.</p>
+                <p id="browser-hint" class="muted">Choose the browser you use to watch.</p>
                 <div class="browser-tabs" role="tablist" aria-label="Browser">
                   <button
                     type="button"
@@ -1619,8 +1656,8 @@
                 >
                   <div class="setup-download">
                     <p class="muted">
-                      Chrome or Edge on a computer. Keep the unzipped folder where you want it to
-                      stay.
+                      Chrome or Edge 120+ on a computer. This manual install needs Developer mode.
+                      Keep the unzipped folder in place.
                     </p>
                     <a class="button button-accent" href="/downloads/watchsesh-chrome.zip"
                       >Download Chrome ZIP</a
@@ -1651,7 +1688,8 @@
                 >
                   <div class="setup-download">
                     <p class="muted">
-                      Firefox on a computer. A temporary add-on lasts until Firefox restarts.
+                      Firefox 128+ on a computer. This add-on is temporary. Load it again each time
+                      you restart Firefox.
                     </p>
                     <a class="button button-accent" href="/downloads/watchsesh-firefox.zip"
                       >Download Firefox ZIP</a
@@ -1678,8 +1716,8 @@
                 >
                   <div class="setup-download">
                     <p class="muted">
-                      Safari 18.4 or later on a Mac. A temporary extension lasts until you quit
-                      Safari or 24 hours pass.
+                      Safari 18.4+ on Mac only. This extension is temporary. Load it again after you
+                      quit Safari or after 24 hours, whichever comes first.
                     </p>
                     <a class="button button-accent" href="/downloads/watchsesh-safari.zip"
                       >Download Safari ZIP</a
@@ -1695,8 +1733,8 @@
                       <li>
                         Open <strong>Settings → Developer</strong> and choose
                         <strong>Add Temporary Extension…</strong>. Select
-                        <strong>watchsesh-safari.zip</strong>
-                        directly from Downloads. You can leave it zipped.
+                        <strong>watchsesh-safari.zip</strong> directly from Downloads. Confirm if
+                        Safari asks.
                       </li>
                       <li>
                         If Safari already unzipped the download, select the whole WatchSesh folder.
@@ -1714,22 +1752,29 @@
                 </button>
               </div>
               <div id="install-connect" hidden>
-                <h2 tabindex="-1">Connect to your host</h2>
-                <p class="muted">
+                <h2 id="pair-heading" tabindex="-1">Connect to your host</h2>
+                <p id="pair-action" class="muted">
                   Open WatchSesh in your browser toolbar. If the address is blank, paste your invite
                   link or this site’s address.
                 </p>
                 <div class="setup-address">
-                  <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
-                    <path
-                      d="M10 14l4-4M8 10l-3 3a4.3 4.3 0 0 0 6 6l3-3m2-2 3-3a4.3 4.3 0 0 0-6-6l-3 3"
-                    />
-                  </svg>
-                  <strong data-setup-host></strong>
+                  <strong data-setup-host dir="ltr"></strong>
+                  <button type="button" class="text-link" id="copy-pair-link">Copy link</button>
                 </div>
-                <p class="muted">
-                  Check that the host matches your invite. Choose
-                  <strong>Connect to host</strong> and approve access.
+                <input
+                  class="input"
+                  id="manual-pair-link"
+                  readonly
+                  aria-label="Connection link"
+                  hidden
+                />
+                <p class="muted" id="pair-instructions">
+                  Check that the address matches your invite. Choose
+                  <strong>Connect to host</strong> and allow access for this site.
+                </p>
+                <p class="muted pair-note">
+                  Paired elsewhere? Leave your current room and use <strong>Change host</strong> in
+                  the extension.
                 </p>
                 <button id="check-host" type="button" class="button button-accent">
                   Check connection
@@ -1740,13 +1785,12 @@
                 <p id="install-status" class="muted" role="status"></p>
               </div>
               <div id="install-join" hidden>
-                <h2 tabindex="-1">You’re all set!</h2>
+                <h2 id="setup-done-title" tabindex="-1">You’re all set!</h2>
                 <p class="muted">WatchSesh is connected to <strong data-setup-host></strong>.</p>
                 <p class="muted" id="install-join-hint">
-                  Open your invite link or enter the room code your host sent you.
+                  Open your invite link or enter the room code on your friend’s site.
                 </p>
                 <a id="install-join-link" class="button button-accent" href="/join">Join a room</a>
-                <p class="muted">Hosting here? <a href="/owner">Open the host dashboard</a></p>
               </div>
             </div>
 
@@ -1843,9 +1887,9 @@
           <h2>Who runs your room</h2>
           <p>
             The address in your invite identifies the host. Your browser connects to that address
-            for the room, chat, and playback sync. A room on watchsesh.com uses that site’s server.
-            A room on a friend’s address uses their server. Running the WatchSesh project gives its
-            maintainers no access to an independently hosted account or its rooms.
+            for the room, chat, and playback sync. Your friend’s invitation takes you to the server
+            they chose. Hosting a room does not by itself give WatchSesh maintainers access to that
+            room or its Cloudflare account.
           </p>
           <h2>Your dashboard key</h2>
           <p>
@@ -1856,10 +1900,16 @@
           </p>
           <p>
             Cloudflare stores the key as an encrypted Worker secret and hides its saved value in the
-            Cloudflare dashboard. Your Worker can read it to check requests. On an independently
-            hosted copy, the key is never sent to the WatchSesh project. Invite links never include
-            it. Anyone you authorize to deploy different code to your Worker can change how it
-            handles secrets.
+            Cloudflare dashboard. Your Worker can read it to check requests. Guided setup runs on
+            your computer. Cloudflare’s Wrangler tool requests account read and Workers script
+            access, which may cover more than one account. Wrangler stores temporary sign-in
+            credentials in a private folder on your device. The helper requests logout and removes
+            that folder on exit. A crash may leave a folder or authorization behind. Your checkout
+            keeps the site address, account and Worker identifiers, release and progress for safe
+            retries. The helper sends your dashboard password to Cloudflare as a Worker secret. No
+            WatchSesh setup service receives your password or credentials. Keep the password
+            private. Invite links never include it. Anyone you authorize to deploy different code to
+            your Worker can change how it handles secrets.
           </p>
           <h2>Playback and profiles</h2>
           <p>
@@ -1925,7 +1975,7 @@
         <a href="/install">Extension setup</a>
         <a href="/owner">Host dashboard</a>
         <a href="/host">Host your own</a>
-        <a href="https://github.com/Golps/WatchSesh" rel="noreferrer">GitHub</a>
+        <a data-source hidden rel="noreferrer">Source code</a>
       </nav>
     </footer>
     <dialog

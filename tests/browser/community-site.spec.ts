@@ -25,40 +25,21 @@ for (const width of [390, 1280]) {
       await page.goto('/');
       await page.locator('.host-own').click();
       await expect(page.getByRole('heading', { name: 'Host your own.' })).toBeVisible();
-      await expect(page.locator('#host-local summary')).toBeVisible();
-      const deploy = page.getByRole('link', { name: 'Set up with Cloudflare' });
       await expect(page.locator('.host-welcome .lede')).toHaveText(
         'Only the host needs a Cloudflare account. Guests join with your link.',
       );
-      if (await page.locator('[data-deploy][href]').count()) {
-        const advanced = page.locator('#host-advanced');
-        await expect(advanced).toHaveJSProperty('open', false);
-        await expect(deploy).toHaveCount(0);
-        await expect(page.locator('#copy-host-prompt')).toBeHidden();
-        await page.locator('#host-advanced > summary').press('Enter');
-        await expect(deploy).toBeVisible();
-        await expect(advanced).toContainText('build and update your site');
-        await expect(deploy).toHaveAttribute(
-          'href',
-          /^https:\/\/deploy\.workers\.cloudflare\.com\/\?url=https%3A%2F%2F/,
-        );
-        await expect(deploy).toHaveAttribute('target', '_blank');
-        const setup = page.locator('[data-template-copy]');
-        const password = setup.getByText('SERVICE_ADMIN_KEY', { exact: true });
-        await expect(password).toBeHidden();
-        await setup.locator('summary').press('Enter');
-        await expect(password).toBeVisible();
-        await expect(setup).toContainText('Never share it with guests');
-        await setup.locator('summary').press('Enter');
-        await expect(password).toBeHidden();
-        await expect(page.locator('#host-local')).toHaveJSProperty('open', false);
-      }
+      await expect(page.getByRole('button', { name: 'Copy AI setup prompt' })).toBeVisible();
+      await expect(page.locator('#host')).toContainText('coding agent');
+      await expect(page.locator('.host-steps li')).toHaveCount(3);
+      await expect(
+        page.locator(
+          'a[href*="github.com"],a[href*="gitlab.com"],a[href*="deploy.workers.cloudflare.com"]',
+        ),
+      ).toHaveCount(0);
+      await expect(page.getByRole('link', { name: 'Host dashboard' })).toHaveCount(0);
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
         width + 1,
       );
-      await expect(
-        page.getByRole('navigation', { name: 'Footer' }).getByRole('link', { name: 'GitHub' }),
-      ).toHaveAttribute('href', 'https://github.com/Golps/WatchSesh');
       await page.goto('/install#room=ABC234DEFG');
       const skip = page.getByRole('link', { name: 'Skip to content' });
       await skip.focus();
@@ -66,9 +47,16 @@ for (const width of [390, 1280]) {
       await expect(page.locator('main')).toBeFocused();
       await page.reload();
       await expect(page.getByRole('link', { name: 'Return to my room' })).toBeVisible();
-      for (const name of ['Chrome', 'Firefox', 'Safari']) {
+      for (const [name, disclosure] of Object.entries({
+        Chrome: /manual install needs Developer mode/,
+        Firefox: /temporary.*Load it again.*restart Firefox/,
+        Safari: /Mac only.*temporary.*Load it again.*quit Safari.*24 hours/,
+      })) {
         await page.getByRole('tab', { name }).click();
         const panel = page.getByRole('tabpanel', { name });
+        const notice = panel.locator('.setup-download .muted');
+        await expect(notice).toBeVisible();
+        await expect(notice).toContainText(disclosure, { useInnerText: true });
         await expect(panel.getByRole('link', { name: 'Download ' + name + ' ZIP' })).toBeVisible();
         await panel.locator('details').evaluate((details) => {
           details.open = false;
@@ -86,43 +74,128 @@ for (const width of [390, 1280]) {
   );
 }
 
-test('the AI setup prompt matches the preview and handles clipboard denial', async ({ page }) => {
-  await page.setViewportSize({ width: 320, height: 740 });
+test('hosts can preview and copy the exact setup by keyboard without moving the illustration', async ({
+  page,
+  context,
+}) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: base.origin });
   await page.goto('/host?from=private-test#room=ABC234DEFG');
-  const deploy = page.locator('[data-deploy][href]');
-  if (!(await deploy.count())) {
-    await expect(page.locator('#copy-host-prompt')).toBeHidden();
-    return;
+  await page.evaluate(() => document.fonts.ready);
+  const copy = page.getByRole('button', { name: 'Copy AI setup prompt' });
+  const read = page.getByRole('link', { name: 'Read the prompt' });
+  const dialog = page.getByRole('dialog', { name: 'AI setup prompt' });
+  const prompt = page.locator('#host-prompt');
+  const start = page.getByRole('link', { name: 'Set up my site' });
+  const command = await page.locator('#direct-command').inputValue();
+  const approvalStep = page
+    .getByRole('list', { name: 'How setup works' })
+    .getByRole('listitem')
+    .first();
+  await expect(approvalStep).toContainText('workers.dev address');
+  await expect(approvalStep).toContainText('Workers & Pages');
+  const content = await prompt.inputValue();
+  expect(content).toContain('https://dash.cloudflare.com/?to=/:account/workers-and-pages');
+  expect(content).toContain('Never register or change an account address for me');
+  expect(content).toContain('repeat all read-only checks on the same account');
+  expect(content).toMatch(/clean detached checkout of commit (?:[0-9a-f]{40}|\[unavailable\])/);
+  const build = await (await page.request.get('/downloads/build.json')).json();
+  if (build.commit !== 'local') {
+    expect(content).toContain('commit ' + build.commit);
+    expect(command).toContain('git checkout --detach ' + build.commit);
+    expect(command).toContain('node scripts/setup.mjs ' + build.commit);
+    expect(content).toContain(command);
+  } else expect(content).toContain('Stop now without signing in');
+  expect(content).toContain('1.4.0');
+  expect(content).toContain('/install#host');
+  expect(content).not.toMatch(
+    /private-test|ABC234DEFG|127\.0\.0\.1|localhost|gitlab|scripts\/installer/i,
+  );
+  for (const [width, height] of [
+    [320, 740],
+    [390, 844],
+    [430, 932],
+    [540, 720],
+    [720, 540],
+    [860, 820],
+    [1280, 844],
+  ]) {
+    await page.setViewportSize({ width, height });
+    const art = page.locator('.host-art');
+    const before = await art.boundingBox();
+    expect(before?.width).toBeGreaterThan(0);
+    await expect(start).toBeInViewport();
+    await start.press('Enter');
+    const guide = page.getByRole('dialog', { name: 'Set up on your computer' });
+    await expect(guide).toBeVisible();
+    await expect(guide.getByRole('heading')).toBeFocused();
+    await expect(guide).toContainText('temporary sign-in folder');
+    expect(await guide.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+    if (command) {
+      await guide.getByRole('button', { name: 'Copy command' }).press('Enter');
+      expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(command);
+    } else await expect(guide).toContainText('no verified release');
+    await page.keyboard.press('Escape');
+    await expect(start).toBeFocused();
+    expect(await art.boundingBox()).toEqual(before);
+    await expect(copy).toBeInViewport();
+    await copy.focus();
+    await page.keyboard.press('Tab');
+    await expect(read).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect(dialog).toBeVisible();
+    await expect(page.locator('#host-prompt-title')).toBeFocused();
+    expect(await art.boundingBox()).toEqual(before);
+    expect(await dialog.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+    await dialog.getByRole('button', { name: 'Copy prompt' }).press('Enter');
+    await expect(dialog.getByRole('status')).toContainText('Prompt copied');
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(content);
+    await page.keyboard.press('Escape');
+    await expect(dialog).toBeHidden();
+    await expect(read).toBeFocused();
+    await page.evaluate(() => navigator.clipboard.writeText(''));
+    await copy.press('Enter');
+    await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(content);
+    expect(await art.boundingBox()).toEqual(before);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+      width + 1,
+    );
   }
+});
+
+test('clipboard denial opens a selected, read-only fallback and keeps the return focus', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 320, height: 740 });
+  await page.goto('/host');
   await page.evaluate(() => {
     Object.defineProperty(navigator, 'clipboard', {
       value: {
-        async writeText(value: string) {
-          const data = document.documentElement.dataset;
-          if (data['copied']) throw new Error('Denied');
-          data['copied'] = value;
+        async writeText() {
+          throw new Error('Denied');
         },
       },
     });
   });
-  await page.locator('#host-advanced > summary').click();
+  const command = page.locator('#direct-command');
+  if (await command.inputValue()) {
+    await page.locator('#start-host').click();
+    await page.locator('#copy-direct').click();
+    await expect(command).toBeFocused();
+    await expect(command).toHaveJSProperty('selectionEnd', (await command.inputValue()).length);
+    await page.keyboard.press('Escape');
+  }
   const copy = page.getByRole('button', { name: 'Copy AI setup prompt' });
   const prompt = page.locator('#host-prompt');
-  await expect(prompt).toBeHidden();
-  const content = await prompt.inputValue();
-  expect(content).toContain(await deploy.getAttribute('href'));
-  expect(content).not.toMatch(/private-test|ABC234DEFG|127\.0\.0\.1|localhost/);
   await copy.press('Enter');
-  await expect(page.locator('html')).toHaveAttribute('data-copied', content);
-  await expect(page.locator('#notice')).toContainText('Prompt copied');
-  await copy.click();
   await expect(prompt).toBeFocused();
   await expect(prompt).toHaveJSProperty('readOnly', true);
   await expect(prompt).toHaveJSProperty('selectionStart', 0);
-  await expect(prompt).toHaveJSProperty('selectionEnd', content.length);
-  await expect(page.locator('#notice')).toContainText('Copy the selected text');
-  expect(await page.locator('#notice').evaluate((el) => el.offsetWidth)).toBeGreaterThan(220);
-  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(321);
+  await expect(prompt).toHaveJSProperty('selectionEnd', (await prompt.inputValue()).length);
+  const dialog = page.getByRole('dialog', { name: 'AI setup prompt' });
+  await expect(dialog.getByRole('status')).toContainText('Copy the selected text');
+  await dialog.getByRole('button', { name: 'Close' }).press('Enter');
+  await expect(dialog).toBeHidden();
+  await expect(copy).toBeFocused();
 });
 
 test('host setup stays usable at 320px with JavaScript off', async ({ browser }) => {
@@ -137,23 +210,12 @@ test('host setup stays usable at 320px with JavaScript off', async ({ browser })
     await page.goto(new URL('/host', base).href);
     const host = page.locator('#host');
     await expect(host).toBeVisible();
-    const setup = host.getByRole('link', { name: 'Set up with Cloudflare' });
-    if (await host.locator('[data-deploy][href]').count()) {
-      await expect(setup).toHaveCount(0);
-      await host.locator('#host-advanced > summary').click();
-      await expect(setup).toBeInViewport();
-      await expect(setup).toHaveAttribute('href', /^https:\/\/deploy\.workers\.cloudflare\.com\//);
-      await expect(host.locator('#copy-host-prompt')).toBeHidden();
-      await host.getByText('Read the prompt').click();
-      await expect(host.locator('#host-prompt')).toHaveValue(/SERVICE_ADMIN_KEY/);
-      const steps = host.locator('[data-template-copy]');
-      await steps.locator('summary').press('Enter');
-      await expect(steps.getByText('SERVICE_ADMIN_KEY', { exact: true })).toBeVisible();
-    } else {
-      await expect(host.getByRole('link', { name: 'manual deployment guide' })).toBeVisible();
-    }
-    await host.getByText('What will it cost?').click();
-    await expect(host.getByRole('link', { name: 'plan limits' })).toBeVisible();
+    await expect(host.locator('#copy-host-prompt')).toBeHidden();
+    await host.getByRole('link', { name: 'Read the prompt' }).press('Enter');
+    const prompt = host.getByRole('textbox', { name: 'AI setup prompt' });
+    await expect(prompt).toBeInViewport();
+    await expect(prompt).toHaveValue(/SERVICE_ADMIN_KEY/);
+    await expect(host.getByRole('link', { name: 'free allowance' })).toBeVisible();
     expect(await host.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
   } finally {
     await context.close();
@@ -688,6 +750,204 @@ test('primary action text meets the contrast target in both themes', async ({ pa
   }
 });
 
+test('extension shortcuts review other sites and preserve the invitation before switching', async ({
+  page,
+}) => {
+  const host = 'https://friend.example:8443';
+  const visits: string[] = [];
+  await page.route(host + '/**', async (route) => {
+    visits.push(route.request().url());
+    await route.fulfill({ contentType: 'text/html', body: 'Friend' });
+  });
+  for (const [path, field, link] of [
+    ['/', '#hero-join-code', '#hero-extension'],
+    ['/join', '#invite-code', '#get-video-setup'],
+  ] as const) {
+    await page.goto(path);
+    await page.locator(field).fill(host + '/join#room=abc23-4defg');
+    await page.locator(link).click();
+    const modal = page.locator('#review-invite');
+    await expect(modal).toBeVisible();
+    await expect(modal.locator('#invite-host')).toHaveText('friend.example:8443');
+    await modal.getByRole('button', { name: 'Stay here' }).click();
+    await expect(modal).toBeHidden();
+    expect(visits).toEqual([]);
+    await expect(page).toHaveURL(base.origin + path);
+  }
+  await page.locator('#get-video-setup').click();
+  await page.locator('#open-host-invite').click();
+  await expect(page).toHaveURL(host + '/join#room=ABC234DEFG');
+  expect(visits).toEqual([host + '/join']);
+});
+
+test('guest installation keeps only the validated local invite and stays separate from hosting', async ({
+  page,
+  context,
+}) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: base.origin });
+  const code = 'ABC234DEFG';
+  await page.goto('/');
+  await expect(page.locator('#hero-invite-help')).toContainText('friend’s site');
+  await page.locator('#hero-join-code').fill(code);
+  await expect(page.locator('#hero-extension')).toHaveAttribute('href', '/install#room=' + code);
+  await page.goto('/join');
+  const guest = page.locator('#get-video-setup');
+  await expect(guest).toBeVisible();
+  await page.locator('#invite-code').fill(base.origin + '/join#room=' + code);
+  await expect(guest).toHaveAttribute('href', '/install#room=' + code);
+  await page.locator('#invite-code').fill('https://friend.example/join#room=' + code);
+  await expect(guest).toHaveAttribute('href', '/install');
+  await page.locator('#invite-code').clear();
+  await expect(page.locator('.site-nav a[href="/install"]')).toHaveCount(1);
+  await page.goto('/join#room=' + code);
+  await expect(guest).toBeVisible();
+  await expect(page.locator('.site-nav a[href^="/install"]')).toHaveAttribute(
+    'href',
+    '/install#room=' + code,
+  );
+  await expect(page.getByRole('link', { name: 'Host dashboard' })).toHaveCount(0);
+  await guest.click();
+  await expect(page).toHaveURL(base.origin + '/install#room=' + code);
+  await expect(page.locator('#install-intro')).toContainText('No WatchSesh account needed');
+  await expect(page.getByRole('link', { name: 'Host dashboard' })).toHaveCount(0);
+  await expect(page.locator('#install-resume')).toBeHidden();
+  await page.locator('#install-next-step').click();
+  await page.locator('#copy-pair-link').click();
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(
+    base.origin + '/install#room=' + code,
+  );
+  await page.reload();
+  await page.locator('#return-invite').click();
+  await expect(page).toHaveURL(base.origin + '/join#room=' + code);
+  await expect(page.locator('#invite-code')).toHaveValue(code);
+  await expect(page.locator('#member-name')).toBeVisible();
+  await page.evaluate(() => navigator.clipboard.writeText(''));
+});
+
+test('host continuation is origin-only, survives a closed tab and requires a current pairing', async ({
+  page,
+  context,
+}) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: base.origin });
+  await page.goto('/install?from=test#host');
+  await expect(page.locator('#install-title')).toContainText('first room');
+  await expect(page.locator('#install-chat')).toBeHidden();
+  await page.locator('#copy-setup-link').click();
+  const resume = await page.evaluate(() => navigator.clipboard.readText());
+  expect(resume).toBe(base.origin + '/install#host');
+  await page.evaluate(() => navigator.clipboard.writeText(''));
+  await page.close();
+  const current = await context.newPage();
+  await current.goto(resume);
+  await current.locator('#install-next-step').click();
+  await current.locator('#check-host').click();
+  await expect(current.locator('#install-status')).toContainText('No response yet');
+  await expect(current.locator('#install-join-link')).toBeHidden();
+  await current.evaluate(() => {
+    window.addEventListener('message', (event) => {
+      if (
+        event.source !== window ||
+        event.data?.source !== 'watchsesh:site' ||
+        event.data.command.do !== 'status'
+      )
+        return;
+      const inRoom = !!document.documentElement.dataset['activeRoom'];
+      const status = {
+        link: inRoom ? 'live' : 'off',
+        version: 'test',
+        code: inRoom ? 'ABC234DEFG' : null,
+        name: null,
+        notice: null,
+      };
+      const answer = document.documentElement.dataset['disconnected']
+        ? { ok: false, code: 'E05' }
+        : { ok: true, status };
+      window.postMessage(
+        { source: 'watchsesh:extension', id: event.data.id, answer },
+        location.origin,
+      );
+    });
+  });
+  await current.evaluate(() => {
+    document.documentElement.dataset['activeRoom'] = 'yes';
+  });
+  await current.locator('#check-host').click();
+  await expect(current.locator('#install-status')).toContainText('Leave your current room');
+  await expect(current.locator('#install-join-link')).toBeHidden();
+  await current.evaluate(() => {
+    delete document.documentElement.dataset['activeRoom'];
+  });
+  await current.locator('#check-host').click();
+  const dashboard = current.getByRole('link', { name: 'Open Host dashboard' });
+  await expect(dashboard).toHaveAttribute('href', '/owner#first-room');
+  await current.evaluate(() => {
+    document.documentElement.dataset['disconnected'] = 'yes';
+  });
+  await dashboard.click();
+  await expect(current.locator('#install-connect')).toBeVisible();
+  await expect(current).toHaveURL(resume);
+  await current.evaluate(() => {
+    delete document.documentElement.dataset['disconnected'];
+  });
+  await current.locator('#check-host').click();
+  await current.goto('/install#room=ABC234DEFG');
+  await expect(current.locator('#install-join-link')).toHaveAttribute(
+    'href',
+    /\/join#room=ABC234DEFG$/,
+  );
+  await expect(current.locator('#install-resume')).toBeHidden();
+  await current.goto(resume);
+  await dashboard.click();
+  await expect(current).toHaveURL(base.origin + '/owner#first-room');
+  await expect(current.locator('#first-room-help')).toBeVisible();
+  if (!key) throw new Error('No local test owner');
+  await current.locator('#owner-key').fill(key);
+  await current.locator('#owner-key').press('Enter');
+  await current.getByRole('button', { name: 'Create first room' }).click();
+  await expect(current.locator('#video-url')).toBeVisible();
+  await current.close();
+});
+
+test('phone host and guest setup offer truthful instructions and a safe manual copy', async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, 'userAgent', { value: 'iPhone Mobile Safari/604.1' });
+    Object.defineProperty(navigator, 'clipboard', {
+      value: { writeText: () => Promise.reject(new Error('Denied')) },
+    });
+  });
+  await page.setViewportSize({ width: 320, height: 640 });
+  await page.goto('/install?ignore=something#host');
+  await expect(page.locator('#install-intro')).toContainText('on a computer');
+  await expect(page.locator('#install-guide')).toBeHidden();
+  await expect(page.locator('#install-chat')).toBeHidden();
+  await page.locator('#copy-setup-link').click();
+  await expect(page.locator('#manual-setup-link')).toHaveValue(base.origin + '/install#host');
+  await page.goto('/install#room=ABC234DEFG');
+  await expect(page.locator('#manual-setup-link')).toBeHidden();
+  await expect(page.locator('#return-invite')).toBeVisible();
+  await page.locator('#copy-setup-link').click();
+  await expect(page.locator('#manual-setup-link')).toHaveValue(
+    base.origin + '/install#room=ABC234DEFG',
+  );
+  for (const width of [320, 390, 430, 540, 720]) {
+    await page.setViewportSize({ width, height: 740 });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(
+      true,
+    );
+  }
+});
+
+test('unsupported desktop browsers see minimum versions before downloading', async ({ page }) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, 'userAgent', { value: 'Firefox/100.0' });
+  });
+  await page.goto('/install');
+  await expect(page.locator('#tab-firefox')).toHaveAttribute('aria-selected', 'true');
+  await expect(page.locator('#browser-hint')).toContainText('Firefox 128+');
+});
+
 test('desktop setup waits for a paired extension before offering synchronized playback', async ({
   page,
 }) => {
@@ -734,7 +994,8 @@ test('mobile setup keeps the invitation and the chosen step through resizing', a
   await page.goto('/install#room=ABC234DEFG');
   await expect(page.locator('#install-guide')).toBeHidden();
   await page.getByRole('button', { name: 'Show desktop instructions' }).click();
-  await expect(page.getByRole('tab', { name: 'Safari' })).toBeVisible();
+  await page.getByRole('tab', { name: 'Safari' }).click();
+  await expect(page.locator('#panel-safari .setup-download')).toContainText('Mac only');
   const connect = page.getByRole('button', { name: 'Connect', exact: true });
   await connect.click();
   for (const width of [320, 382, 385, 594, 669, 768, 951]) {
