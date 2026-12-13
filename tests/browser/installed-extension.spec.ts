@@ -5,8 +5,9 @@ import { PLAYERS, servePlayer } from './players';
 import { fixtureOrigin, hostCurrentVideo, openExtension, roomKey, saveSettings } from './extension';
 
 // The private dashboard and invitation must stay out of browser failure artifacts.
+test.use({ screenshot: 'off', trace: 'off', video: 'off' });
+
 test.describe('first use', () => {
-  test.use({ screenshot: 'off', trace: 'off', video: 'off' });
   test('host setup, existing pairing and a guest invite use the installed extension on the same site', async () => {
     test.setTimeout(90000);
     const origin = fixtureOrigin();
