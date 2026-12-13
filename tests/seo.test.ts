@@ -121,49 +121,46 @@ test('only the hosting page offers a pinned, private agent setup, independent of
       /href="https:\/\/(?:github|gitlab)|deploy\.workers\.cloudflare\.com|data-deploy|id="deploy-host"/i,
     );
     assert.match(page, /id="start-host"/);
-    const command =
-      page.match(/<textarea\s+id="direct-command"[^>]*>([\s\S]*?)<\/textarea>/)?.[1] ?? '';
     const prompt = page.match(/<textarea\s+id="host-prompt"[^>]*>([\s\S]*?)<\/textarea>/)?.[1];
     assert.ok(prompt);
-    assert.doesNotMatch(result, /verify a clean detached checkout/);
-    assert.match(prompt, /clean detached checkout of commit (?:[a-f0-9]{40}|\[unavailable\])/);
-    if (prompt.includes('[unavailable]')) {
-      assert.match(prompt, /Stop now without signing in/);
-      assert.equal(command, '');
-    } else {
-      assert.match(
-        command,
-        /^git clone --depth 1 --no-checkout --branch v1\.4\.0 https:\/\/github.com\/Golps\/WatchSesh\.git watchsesh-1\.4\.0 &amp;&amp; cd watchsesh-1\.4\.0 &amp;&amp; git checkout --detach ([a-f0-9]{40}) &amp;&amp; node scripts\/setup\.mjs \1$/,
-      );
-      assert.ok(prompt.includes(command));
-    }
-    assert.doesNotMatch(prompt, /wrangler secret put|pnpm run deploy --name/);
-    if (source) assert.ok(result.includes(`href="${source}"`));
+    assert.ok(!result.includes('The build can read it'));
+    assert.doesNotMatch(page, /direct-command|Other hosting options|Host Your Own Review Setup/);
+    assert.match(page, /id="guest-join"[^>]*href="\/join"/);
+    assert.match(page, /id="guest-install"[^>]*href="\/install"/);
+    assert.match(page, /New setup is paused/);
+    assert.doesNotMatch(prompt, /wrangler secret put|pnpm run deploy --name|scripts\/setup\.mjs/);
+    if (source) assert.ok(result.includes('href="' + source + '"'));
     for (const part of [
-      '1.4.0',
-      'verified immutable ID',
-      'Wrangler device login',
-      '/install#host',
-      'Workers Free',
+      'Only perform the read-only checks',
+      'v1.4.0',
+      '35d43e0590462fcea7e6c804f169a437d06ddf5c',
+      'c71900b6784f20160ce328c67a6d8f3f97082172',
+      'default tree is an exact match',
+      'new private GitHub repository',
+      'Cloudflare Free',
       'https://dash.cloudflare.com/?to=/:account/workers-and-pages',
       'Account details → Subdomain',
-      'Never register or change an account address for me',
+      'never register or change an account address for me',
       'repeat all read-only checks on the same account',
-      'pnpm install --frozen-lockfile',
-      'stop before making changes',
-      'Never request or expose passwords, tokens',
-      'explicit confirmation before any Cloudflare write',
-      'same checkout',
-      'billing',
-      'Never overwrite',
+      'Never choose “Create new token”',
+      'limited to this account and this deployment',
+      'without creating anything',
+      'Never rename or overwrite',
       'SERVICE_ADMIN_KEY',
-      'masked prompt',
-      '--dry-run',
+      'Encrypt',
+      'billing',
+      'pnpm run deploy --secrets-file',
+      'local dry run',
+      'Submit once only',
+      'inspect the existing build',
       '/api/instance',
       '/downloads/build.json',
-      'verify',
       '/owner',
       'room password',
+      '/install#host',
+      'full invite',
+      'play and pause together',
+      'rejoins the same room',
     ])
       assert.ok(prompt.includes(part), part);
     const dev = await transform(markup, {
@@ -181,6 +178,14 @@ test('only the hosting page offers a pinned, private agent setup, independent of
     readme,
     /deploy\.workers\.cloudflare\.com\/\?url=https%3A%2F%2Fgithub\.com%2FGolps%2FWatchSesh/,
   );
+  for (const doc of [readme, guide]) {
+    assert.match(doc, /See host setup/);
+    assert.doesNotMatch(
+      doc,
+      /Set up my site|published guided command|copies the same pinned command/,
+    );
+  }
+  assert.match(guide, /limited to read-only checks/);
   assert.match(guide, /GitHub or GitLab/);
   assert.match(guide, /## Manual deployment and local development/);
 });

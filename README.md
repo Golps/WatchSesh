@@ -5,11 +5,11 @@
 
 ## Host a group or join a friend
 
-**Hosting?** Open **Host your own → Set up my site** on the released website. The [guided local setup](docs/self-hosting.md#guided-setup) uses a published revision, your own computer and Cloudflare Workers Free. Git reads the public source without a GitHub login. Sign in privately through Wrangler and confirm the exact account before it creates a new site. A coding agent can explain the same command. No WatchSesh-operated installer handles your credentials.
+**Hosting?** Choose **Host your own → See host setup**. New browser setup is paused while we verify Cloudflare permissions. You can check the requirements without granting access. See the [self-hosting guide](docs/self-hosting.md#guided-setup) for developer options.
 
 **Already deployed?** Open `/install#host` on your own site to connect your browser, open the dashboard and create a room. Connect your player first. Only share the room invitation and any room password you set.
 
-**Developer setup.** The Deploy button below opens Cloudflare’s setup form. Connect GitHub or GitLab. For `SERVICE_ADMIN_KEY`, generate and save a new password with 32–256 random letters and digits in your password manager. Open the address Cloudflare gives you and use that password in **Host dashboard** to create a room. Share its invite link with your friends. Playback and text chat use your account’s allowance. Calls are optional. [Self-hosting guide](docs/self-hosting.md)
+**Developer setup.** The Deploy button below uses the repository’s default branch and requires GitHub or GitLab. Check the source and permissions before continuing. Stop if Cloudflare asks for access outside your chosen account or sites you don’t intend to change. For `SERVICE_ADMIN_KEY`, generate and save a new password with 32–256 random letters and digits in your password manager. Open the address Cloudflare gives you and use that password in **Host dashboard** to create a room. Share its invite link with your friends. Playback and text chat use your account’s allowance. Calls are optional. [Self-hosting guide](docs/self-hosting.md)
 
 [![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https%3A%2F%2Fgithub.com%2FGolps%2FWatchSesh)
 

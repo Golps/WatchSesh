@@ -1,4 +1,3 @@
-import { execFileSync } from 'node:child_process';
 import { readFile, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import type { Plugin } from 'vite';
@@ -30,7 +29,7 @@ const PAGES = {
   '/host': {
     view: 'host',
     title: 'Host your own — WatchSesh',
-    description: 'Set up WatchSesh in your own Cloudflare account and invite your friends.',
+    description: 'Check what you need to host a movie night or join a friend with an invite link.',
   },
   '/owner': {
     view: 'owner',
@@ -139,10 +138,6 @@ export function renderSeo(
   }
   if (path === '/host') {
     result = result
-      .replace(
-        /(<textarea\s+id="direct-command"[^>]*>)[\s\S]*?<\/textarea>/,
-        (_, tag) => tag + escape(command) + '</textarea>',
-      )
       .replace(/<a data-source\b[^>]*>[^<]*<\/a>/, '')
       .replace(
         /(<textarea\s+id="host-prompt"[^>]*>)[\s\S]*?<\/textarea>/,
@@ -172,44 +167,12 @@ function publicMarkup(html: string): string {
     .replace(
       /<section id="owner"[^>]*>[\s\S]*?<\/section>\s*(?=<!-- Start \/ join -->|<section id="setup")/,
       '<section id="owner" hidden></section>',
-    )
-    .replace('Invite link or room code', 'Paste your full invite link')
-    .replace(
-      'Paste an invite or use a code on your friend’s site.',
-      'Paste your full invite link. Use short codes on your friend’s site.',
-    )
-    .replace('Room code or invite link</label>', 'Full invite link</label>');
+    );
 }
 
-// Only a clean release checkout can supply a reproducible pin. Local previews
-// describe the checks but tell the agent to stop before using any authority.
-const git = (...args: string[]) =>
-  execFileSync('git', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
-function checkout(): string {
-  try {
-    const value = git('rev-parse', 'HEAD');
-    if (/^[0-9a-f]{40}$/.test(value) && !git('status', '--porcelain')) return value;
-  } catch {
-    // An exported source tree has no verified revision.
-  }
-  return '';
-}
-const pin = checkout();
-const command = pin
-  ? `git clone --depth 1 --no-checkout --branch v1.4.0 https://github.com/Golps/WatchSesh.git watchsesh-1.4.0 && cd watchsesh-1.4.0 && git checkout --detach ${pin} && node scripts/setup.mjs ${pin}`
-  : '';
-const SETUP_PROMPT = `Help me set up WatchSesh 1.4.0 on Cloudflare Workers Free from a clean detached checkout of commit ${pin || '[unavailable]'}.
-${pin ? '' : 'This preview has no verified release. Stop now without signing in, building or making changes.'}
-Check for Git, Node 24, pnpm 11.25.0 and a private terminal on my computer. Explain any missing prerequisites and stop before making changes. Use only the published official release matching this commit. No fork, extra accounts, paid upgrade, billing change or optional calls. No changes to DNS or existing sites. Never request or expose passwords, tokens, device codes or login links. Do not read my credentials or run my sign-in in an agent session.
-
-Explain this command, then let me run it myself in a private terminal. Use the helper in the release for all setup steps. It runs pnpm install --frozen-lockfile, builds and checks the release with --dry-run, then uses Wrangler device login in an isolated temporary folder.
-${command}
-
-I will choose my account and give explicit confirmation before any Cloudflare write. If no workers.dev address appears, direct me to https://dash.cloudflare.com/?to=/:account/workers-and-pages for that account. Check Account details → Subdomain. Wait for it to settle or choose a first address only if prompted. Never register or change an account address for me. Let the helper repeat all read-only checks on the same account. Stop if Workers Free, the site or the account is uncertain.
-
-I will save a new random dashboard password in my password manager and enter it in the helper’s masked prompt for SERVICE_ADMIN_KEY. Never overwrite a Worker. The helper reserves a fresh Worker and deploys by verified immutable ID. After interruption, retry only from the same checkout using node scripts/setup.mjs ${pin || '[unavailable]'}. Do not retry by name or remove a reservation.
-
-Wait for the helper to verify /api/instance, /downloads/build.json, all ZIPs, /owner, /install and /join. Only use the verified HTTPS link ending in /install#host. Explain how to connect the desktop extension to that exact address, unlock the dashboard privately, create a room, connect my video first and copy the invite. Share any room password separately. Never include the dashboard password. If setup cannot finish safely, explain the exact stop and do not improvise another deployment.`;
+// Pin the public source explicitly. A private template copy may have a different commit.
+const SETUP_PROMPT =
+  'Set up WatchSesh for me in my authorized browser. Take the actions you can safely complete, then report verified results. Do not give me a generic tutorial, use a terminal unless I choose it, or ask for passwords, codes, tokens or keys in chat. Pause for private sign-in, password entry or a required decision. Never send the invitation to anyone. Share a room password separately if one is set.\n\nThis is a setup preview. Only perform the read-only checks below until the release owner has verified the deployment permissions and enabled new setups. Never use this preview as permission to write to GitHub or Cloudflare.\n\nFirst do these checks without creating anything. If a check fails, stop before writes, say which screen or setting blocked setup and give the smallest safe next step.\n• Use only https://github.com/Golps/WatchSesh/releases/tag/v1.4.0, commit 35d43e0590462fcea7e6c804f169a437d06ddf5c, source tree c71900b6784f20160ce328c67a6d8f3f97082172. GitHub’s https://github.com/Golps/WatchSesh/generate copies the default branch, not a selected tag. Confirm the default tree is an exact match before using it. If it differs, stop unless I already have an authorized, fresh private copy of that exact tree. Do not use a fork, copy every branch or silently substitute main.\n• Confirm the intended Cloudflare Free account by name and ID, and confirm a workers.dev address exists in Workers & Pages → Account details → Subdomain at https://dash.cloudflare.com/?to=/:account/workers-and-pages. If absent, never register or change an account address for me. Ask me to choose an address there privately, then repeat all read-only checks on the same account. Do not change account settings, plans, billing, DNS, custom domains, calls or existing Workers. Confirm the name in wrangler.jsonc, watchsesh-community, is unused in that account. If taken, stop. Never rename or overwrite an installation.\n• Require a pre-existing GitHub connection that will permit selecting only the authorized private copy, and an independently verified, already-approved Workers Builds credential limited to this account and this deployment, with no access to other accounts or zones. Do not change app permissions or create, copy, reveal or request a token. Never choose “Create new token”. In testing, that option granted edits to all zones across all accounts despite an account-specific preview. If you cannot verify the effective permissions in advance, stop. Do not use a broader grant even temporarily. If the automatic option cannot be turned off, leave the wizard without submitting.\n\nOnce the verified flow is available and I have authorized setup, follow these steps only if all checks pass.\n1. Create a new private GitHub repository from the verified template, with an unused name and “Include all branches” off, or use the verified new private copy. Confirm Private, owner, main, and the exact source tree again, allowing the generated commit ID to differ. Record that copy’s commit for the build. Do not publish, edit the source or change an existing repository.\n2. In https://dash.cloudflare.com/ choose the confirmed account → Workers & Pages → Create application → Continue with GitHub → Select a repository. Select only that private copy → Next. Confirm main, root /, Worker watchsesh-community, previews off, no custom routes, Node 24 and pnpm 11.25.0. Use pnpm run build as the build command. Under Advanced select only the prechecked credential. Recheck the account, permissions and source immediately before submission.\n3. The build settings page can expose an unmasked input before saving. Pause screen capture and let me privately generate and save a unique random 64-character alphanumeric dashboard password in my password manager, then enter it myself as the encrypted build variable SERVICE_ADMIN_KEY. Have me choose Encrypt. Resume only when the input is hidden, verifying the encrypted state without reading the value. The build can read it, so stop if the branch, dependencies, build commands or access differ. Never record it in links, logs, source, screenshots or messages. Build variables alone do not set runtime secrets. Use this exact deploy command in the dashboard, not in a local terminal. This command has only been checked in a local dry run.\numask 077 && f=$(mktemp) && trap \'rm -f "$f"\' EXIT && node -e \'const k=process.env.SERVICE_ADMIN_KEY;if(!/^[A-Za-z0-9]{32,256}$/.test(k||""))process.exit(1);require("node:fs").writeFileSync(process.argv[1],JSON.stringify({SERVICE_ADMIN_KEY:k}))\' "$f" && unset SERVICE_ADMIN_KEY && pnpm run deploy --secrets-file "$f"\n\n4. Before submitting, confirm that I authorized this exact deployment. Submit once only if all safeguards hold. After a timeout or lost response, inspect the existing build and Worker before considering any further action. Never duplicate a write or redeploy to fix pairing. Check the exact new HTTPS origin without redirects. Retry only readiness reads for transient 404s. Verify /api/health identifies WatchSesh, /api/instance reports community, protocol 1, admission invite-only, guestAccess room-code and calls false, and /api/extension/build agrees with /downloads/build.json on the private build commit and time. Check the three /downloads/watchsesh-{chrome,firefox,safari}.zip manifests are 1.4.0. Check /install, /owner and /join show the correct pages.\n5. Open that origin’s /install#host on desktop. Reuse the connected extension if detected. Otherwise use the official site ZIP instructions. In Chrome or Edge, load the unpacked extension in Developer mode. In Firefox, install the temporary add-on again after restart. On Mac Safari, add the temporary extension again after quitting or 24 hours. Mobile is for chat. In the toolbar confirm the exact new HTTPS address, choose Connect to host, and allow only that site. Open Host dashboard (/owner#first-room), let me unlock it privately, choose the video, Create first room, connect the host video, then Copy invite link.\n6. Use a separate clean guest browser with the full invite (/join#room=…) and no hosting account. Install or reuse the extension for that same origin. Verify both players play and pause together, then reload the guest and verify it rejoins the same room and follows playback. Distinguish actual playback from a lobby status. Return the verified site, setup and dashboard links. Leave the private invite in the dashboard for me to copy, and list anything still unverified. Do not share them elsewhere.';
 
 export function seoPlugin(origin: string, repository = '', staticSite = false): Plugin {
   const indexable = process.env.WATCHSESH_INDEXABLE !== 'false';

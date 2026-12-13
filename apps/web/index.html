@@ -107,7 +107,7 @@
                 Try the demo
               </a>
             </div>
-            <p class="hero-note">Only the host needs a Cloudflare account.</p>
+            <p class="hero-note">Friends join with your invite link.</p>
           </div>
 
           <div class="bots" role="group" aria-label="Movie night with Pip, Bun and Mo">
@@ -133,7 +133,7 @@
             <div class="invite-pitch">
               <label for="hero-join-code">Joining a friend?</label>
               <p id="hero-invite-help">
-                Paste an invite or use a code on your friend’s site. No WatchSesh account needed.
+                Paste the full link to your friend’s site. No WatchSesh account needed.
               </p>
               <a class="guest-extension" id="hero-extension" href="/install"
                 >Get the extension to watch in sync</a
@@ -151,7 +151,7 @@
                     id="hero-join-code"
                     class="input"
                     autocomplete="off"
-                    placeholder="Invite link or room code"
+                    placeholder="Paste your full invite link"
                     aria-describedby="hero-invite-help hero-join-error"
                   />
                 </div>
@@ -349,7 +349,7 @@
                   <path class="art-pop" d="M26 34h20M26 46h14" />
                 </svg>
                 <h3>Send the link</h3>
-                <p>Friends open your link or enter the room code on your site.</p>
+                <p>Friends open your invite link to join you.</p>
               </li>
               <li>
                 <svg class="step-art" viewBox="0 0 96 80" aria-hidden="true">
@@ -375,11 +375,11 @@
             </h2>
             <div class="faq">
               <details>
-                <summary>Do my friends need Cloudflare?</summary>
+                <summary>Do my friends need an account?</summary>
                 <div class="faq-answer">
                   <p>
-                    Only the host needs a Cloudflare account. Open the invitation or use the room
-                    code on your host’s site. If they set a room password, they’ll share that too.
+                    No. Send them your full invite link. If you set a room password, share that
+                    separately.
                   </p>
                 </div>
               </details>
@@ -794,145 +794,72 @@
       </section>
 
       <section id="host" class="view container hosting" aria-labelledby="host-title" hidden>
-        <header class="host-welcome">
-          <h1 id="host-title" tabindex="-1">Host your <span>own.</span></h1>
-          <p class="lede">
-            Only the host needs a Cloudflare account. <span>Guests join with your link.</span>
-          </p>
+        <div class="host-welcome">
+          <h1 id="host-title" tabindex="-1">Host or <span>join?</span></h1>
+          <article class="host-start" aria-labelledby="host-start-title">
+            <h2 id="host-start-title">Host a movie night</h2>
+            <p id="host-description">You’ll need a GitHub account and a free Cloudflare account.</p>
+            <a id="start-host" class="button button-accent" href="#direct-guide"
+              >See host setup <span aria-hidden="true">→</span></a
+            >
+          </article>
+          <article class="guest-start" aria-labelledby="guest-start-title">
+            <h2 id="guest-start-title">Joining a friend?</h2>
+            <p id="guest-description">
+              <a id="guest-install" href="/install">Install the WatchSesh extension</a>, then open
+              the invite link your host sent you. No GitHub or Cloudflare account needed.
+            </p>
+            <a id="guest-join" class="text-link" href="/join"
+              ><span class="guest-label">Join with an invite</span>
+              <span aria-hidden="true">→</span></a
+            >
+          </article>
           <div class="host-art" aria-hidden="true"></div>
-          <div class="host-start">
-            <p id="host-description">
-              Run setup once on your computer. Get your own address for every movie night on
-              Cloudflare’s free plan.
-            </p>
-            <div class="host-actions">
-              <a id="start-host" class="button button-accent" href="#direct-guide"
-                >Set up my site <span aria-hidden="true">›</span></a
-              >
-              <button
-                id="copy-host-prompt"
-                type="button"
-                class="text-link"
-                aria-describedby="host-prompt-help"
-                hidden
-              >
-                <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
-                  <rect x="8" y="8" width="13" height="13" rx="3" />
-                  <path d="M4 16a2 2 0 0 1-1-2V6a3 3 0 0 1 3-3h8a2 2 0 0 1 2 1" />
-                </svg>
-                Copy AI setup prompt
-              </button>
-              <a id="read-host-prompt" class="text-link" href="#host-prompt">Read the prompt</a>
-            </div>
-            <p id="host-prompt-help">
-              Prefer help? A coding agent can guide you. You handle sign-in privately.
-            </p>
-          </div>
-        </header>
-        <ol class="host-steps" aria-label="How setup works" role="list">
-          <li>
-            <h2>Approve setup</h2>
-            <p>
-              Choose your Cloudflare account. Check your free workers.dev address in Workers &amp;
-              Pages. New here? Wait for one to appear.
-            </p>
-          </li>
-          <li>
-            <h2>Connect your browser</h2>
-            <p>
-              Save your dashboard password and bookmark your setup link. Open it on a computer to
-              connect the extension.
-            </p>
-          </li>
-          <li>
-            <h2>Invite your friends</h2>
-            <p>
-              In <strong>Host dashboard</strong>, create a room. Connect your video first, then copy
-              the invite link for up to nine friends.
-            </p>
-          </li>
-        </ol>
-        <div class="host-notes">
-          <p>
-            <strong>Keep your dashboard password private.</strong> Enter it only in the private
-            setup prompt and on your own dashboard.
-          </p>
-          <p>
-            Playback and chat use your
-            <a href="https://developers.cloudflare.com/workers/platform/pricing/" rel="noreferrer"
-              >free allowance</a
-            >. Calls are off. Everyone needs access to the video.
-          </p>
         </div>
         <dialog id="direct-preview" class="guest-dialog" aria-labelledby="direct-title"></dialog>
         <div id="direct-guide">
-          <h2 id="direct-title" tabindex="-1">Set up on your computer</h2>
-          <p class="help">
-            Use a Mac or Linux computer with
-            <a href="https://git-scm.com/downloads" rel="noreferrer">Git</a>,
-            <a href="https://nodejs.org/en/download" rel="noreferrer">Node 24</a> and
-            <a href="https://pnpm.io/installation" rel="noreferrer">pnpm 11.25.0</a>. On Windows,
-            use Linux through WSL.
+          <h2 id="direct-title" tabindex="-1">Host setup</h2>
+          <p>
+            Set up your server, install the extension, then create a room and share the invite link.
+          </p>
+          <p id="direct-access">
+            <strong>New setup is paused.</strong> Cloudflare may ask for access to other sites.
+            Don’t create a token or grant that access.
           </p>
           <ol>
             <li>
-              Copy the command into a private terminal. It downloads and checks the WatchSesh
-              release, then builds your site.
+              In Cloudflare, open Workers &amp; Pages. First time here? Check Account details for
+              your free workers.dev address. Once setup is available, choose your private GitHub
+              copy.
             </li>
             <li>
-              Sign in through Cloudflare’s Wrangler tool. Confirm your account, free plan and
-              address. Keep your new dashboard password in your password manager.
+              Keep your dashboard password in a password manager. Never put it in a chat or a link.
             </li>
-            <li>Open the verified link to connect your extension and create a room.</li>
+            <li>
+              Already have a site? Open its address on a computer. Connect the extension to that
+              site and open <strong>Host dashboard</strong>.
+            </li>
           </ol>
-          <p class="help" id="direct-access">
-            Wrangler can change Workers across your accounts. Setup writes only to the account you
-            confirm. It uses a temporary sign-in folder and requests logout when it finishes.
-          </p>
-          <details id="direct-source">
-            <summary>Review the setup command</summary>
+          <a id="continue-host" class="text-link" href="/install#host" hidden
+            >Finish setup on this site</a
+          >
+          <details id="host-instructions">
+            <summary>Read the AI setup prompt</summary>
+            <label for="host-prompt">Your agent will check access before taking action.</label>
             <textarea
-              id="direct-command"
-              aria-label="Setup command"
+              id="host-prompt"
               class="input"
-              rows="6"
+              rows="7"
               readonly
               spellcheck="false"
+              aria-describedby="host-copy-status"
             ></textarea>
           </details>
-          <p id="direct-status" role="status"></p>
+          <p id="host-copy-status" role="status">Keep passwords and sign-in codes out of chat.</p>
           <form id="direct-actions" method="dialog" hidden>
             <button class="button button-paper" value="close">Close</button>
-            <button type="button" class="button button-accent" id="copy-direct">
-              Copy command
-            </button>
-          </form>
-        </div>
-        <dialog
-          id="host-prompt-preview"
-          class="guest-dialog"
-          aria-labelledby="host-prompt-title"
-        ></dialog>
-        <div id="host-instructions">
-          <h2 id="host-prompt-title" tabindex="-1">
-            <label for="host-prompt">AI setup prompt</label>
-          </h2>
-          <p id="host-copy-status" role="status">
-            Paste this into your coding agent. Keep passwords and sign-in codes out of the
-            conversation.
-          </p>
-          <textarea
-            id="host-prompt"
-            class="input"
-            rows="10"
-            readonly
-            spellcheck="false"
-            aria-describedby="host-copy-status"
-          ></textarea>
-          <form id="host-preview-actions" method="dialog" hidden>
-            <button class="button button-paper" value="close">Close</button>
-            <button type="button" class="button button-accent" id="copy-host-preview">
-              Copy prompt
+            <button type="button" id="copy-host-prompt" class="text-link" hidden>
+              Copy AI setup prompt
             </button>
           </form>
         </div>
@@ -1100,7 +1027,7 @@
             <p id="password-help" class="help"></p>
           </div>
           <div id="join-fields" class="field" hidden>
-            <label for="invite-code">Room code or invite link</label>
+            <label for="invite-code">Full invite link</label>
             <div class="input-icon">
               <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
                 <path
@@ -1118,8 +1045,7 @@
               />
             </div>
             <p class="help" id="invite-help">
-              Room codes work on the host’s site. If you’re on a different site, paste the full
-              invite link to check the address first.
+              Check the address with your host before you open a link to another site.
             </p>
           </div>
           <p id="form-error" class="form-error" role="alert"></p>
@@ -1130,7 +1056,7 @@
           >
             Create room
           </button>
-          <p class="help">Share your room code or link only with the people you want to invite.</p>
+          <p class="help">Share your invite link only with the people you want to invite.</p>
         </form>
       </section>
 
@@ -1560,8 +1486,8 @@
         <header>
           <h1 id="install-title" tabindex="-1">Get ready to <span>watch.</span></h1>
           <p id="install-intro" class="muted">
-            Joining a friend? Get the WatchSesh extension, then open your invite or enter the room
-            code on your friend’s site. No WatchSesh account needed.
+            Joining a friend? Install the WatchSesh extension, then open the invite link your host
+            sent you. No WatchSesh account needed.
           </p>
           <button id="show-desktop" type="button" class="text-link" hidden>
             Show desktop instructions
@@ -1676,6 +1602,14 @@
                       </li>
                     </ol>
                   </details>
+                  <details class="early-build">
+                    <summary>Update an existing installation</summary>
+                    <p>
+                      Replace the files in the original folder. In your browser’s extensions page,
+                      choose <strong>Reload</strong> for WatchSesh. Check that it’s enabled and
+                      shows the new version, then reopen your invite.
+                    </p>
+                  </details>
                 </div>
 
                 <div
@@ -1788,7 +1722,7 @@
                 <h2 id="setup-done-title" tabindex="-1">You’re all set!</h2>
                 <p class="muted">WatchSesh is connected to <strong data-setup-host></strong>.</p>
                 <p class="muted" id="install-join-hint">
-                  Open your invite link or enter the room code on your friend’s site.
+                  Open the invite link your friend sent you.
                 </p>
                 <a id="install-join-link" class="button button-accent" href="/join">Join a room</a>
               </div>
@@ -1900,16 +1834,16 @@
           </p>
           <p>
             Cloudflare stores the key as an encrypted Worker secret and hides its saved value in the
-            Cloudflare dashboard. Your Worker can read it to check requests. Guided setup runs on
-            your computer. Cloudflare’s Wrangler tool requests account read and Workers script
-            access, which may cover more than one account. Wrangler stores temporary sign-in
-            credentials in a private folder on your device. The helper requests logout and removes
-            that folder on exit. A crash may leave a folder or authorization behind. Your checkout
-            keeps the site address, account and Worker identifiers, release and progress for safe
-            retries. The helper sends your dashboard password to Cloudflare as a Worker secret. No
-            WatchSesh setup service receives your password or credentials. Keep the password
-            private. Invite links never include it. Anyone you authorize to deploy different code to
-            your Worker can change how it handles secrets.
+            Cloudflare dashboard. Your Worker can read it to check requests. The optional
+            command-line helper runs on your computer. Cloudflare’s Wrangler tool requests account
+            read and Workers script access, which may cover more than one account. Wrangler stores
+            temporary sign-in credentials in a private folder on your device. The helper requests
+            logout and removes that folder on exit. A crash may leave a folder or authorization
+            behind. Your checkout keeps the site address, account and Worker identifiers, release
+            and progress for safe retries. The helper sends your dashboard password to Cloudflare as
+            a Worker secret. No WatchSesh setup service receives your password or credentials. Keep
+            the password private. Invite links never include it. Anyone you authorize to deploy
+            different code to your Worker can change how it handles secrets.
           </p>
           <h2>Playback and profiles</h2>
           <p>
@@ -1986,10 +1920,7 @@
     >
       <h2 id="review-invite-title">Open this invite on another site?</h2>
       <p id="invite-host" class="mono" dir="ltr"></p>
-      <p id="invite-warning">
-        Room codes only work on the host’s site. Check the address with your host before you
-        continue.
-      </p>
+      <p id="invite-warning">Check this address with your host before you continue.</p>
       <form method="dialog">
         <button type="submit" class="button button-light">Stay here</button>
         <a

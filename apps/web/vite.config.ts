@@ -112,7 +112,8 @@ export default defineConfig({
   plugins: [
     seoPlugin(origin, repository, staticSite),
     demoStandIns(),
-    svelte(),
+    // The demo imports sibling extension frames. Keep scoped CSS names independent of checkout paths.
+    svelte({ compilerOptions: { rootDir: here('../../') } }),
     {
       name: 'watchsesh:bundled-licenses',
       generateBundle(_, output) {

@@ -128,3 +128,58 @@ test('the static demo and setup remain usable across phone, two-pane and desktop
   }
   expect(errors).toEqual([]);
 });
+
+test('phone and two-pane visitors see both choices before scrolling and join without a download', async ({
+  browser,
+}) => {
+  for (const [width, height] of [
+    [320, 568],
+    [540, 720],
+    [720, 540],
+  ] as const) {
+    const context = await browser.newContext({
+      userAgent:
+        'Mozilla/5.0 (Linux; Android 13; Surface Duo) AppleWebKit/537.36 Chrome/156.0.0.0 Mobile Safari/537.36',
+      isMobile: true,
+      hasTouch: true,
+      viewport: { width, height },
+      screen: { width, height },
+      reducedMotion: 'reduce',
+    });
+    try {
+      const page = await context.newPage();
+      await page.goto(url('/'));
+      await page.locator('.host-own').tap();
+      await page.waitForURL(url('/host'));
+      await page.evaluate(() => document.fonts.ready);
+      expect(await page.evaluate(() => window.scrollY)).toBe(0);
+      await expect(page.locator('main h1:visible')).toHaveCount(1);
+      await expect(page.locator('#guest-description')).toContainText('chat here');
+      await expect(page.locator('#guest-description')).toContainText('computer');
+      for (const action of ['#start-host', '#guest-join']) {
+        const link = page.locator(action);
+        await expect(link).toBeInViewport({ ratio: 1 });
+        expect((await link.boundingBox())?.height).toBeGreaterThanOrEqual(44);
+      }
+      await expect(page.locator('#guest-install')).toHaveCount(0);
+      await expect(page.locator('#copy-host-prompt')).toBeHidden();
+      await expect(page.locator('a[href$=".zip"]:visible')).toHaveCount(0);
+      await page.locator('#start-host').tap();
+      await expect(page.locator('#continue-host')).toBeHidden();
+      await page.getByRole('button', { name: 'Close', exact: true }).tap();
+      await page.locator('#guest-join').tap();
+      await page.waitForURL(url('/join'));
+      await expect(page.locator('#setup-lede')).toContainText('computer');
+      await expect(page.locator('a[href$=".zip"]:visible')).toHaveCount(0);
+      await expect(page.locator('#setup')).not.toContainText(/GitHub|Cloudflare|Railway|AI setup/);
+      await page.locator('#invite-code').fill('https://friend.example/join#room=ABC234DEFG');
+      await page.locator('#submit-room').tap();
+      await expect(page.locator('#open-host-invite')).toHaveAttribute(
+        'href',
+        'https://friend.example/join#room=ABC234DEFG',
+      );
+    } finally {
+      await context.close();
+    }
+  }
+});

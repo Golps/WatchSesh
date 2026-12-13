@@ -4,9 +4,15 @@ One person hosts. Guests open their friend’s full invite or enter a room code 
 
 ## Guided setup
 
+Choose **Host your own → See host setup**. The browser preview requires GitHub and a free Cloudflare account. New setup is paused while we verify deployment permissions. Do not create a token or grant access to other sites. If you already have a site, [finish your first room](#finish-your-first-room).
+
+### Optional local helper for developers
+
 Use a Mac or Linux computer with [Git](https://git-scm.com/downloads), [Node.js 24](https://nodejs.org/en/download) and [pnpm 11.25.0](https://pnpm.io/installation). Windows users can run these tools inside Linux via WSL. Keep one folder for the checkout. Git reads the public project anonymously. No Git hosting login, pasted Cloudflare token, WatchSesh installer service or running computer is needed after deployment.
 
-1. On the released **Host your own** page choose **Set up my site**. Review and copy the command. Run it in a private interactive terminal. It checks out an exact commit and checks the published release and tag. If the release is missing or mismatched, stop. The build uses a fresh local copy and the frozen lockfile. It packages the Worker, website and three browser downloads before login.
+The local helper is experimental. A build check does not verify that a new site can be deployed.
+
+1. Use a fresh checkout of the [published v1.4.0 release](https://github.com/Golps/WatchSesh/releases/tag/v1.4.0) at commit `35d43e0590462fcea7e6c804f169a437d06ddf5c`. Run `node scripts/setup.mjs 35d43e0590462fcea7e6c804f169a437d06ddf5c --check` to build locally without signing in. The following steps describe what the interactive helper does if run without `--check` in a private terminal. It first verifies the release and tag, then builds the Worker, site and browser downloads from the pinned source.
 2. [Wrangler](https://developers.cloudflare.com/workers/wrangler/commands/general/) opens Cloudflare device authorization. Review the account-read and Workers script permissions. They can reach multiple accounts. Approve only your own request. Never share the code. Select the intended account by name and ID. Verify **Workers Free** in your dashboard. This tool has no billing permission and cannot check your plan. Stop on a paid or unclear plan.
 3. If the address is missing, open [Workers & Pages](https://dash.cloudflare.com/?to=/:account/workers-and-pages) for the same account. Check **Account details → Subdomain** and wait for the address to settle. Set a first free `workers.dev` address only if prompted. Keep any existing one. The helper rechecks this value without changing it.
 4. Confirm the exact account, plan and proposed address. Save a new random dashboard password of 32–256 letters and digits in your password manager. Enter it twice at the local masked prompt. Use a separate password from your Cloudflare login.
@@ -27,11 +33,13 @@ Wrangler requests offline access and stores credentials in a temporary private f
 
 ## Agent-assisted setup
 
-**Copy AI setup prompt** copies the same pinned command and a checklist. A trusted local coding assistant can check prerequisites and guide you. Run the command yourself in a private terminal. Keep device codes, sign-in links, room passwords and the dashboard password out of chat, recordings and logs. If the assistant cannot prepare a private handoff, use the guided steps directly.
+**Copy AI setup prompt** asks an assistant to check the published source and your Cloudflare settings in the browser. The preview is limited to read-only checks. It cannot authorize a deployment, create a repository or grant access. Keep device codes, sign-in links, tokens and passwords out of chat, recordings and logs.
 
 ## Developer setup using a connected repository
 
-For repository-backed updates, use the [Deploy to Cloudflare button in the README](../README.md#host-a-group-or-join-a-friend).
+For repository-backed updates, check the default branch and review the permissions before using the [Deploy to Cloudflare button in the README](../README.md#host-a-group-or-join-a-friend).
+
+This developer route can request broad permissions. Stop if the intended account and source are unclear, if any unrelated site would be affected or if a new token would be created automatically.
 
 1. From the published template, choose **Deploy to Cloudflare**. Sign in to Cloudflare and connect the GitHub or GitLab account where you want the project copy. Use the repository root as the project directory.
 2. Choose a name for your copy. In the same Cloudflare setup form, **SERVICE_ADMIN_KEY** is a new password you choose for your WatchSesh dashboard. Generate and save 32–256 random letters and numbers in your password manager, paste the password into that field, and confirm deployment. Cloudflare runs the template’s build and deploy commands for you.
@@ -67,7 +75,7 @@ pnpm build
 
 To test locally, save a development-only `SERVICE_ADMIN_KEY` in an ignored root `.dev.vars` file and run `pnpm run dev:community`. Open the localhost URL printed by Wrangler. Ordinary published extension builds require HTTPS. For local pairing tests only, build a browser directly with `WATCHSESH_EDITION=community WATCHSESH_TEST_LOOPBACK=1 pnpm build:chrome` (or the Firefox or Safari build command). Use `pnpm build` again to generate distribution archives.
 
-For a new production site, use the published guided command above. For a read-only build check on a clean release checkout, run `node scripts/setup.mjs "$(git rev-parse HEAD)" --check`. It builds from local Git, installs dependencies and runs the repository’s Wrangler dry run. It skips sign-in, publication checks and deployment. Never upload secrets by name to an unverified destination.
+For a local build check on a clean release checkout, run `node scripts/setup.mjs "$(git rev-parse HEAD)" --check`. It builds from local Git, installs dependencies and runs the repository’s Wrangler dry run. It skips sign-in, publication checks and deployment. Never upload secrets by name to an unverified destination.
 
 If you install multiple independent copies in one Cloudflare account, give each copy distinct numeric `namespace_id` values in the `ratelimits` section of `wrangler.jsonc`. Copies with matching IDs can share request counters. A single installation can keep the defaults. [Cloudflare rate limiting](https://developers.cloudflare.com/workers/runtime-apis/bindings/rate-limit/)
 

@@ -290,7 +290,7 @@ function openSetup(next: Mode, code = ''): void {
         ? 'Pick a name to chat here. For synced playback, open the invite on a computer with the WatchSesh extension.'
         : code
           ? 'Pick a name to chat here. To watch in sync, connect the extension. No WatchSesh account needed.'
-          : 'Paste your invite or use a code on your friend’s site. No WatchSesh account needed.';
+          : 'Paste the full invite link your host sent you. No WatchSesh account needed.';
   element('setup-help').hidden = !create;
   chatOffer = null;
   updateJoinButtons();
@@ -307,8 +307,7 @@ function openSetup(next: Mode, code = ''): void {
     input('member-name').required = false;
     input('member-name').closest<HTMLElement>('.field')!.hidden = true;
     element('submit-room').textContent = 'Check invite';
-    element('invite-help').textContent =
-      'Only have a code? Enter it on your friend’s site or ask for their full invite link.';
+    element('invite-help').textContent = 'Use the full link your host shared with you.';
     element('room-form').querySelector<HTMLElement>(':scope > p.help')!.hidden = true;
   }
   input('invite-code').value = code;
@@ -340,7 +339,7 @@ function plainRoomCode(raw: string): string | null {
 }
 function roomCode(raw: string): string {
   const code = plainRoomCode(raw);
-  if (!code) throw new Error('Enter a valid ten-character room code or WatchSesh invite link.');
+  if (!code) throw new Error('Enter the full WatchSesh invite link your host sent you.');
   return code;
 }
 function parseInvite(raw: string): { origin: string; code: string } {
@@ -355,7 +354,7 @@ function parseInvite(raw: string): { origin: string; code: string } {
     url.password ||
     (url.origin !== location.origin && url.protocol !== 'https:')
   )
-    throw new Error('Use the full HTTPS invite from your host, or enter a code on their site.');
+    throw new Error('Use the full HTTPS invite link your host sent you.');
   const params = url.hash ? new URLSearchParams(url.hash.slice(1)) : url.searchParams;
   const code = roomCode(params.get('room') ?? '');
   return { origin: url.origin, code };
@@ -368,7 +367,7 @@ function localInviteCode(raw: string): string | null {
       throw new Error(
         URL.canParse(raw.trim())
           ? expiredInvite
-          : 'Use a code on your friend’s site, or paste their full invite link here.',
+          : 'Paste the full invite link to your friend’s site here.',
       );
     return code;
   }
@@ -845,7 +844,7 @@ function refreshSetupLinks(): void {
   for (const link of document.querySelectorAll<HTMLAnchorElement>(
     'a[href="/install"],a[href^="/install#room="],a[href="/install#host"]',
   )) {
-    if (link.closest('#first-room-help')) continue;
+    if (link.closest('#first-room-help') || link.id === 'continue-host') continue;
     link.setAttribute('href', href);
   }
   element('get-video-setup').hidden = mode !== 'join' || !!extension || mobile;
@@ -1561,87 +1560,47 @@ window.addEventListener('hashchange', () => {
 if (/^\/host\/?$/.test(location.pathname)) {
   show('host', false);
   document.title = 'Host your own — WatchSesh';
+  if (mobile) {
+    element('guest-description').textContent =
+      'Open your invite to chat here. For synced video, install WatchSesh on a computer. No GitHub or Cloudflare account needed.';
+  }
+  if (!__STATIC_SITE__ && !['watchsesh.com', 'www.watchsesh.com'].includes(location.hostname)) {
+    element('continue-host').hidden = false;
+  }
   const guide = element<HTMLDialogElement>('direct-preview');
   const start = element<HTMLAnchorElement>('start-host');
-  const command = element<HTMLTextAreaElement>('direct-command');
-  const directStatus = element('direct-status');
-  const copyCommand = element<HTMLButtonElement>('copy-direct');
-  if (!command.defaultValue) {
-    directStatus.textContent =
-      'This preview has no verified release. Open the published guide before setting up.';
-    copyCommand.hidden = true;
-    element('direct-source').hidden = true;
-  }
+  const prompt = element<HTMLTextAreaElement>('host-prompt');
+  const copy = element<HTMLButtonElement>('copy-host-prompt');
+  const status = element('host-copy-status');
+  const instructions = element<HTMLDetailsElement>('host-instructions');
+  const help = status.textContent;
   if (typeof guide.showModal === 'function') {
     guide.append(element('direct-guide'));
     element('direct-actions').hidden = false;
     start.setAttribute('aria-haspopup', 'dialog');
     start.addEventListener('click', (event) => {
       event.preventDefault();
-      if (command.defaultValue) directStatus.textContent = '';
+      status.textContent = help;
+      instructions.open = false;
       guide.showModal();
       guide.scrollTop = 0;
       element('direct-title').focus({ preventScroll: true });
     });
-    copyCommand.addEventListener('click', async () => {
-      try {
-        await navigator.clipboard.writeText(command.defaultValue);
-        directStatus.textContent = 'Command copied. Run it in a private terminal on your computer.';
-      } catch {
-        if (!guide.open) return;
-        element<HTMLDetailsElement>('direct-source').open = true;
-        directStatus.textContent = 'Copy the selected command into a private terminal.';
-        command.focus();
-        command.select();
-      }
-    });
-  }
-  const prompt = element<HTMLTextAreaElement>('host-prompt');
-  const preview = element<HTMLDialogElement>('host-prompt-preview');
-  const read = element<HTMLAnchorElement>('read-host-prompt');
-  const copy = element<HTMLButtonElement>('copy-host-prompt');
-  const status = element('host-copy-status');
-  const instructions = status.textContent;
-  const hasModal = typeof preview.showModal === 'function';
-
-  function showPrompt(): void {
-    if (preview.open) return;
-    status.textContent = instructions;
-    prompt.setSelectionRange(0, 0);
-    prompt.scrollTop = 0;
-    preview.showModal();
-    element('host-prompt-title').focus({ preventScroll: true });
-  }
-  // Keep the original, selectable text on the page if the browser cannot open a dialog.
-  if (hasModal) {
-    preview.append(element('host-instructions'));
-    element('host-preview-actions').hidden = false;
-    read.setAttribute('aria-haspopup', 'dialog');
-    read.addEventListener('click', (event) => {
-      event.preventDefault();
-      showPrompt();
-    });
-  }
-  async function copyPrompt(): Promise<void> {
-    const inDialog = preview.open;
-    try {
-      await navigator.clipboard.writeText(prompt.defaultValue);
-      if (view !== 'host') return;
-      const message = 'Prompt copied. Paste it into your coding agent.';
-      if (preview.open) status.textContent = message;
-      else notify(message);
-    } catch {
-      if (view !== 'host' || (inDialog && !preview.open)) return;
-      if (hasModal) showPrompt();
-      status.textContent = 'Copy the selected text and paste it into your coding agent.';
-      prompt.focus();
-      prompt.select();
+    if (prompt.defaultValue) {
+      copy.hidden = false;
+      copy.addEventListener('click', async () => {
+        try {
+          await navigator.clipboard.writeText(prompt.defaultValue);
+          if (guide.open) status.textContent = 'Prompt copied. Paste it into your agent.';
+        } catch {
+          if (!guide.open) return;
+          instructions.open = true;
+          status.textContent = 'Copy the selected text and paste it into your agent.';
+          prompt.focus();
+          prompt.select();
+        }
+      });
     }
-  }
-  if (prompt.defaultValue) {
-    copy.hidden = false;
-    copy.addEventListener('click', copyPrompt);
-    element('copy-host-preview').addEventListener('click', copyPrompt);
   }
 } else if (!__STATIC_SITE__ && /^\/owner\/?$/.test(location.pathname)) {
   show('owner', false);
