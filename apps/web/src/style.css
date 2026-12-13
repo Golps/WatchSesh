@@ -3488,10 +3488,14 @@ body[data-view='home'] {
     padding: 4px 6px;
   }
 }
-/* A still of the same living room, without starting the homepage animation. */
+/* Keep setup in a fixed composition. The prompt uses a modal or plain selectable text. */
 .hosting {
-  max-width: 960px;
-  padding-block: clamp(28px, 4vw, 56px);
+  max-width: 1032px;
+  padding-block: clamp(30px, 4vw, 52px);
+}
+body[data-view='host']
+  :is(.site-footer [data-source], .header-actions a[href='/owner'], .site-footer a[href='/owner']) {
+  display: none;
 }
 .host-welcome {
   display: grid;
@@ -3500,8 +3504,8 @@ body[data-view='home'] {
     'title art'
     'intro art'
     'start art';
-  align-items: center;
   gap: 16px 24px;
+  align-items: center;
 }
 #host-title {
   grid-area: title;
@@ -3511,8 +3515,12 @@ body[data-view='home'] {
 .host-welcome .lede {
   grid-area: intro;
   color: var(--text);
-  font-size: clamp(18px, 1.8vw, 21px);
-  max-width: 38ch;
+  font-size: clamp(18px, 1.8vw, 22px);
+  max-width: 100%;
+  text-wrap: balance;
+}
+.host-welcome .lede span {
+  display: block;
 }
 .host-art {
   grid-area: art;
@@ -3526,140 +3534,130 @@ body[data-view='home'] {
   align-self: start;
   min-width: 0;
 }
-#host-advanced {
-  margin-top: 16px;
-}
-#host-advanced > summary {
-  cursor: pointer;
-  font-weight: 700;
+.host-start p {
+  max-width: 46ch;
   font-size: 17px;
-  min-height: 44px;
-  padding-block: 10px;
-  text-wrap: balance;
-}
-#host-advanced > summary:hover {
-  text-decoration: underline var(--marigold) 0.14em;
-  text-underline-offset: 0.2em;
-}
-#host-advanced > p {
-  margin-bottom: 18px;
-}
-.host-start .button {
-  min-height: 54px;
-  padding: 8px 24px;
-  white-space: normal;
-  text-align: center;
-  font-size: 18px;
+  color: var(--muted);
+  text-wrap: pretty;
 }
 .host-actions {
-  display: grid;
-  justify-items: start;
-  gap: 6px;
-  margin-top: 16px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 24px;
+  align-items: center;
+  margin-top: 22px;
 }
 .host-actions .button {
-  min-height: 48px;
-  padding-inline: 16px;
+  min-height: 54px;
+  padding: 8px 20px;
+  white-space: normal;
+  font-size: 18px;
+}
+.host-actions .text-link {
   font-size: 16px;
+  font-weight: 650;
+  color: var(--text);
+}
+.host-steps {
+  list-style: none;
+  margin-block: clamp(40px, 5vw, 64px) 32px;
+  border-block: 2px solid var(--line);
+  padding: 30px 0 34px;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 32px;
+  counter-reset: step;
+}
+.host-steps li {
+  counter-increment: step;
+}
+.host-steps h2 {
+  font-size: clamp(19px, 1.8vw, 23px);
+  line-height: 1.2;
+  letter-spacing: -0.025em;
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  font-weight: var(--weight-display);
+}
+.host-steps h2::before {
+  content: counter(step) / '';
+  flex: none;
+  display: grid;
+  place-items: center;
+  background: var(--marigold);
+  border: 2px solid var(--ink);
+  box-shadow: 1px 2px 0 var(--ink);
+  color: var(--ink);
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  font-size: 18px;
+}
+.host-steps p {
+  margin-top: 14px;
+  color: var(--muted);
+  text-wrap: pretty;
+}
+.host-notes {
+  font-size: 15px;
+  color: var(--muted);
+  text-wrap: pretty;
+}
+.host-notes strong,
+.host-steps strong {
+  color: var(--text);
+}
+.host-notes p + p {
+  margin-top: 6px;
+}
+.host-notes a {
+  text-underline-offset: 3px;
 }
 #host-prompt-preview {
-  width: 100%;
-  font-size: 15px;
+  width: min(610px, calc(100% - 32px));
+  max-height: calc(100dvh - 40px);
+  overscroll-behavior: contain;
 }
-#host-prompt-preview summary {
-  width: fit-content;
-  min-height: 44px;
-  padding-block: 11px;
-  cursor: pointer;
-  color: var(--muted);
-}
-#host-prompt-preview summary:hover {
-  color: var(--text);
-  text-decoration: underline;
+#host > #host-instructions {
+  margin-top: 36px;
 }
 #host-prompt {
   display: block;
-  margin-block: 10px;
+  margin-top: 16px;
   padding: 12px;
   font: inherit;
   font-size: 16px;
-  text-align: start;
   resize: vertical;
+  max-height: 42dvh;
+  overscroll-behavior: contain;
 }
-.host-start p {
-  font-size: 16px;
-  max-width: 42ch;
+#host-copy-status {
   color: var(--muted);
   text-wrap: pretty;
 }
-.host-guide {
-  margin-top: clamp(38px, 5vw, 68px);
-}
-.host-guide h2 {
-  margin-bottom: 16px;
-  font-size: clamp(24px, 2.5vw, 32px);
-  font-weight: var(--weight-display);
-  line-height: 1.15;
-}
-.host-guide details {
-  border-top: 1px solid var(--line);
-}
-.host-guide details:last-child {
-  border-bottom: 1px solid var(--line);
-}
-.host-guide summary {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  min-height: 58px;
-  padding: 12px 0;
-  list-style: none;
-  font-size: clamp(17px, 1.7vw, 20px);
-  font-weight: 700;
-  cursor: pointer;
-}
-.host-guide summary::-webkit-details-marker {
-  display: none;
-}
-.host-guide summary::after {
-  content: '';
-  flex: none;
-  width: 10px;
-  height: 10px;
-  margin: 0 8px 5px 0;
-  border-right: 2px solid;
-  border-bottom: 2px solid;
-  rotate: 45deg;
-  transition: rotate var(--release) var(--ease-spring);
-}
-.host-guide [open] summary::after {
-  rotate: 225deg;
-  margin-block: 5px 0;
-}
-.host-guide summary:hover {
-  text-decoration: underline var(--marigold) 0.14em;
-  text-underline-offset: 0.2em;
-}
-.host-guide :is(ol, details > div) {
-  max-width: 68ch;
-  padding-bottom: 20px;
-  text-wrap: pretty;
-}
-.host-guide ol {
+#host-preview-actions {
   display: grid;
-  gap: 12px;
-  padding-inline-start: 1.4em;
+  grid-template-columns: auto 1fr;
 }
-.host-guide li::marker {
-  color: var(--text);
-  font-weight: 750;
+#host-preview-actions button {
+  padding-inline: 12px;
+  white-space: normal;
 }
-.host-guide p + p {
-  margin-top: 10px;
-}
-.host-guide a {
-  text-underline-offset: 3px;
+@media (max-width: 800px) {
+  .host-steps {
+    grid-template-columns: minmax(0, 1fr);
+    padding-block: 24px;
+    gap: 22px;
+    margin-block: 30px 22px;
+  }
+  .host-steps p {
+    padding-inline-start: 46px;
+    margin-top: 2px;
+  }
+  .host-actions {
+    gap: 6px 18px;
+  }
 }
 @media (max-width: 680px) {
   .host-welcome {
@@ -3667,23 +3665,27 @@ body[data-view='home'] {
     grid-template-areas: 'title' 'intro' 'art' 'start';
     justify-items: center;
     text-align: center;
-    gap: 12px;
+    gap: 14px;
   }
   .host-art {
-    width: min(85%, 300px);
-  }
-  .host-start {
-    width: 100%;
-  }
-  .host-actions {
-    justify-items: center;
-  }
-  .host-start p,
-  #host-prompt-preview summary {
-    margin-inline: auto;
+    width: min(70%, 250px, 34svh);
   }
   .host-start p {
+    font-size: 16px;
+    margin-inline: auto;
     text-wrap: balance;
+  }
+  .host-actions {
+    justify-content: center;
+    margin-top: 16px;
+  }
+  .host-actions .button {
+    width: min(100%, 320px);
+    padding-inline: 12px;
+    font-size: 17px;
+  }
+  .host-steps {
+    margin-top: 18px;
   }
 }
 
