@@ -77,6 +77,7 @@ export async function exchange(send, client, verifier, code) {
 }
 
 export class Conflict extends Error {}
+export class AddressTaken extends Error {}
 class RateLimited extends Error {}
 
 export function connection(send, account, token) {
@@ -91,8 +92,12 @@ export function connection(send, account, token) {
       body: jwt ? body : JSON.stringify(body),
       signal: AbortSignal.any([signal, AbortSignal.timeout(60000)]),
     });
-    if (response.status === 409) throw new Conflict();
+    if (response.status === 409 && path !== '/workers/subdomain') throw new Conflict();
     const data = await response.json();
+    if (!response.ok && method === 'PUT' && data.errors?.[0]?.code === 10031) {
+      throw new AddressTaken();
+    }
+    if (response.status === 409) throw new Conflict();
     if (response.status === 429 && data.success === false) throw new RateLimited();
     if (!response.ok || data.success !== true) {
       if (

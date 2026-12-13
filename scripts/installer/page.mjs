@@ -17,6 +17,7 @@ function contents(view) {
           <small>Use lowercase letters, numbers and hyphens. Your choice also sets the
           workers.dev address for this Cloudflare account.</small></label>`;
     return `<h1>Where will you host?</h1>
+      ${message ? '<p role="alert">' + escape(message) + '</p>' : ''}
       <p>Your Cloudflare account is <strong>${escape(account)}</strong>.</p>
       <form method="post">${address}${button('Review setup', 'choose')}</form>${cancel}`;
   }
@@ -42,7 +43,7 @@ function contents(view) {
   }
   if (stage === 'checking' || stage === 'retry') {
     return `<h1>${stage === 'retry' ? 'Setup paused' : 'Still checking your site'}</h1>
-      <p>${message}</p><p>${host}</p>
+      <p>${escape(message)}</p><p>${host}</p>
       <form method="post">${button(stage === 'retry' ? 'Retry setup' : 'Check again', 'install')}</form>
       ${cancel}`;
   }
@@ -52,7 +53,7 @@ function contents(view) {
     );
   }
   return `<h1>${message ? 'Setup stopped' : 'Host your movie nights'}</h1>
-    ${message ? '<p role="alert">' + message + '</p>' : ''}
+    ${message ? '<p role="alert">' + escape(message) + '</p>' : ''}
     <p>Get a WatchSesh link for your group. Guests just need your invite. This preview
     includes synchronized playback and chat.</p>
     <p>Choose only the test account. Cloudflare’s permission can edit any Worker there.

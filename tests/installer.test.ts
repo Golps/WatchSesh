@@ -249,3 +249,59 @@ test('cancelling in flight stops before deployment and reclaims temporary access
   assert.equal(state.versions.length, 0);
   assert.equal(state.requests.filter((r) => r.path === '/oauth2/revoke').length, 1);
 });
+
+test('an unavailable address lets the host pick another before reserving a Worker', async () => {
+  const { flow, signIn, state } = fixture();
+  state.intercept = (r) => {
+    if (r.method === 'PUT' && r.body.subdomain === 'taken') {
+      return Response.json({ success: false, errors: [{ code: 10031 }] }, { status: 400 });
+    }
+  };
+  await signIn();
+  flow.choose('taken');
+  const old = flow.view().password;
+  flow.proceed();
+  await flow.settled();
+  assert.equal(flow.view().stage, 'confirm');
+  assert.match(page(flow.view()), /address is taken/);
+  assert.equal(flow.view().password, undefined);
+  flow.choose('available');
+  assert.ok(old !== flow.view().password);
+  flow.proceed();
+  await flow.settled();
+  assert.equal(flow.view().url, 'https://watchsesh.available.workers.dev/owner');
+});
+
+test('an uncertain version stays read-only even while its history is empty', async () => {
+  const { flow, signIn, state, writes } = fixture();
+  state.intercept = (r) => {
+    if (r.path.endsWith('?deploy=true')) throw new Error('Lost reply');
+  };
+  await signIn();
+  flow.choose('premiere');
+  flow.proceed();
+  await flow.settled();
+  const count = writes().length;
+  flow.proceed();
+  await flow.settled();
+  assert.equal(flow.view().url, undefined);
+  assert.equal(writes().length, count);
+  assert.match(page(flow.view()), /Workers &amp; Pages/);
+  await flow.cancel();
+});
+
+test('unexpected offline access is rejected before any account mutation', async () => {
+  const { flow, signIn, state, writes } = fixture();
+  state.intercept = (r) => {
+    if (r.path !== '/oauth2/token') return;
+    return Response.json({
+      token_type: 'Bearer',
+      access_token: state.grant,
+      refresh_token: state.upload,
+    });
+  };
+  await signIn();
+  assert.equal(flow.view().stage, 'denied');
+  assert.equal(writes().length, 0);
+  assert.equal(state.requests.filter((r) => r.path === '/oauth2/revoke').length, 2);
+});

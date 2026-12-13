@@ -1,5 +1,6 @@
 import { setTimeout as wait } from 'node:timers/promises';
 import {
+  AddressTaken,
   authorize,
   Conflict,
   connection,
@@ -78,11 +79,17 @@ export function session(config, release, send = fetch, pause = wait) {
     const { signal } = controller;
     task = work(signal).catch(async (error) => {
       if (signal.aborted) return;
-      if (error instanceof Conflict) {
+      if (error instanceof AddressTaken) {
+        plan = undefined;
+        change('confirm', 'That address is taken. Choose another name and save the new password.');
+      } else if (error instanceof Conflict) {
         change('blocked', 'This address or site already exists or changed. We left it alone.');
         await forget();
       } else if (fallback === 'retry') {
-        change('retry', 'Setup was interrupted. Retry checks what Cloudflare already saved.');
+        const message = plan.submitted
+          ? 'Cloudflare has not confirmed the version. Retry only checks the original request. If it is still missing, check Workers & Pages.'
+          : 'Setup was interrupted. Retry checks what Cloudflare already saved.';
+        change('retry', message);
       } else if (fallback === 'checking') {
         change('checking', 'The site has not answered all checks yet. Check again in a moment.');
       } else {

@@ -42,9 +42,23 @@ test('private installer handles denial, reload and site verification on a phone'
   server.listen(8789, '127.0.0.1');
   try {
     await once(server, 'listening');
+    // Playwright routes only the first URL of a redirect chain. Stop the POST locally
+    // and start a separately intercepted navigation to the exact authorization URL.
+    let next = '';
     await page.route('**/*', async (route) => {
-      const url = new URL(route.request().url());
-      if (url.origin === origin) return route.continue();
+      const req = route.request();
+      const url = new URL(req.url());
+      if (url.origin === origin) {
+        if (req.method() === 'POST' && req.postData() === 'action=start') {
+          const start = await route.fetch({ maxRedirects: 0 });
+          const target = new URL(start.headers().location!);
+          expect(start.status()).toBe(303);
+          expect(target.origin + target.pathname).toBe('https://dash.cloudflare.com/oauth2/auth');
+          next = target.href;
+          return route.fulfill({ status: 200, contentType: 'text/html', body: '<p>Continue</p>' });
+        }
+        return route.continue();
+      }
       if (url.origin !== 'https://dash.cloudflare.com' || url.pathname !== '/oauth2/auth') {
         return route.abort();
       }
@@ -65,11 +79,17 @@ test('private installer handles denial, reload and site verification on a phone'
     const fits = async () => {
       expect(await page.evaluate(() => document.body.scrollWidth <= innerWidth)).toBe(true);
     };
-    await press('Sign in to Cloudflare');
+    const consent = async () => {
+      next = '';
+      await press('Sign in to Cloudflare');
+      await expect(page.getByText('Continue')).toBeVisible();
+      await page.goto(next);
+    };
+    await consent();
     await press('Decline');
     await expect(page.getByRole('heading')).toHaveText('Setup stopped');
     expect(writes()).toHaveLength(0);
-    await press('Sign in to Cloudflare');
+    await consent();
     await press('Approve');
     await page.getByRole('textbox').fill('movie-night');
     await press('Review setup');
