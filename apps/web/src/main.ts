@@ -423,6 +423,15 @@ function describeChanges(previous: RoomView, next: RoomView): void {
     if (who) addEvent(`${who} ${playing ? 'pressed play' : 'paused'}`, playing ? 'play' : 'pause');
   }
 }
+
+// A held room will start automatically. Keep the status at Waiting and offer
+// Pause so a viewer with control can cancel that restart.
+function togglePress(room: RoomView): 'play' | 'pause' {
+  return room.members.length > 0 && (room.timeline.rate === 1 || room.timeline.hold)
+    ? 'pause'
+    : 'play';
+}
+
 function renderRoom(next: RoomView): void {
   if (snapshot && snapshot.code === next.code) describeChanges(snapshot, next);
   snapshot = next;
@@ -479,8 +488,9 @@ function renderRoom(next: RoomView): void {
   } else if (who) status.textContent = `Paused by ${who}. Watch in your video tab.`;
   else status.textContent = 'Watch in your video tab.';
   const toggle = document.querySelector<HTMLButtonElement>('[data-control="toggle"]')!;
-  toggle.classList.toggle('is-playing', playing);
-  toggle.setAttribute('aria-label', playing ? 'Pause for everyone' : 'Play for everyone');
+  const canPause = togglePress(next) === 'pause';
+  toggle.classList.toggle('is-playing', canPause);
+  toggle.setAttribute('aria-label', canPause ? 'Pause for everyone' : 'Play for everyone');
 
   updateExtensionUI();
   updateClock();
@@ -1086,12 +1096,7 @@ for (const button of document.querySelectorAll<HTMLButtonElement>('[data-control
     if (!snapshot || !extension?.roomControls) return;
     try {
       const control = button.dataset['control'];
-      const press =
-        control === 'toggle'
-          ? snapshot.timeline.rate === 1
-            ? 'pause'
-            : 'play'
-          : (control as 'back' | 'forward');
+      const press = control === 'toggle' ? togglePress(snapshot) : (control as 'back' | 'forward');
       const result = await extensionCommand({ do: 'remote', code: snapshot.code, press });
       if (!result.ok) {
         if (result.code === 'J12') void checkExtension();

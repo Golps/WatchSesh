@@ -114,7 +114,7 @@ export async function saveSettings(
 }
 
 /** Finish the host-only website handoff from the player's open Watch together panel. */
-export async function hostCurrentVideo(video: Page, name: string): Promise<void> {
+export async function hostCurrentVideo(video: Page, name: string): Promise<Page> {
   const allowed = fixtureOrigin();
   const key = process.env['TEST_SERVICE_ADMIN_KEY'];
   if (!key) throw new Error('Missing isolated Worker owner fixture.');
@@ -131,4 +131,5 @@ export async function hostCurrentVideo(video: Page, name: string): Promise<void>
   await owner.locator('#room-form button[type="submit"]').click();
   await owner.waitForURL((url) => url.pathname === '/join' && url.hash.includes('room='));
   await owner.locator('#connect-video').click();
+  return owner;
 }
