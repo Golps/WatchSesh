@@ -78,7 +78,13 @@ test('hosts can preview and copy the exact setup by keyboard without moving the 
   const read = page.getByRole('link', { name: 'Read the prompt' });
   const dialog = page.getByRole('dialog', { name: 'AI setup prompt' });
   const prompt = page.locator('#host-prompt');
+  const step = page.getByRole('list', { name: 'How setup works' }).getByRole('listitem').first();
+  await expect(step).toContainText('workers.dev address');
+  await expect(step).toContainText('Workers & Pages');
   const content = await prompt.inputValue();
+  expect(content).toContain('https://dash.cloudflare.com/?to=/:account/workers-and-pages');
+  expect(content).toContain('Never register or change an account address for me');
+  expect(content).toContain('repeat all read-only checks on the same account');
   expect(content).toContain('6e3a93e89e79b2ef852507357cc8099228331a06');
   expect(content).not.toMatch(/private-test|ABC234DEFG|127\.0\.0\.1|localhost|github|gitlab/i);
   for (const [width, height] of [
