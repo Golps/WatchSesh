@@ -1,7 +1,125 @@
 import { test, expect, type BrowserContext } from '@playwright/test';
 import { rm, readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
+import { PLAYERS, servePlayer } from './players';
 import { fixtureOrigin, hostCurrentVideo, openExtension, roomKey, saveSettings } from './extension';
+
+// The private dashboard and invitation must stay out of browser failure artifacts.
+test.use({ screenshot: 'off', trace: 'off', video: 'off' });
+
+test.describe('first use', () => {
+  test('host setup, existing pairing and a guest invite use the installed extension on the same site', async () => {
+    test.setTimeout(90000);
+    const origin = fixtureOrigin();
+    const key = process.env['TEST_SERVICE_ADMIN_KEY'];
+    if (!key) throw new Error('Isolated Worker required');
+    const player = PLAYERS.find((p) => p.id === 'youtube')!;
+    const profiles: Awaited<ReturnType<typeof openExtension>>[] = [];
+    const launch = async () => {
+      const client = await openExtension({
+        manualPairing: true,
+        args: ['--autoplay-policy=no-user-gesture-required'],
+      });
+      profiles.push(client);
+      const { context, id } = client;
+      await servePlayer(context, player);
+      await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin });
+      const site = await context.newPage();
+      async function pair() {
+        await site.locator('#install-next-step').click();
+        await expect(site.locator('#install-join-link')).toBeHidden();
+        await site.locator('#copy-pair-link').click();
+        await expect(site.locator('#install-status')).toContainText('Link copied');
+        const link = await site.evaluate(() => navigator.clipboard.readText());
+        expect(link === site.url() && new URL(link).origin === origin).toBe(true);
+        await site.evaluate(() => navigator.clipboard.writeText(''));
+        const popup = await context.newPage();
+        await popup.goto('chrome-extension://' + id + '/popup.html');
+        await popup.getByLabel('Host or invite link').fill(link);
+        const connected = context.waitForEvent('page');
+        await popup.getByRole('button', { name: 'Connect to host' }).click();
+        const next = await connected;
+        await next.waitForURL(link);
+        await expect(next.locator('#install-join-link')).toBeVisible({ timeout: 15000 });
+        await popup.close();
+        await site.close();
+        return next;
+      }
+      return { context, site, pair };
+    };
+    // A browser-native permission dialog is outside Playwright. Only the local
+    // test origins are pre-granted by the parent runner. The actual popup and
+    // the origin validation, reload and bridge are exercised here.
+    try {
+      const host = await launch();
+      const resume = origin + '/install#host';
+      await host.site.goto(resume);
+      await expect(host.site.locator('#install-browser')).toBeVisible();
+      const dashboard = await host.pair();
+      await expect(dashboard.locator('#install-join-link')).toHaveAttribute(
+        'href',
+        '/owner#first-room',
+      );
+      await dashboard.reload();
+      await expect(dashboard.locator('#install-join-link')).toBeVisible();
+      await expect(dashboard.locator('#install-browser')).toBeHidden();
+      await dashboard.getByRole('link', { name: 'Open Host dashboard' }).click();
+      await dashboard.waitForURL(origin + '/owner#first-room');
+      await dashboard.locator('#owner-key').fill(key);
+      await dashboard.getByRole('button', { name: 'Unlock' }).click();
+      await dashboard.getByRole('button', { name: 'Create first room' }).click();
+      await dashboard.locator('#member-name').fill('Host');
+      await dashboard.locator('#video-url').fill(player.watchUrl);
+      await dashboard.locator('#submit-room').click();
+      await expect(dashboard.locator('#connect-panel')).toHaveAttribute('data-state', 'found');
+      const videoTab = host.context.waitForEvent('page');
+      await dashboard.locator('#connect-video').click();
+      const hostVideo = await videoTab;
+      await hostVideo.waitForURL(player.watchUrl);
+      await expect(dashboard.locator('#connect-panel')).toHaveAttribute('data-state', 'connected', {
+        timeout: 15000,
+      });
+      await dashboard.bringToFront();
+      await dashboard.locator('#copy-invite-ticket').click();
+      await expect(dashboard.locator('#notice')).toContainText('Invite copied');
+      const invite = await dashboard.evaluate(() => navigator.clipboard.readText());
+      await dashboard.evaluate(() => navigator.clipboard.writeText(''));
+      expect(
+        invite === dashboard.url() && !invite.includes(key) && new URL(invite).origin === origin,
+      ).toBe(true);
+      const guest = await launch();
+      await guest.site.goto(invite);
+      await guest.site.locator('#get-video-setup').click();
+      await expect(guest.site.locator('#install-resume')).toBeHidden();
+      await expect(guest.site.getByRole('link', { name: 'Host dashboard' })).toHaveCount(0);
+      const guestVideo = await guest.pair();
+      const link = await guestVideo
+        .locator('#install-join-link')
+        .evaluate((el: HTMLAnchorElement) => el.href);
+      expect(link === invite).toBe(true);
+      await guestVideo.locator('#install-join-link').click();
+      await guestVideo.waitForURL(player.watchUrl, { timeout: 20000 });
+      await expect(dashboard.locator('#members li')).toHaveCount(2);
+      const composer = guestVideo
+        .frameLocator('iframe[src*="chat.html"]')
+        .getByPlaceholder('Message the sesh');
+      await composer.fill('Here for the movie');
+      await composer.press('Enter');
+      await expect(dashboard.locator('#messages')).toContainText('Here for the movie');
+      const direct = await guest.context.newPage();
+      await direct.goto(invite);
+      await expect(direct.locator('#notice')).toContainText('already in this sesh');
+      await expect(dashboard.locator('#members li')).toHaveCount(2);
+      await dashboard.locator('#leave').click();
+      await expect(dashboard.locator('#home')).toBeVisible();
+    } finally {
+      for (const { context, profile } of profiles) {
+        await context.close();
+        await rm(profile, { recursive: true, force: true });
+      }
+    }
+  });
+});
 
 test('installed extension preserves join errors across the background boundary', async () => {
   const { profile, context, id } = await openExtension();

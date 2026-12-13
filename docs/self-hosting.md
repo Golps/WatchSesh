@@ -2,7 +2,29 @@
 
 One person hosts. Deploying creates a separate website for the group, usually at an address ending in `workers.dev`. Its dashboard and rooms share that address. The dashboard at watchsesh.com manages only the rooms hosted there. The browser extension synchronizes the selected video on each viewer’s streaming account. Room chat also works directly in the website lobby.
 
+## Browser setup and your first invitation
+
+The browser installer on this branch is a [private preview](../scripts/installer/README.md). Production deployment requires separate approval and a successful clean-account trial. Never share your dashboard password, paste a token or change an existing account address.
+
+Once setup verifies the site, bookmark the link ending in `/install#host`. Open it on the computer you use for video. Add the extension for your browser, or go straight to **Connect** if installed. Confirm the exact site in the WatchSesh popup and grant access only there. A responding extension skips installation. If access is denied or an add-on expires, open the same setup link to reconnect.
+
+Open **Host dashboard**, unlock with your saved password and choose **Create first room**. Connect your video before copying the invitation so you get the host controls. Guests can join with your link, use a code on your site, or chat in a phone browser. Guests never need a hosting account. A code on another site can identify an entirely different room.
+
+## Agent-assisted setup
+
+Open **Host your own** and choose **Copy AI setup prompt**. Paste it into a coding agent you trust to run commands on your computer. **Read the prompt** shows the exact same instructions and lets you select them manually. A text-only assistant cannot complete the installation.
+
+The prompt uses the full revision from the clean release build. Verify it against the public release. No deployment is eligible from a dirty checkout, an unmerged branch or an unverified source archive. Requirements include Git, Node.js 24, pnpm 11.25.0, an already authorized secure Cloudflare connection, a Workers Free address and a tool that can accept the dashboard password privately. No source hosting account is required. A coding agent without this protected input path must stop before reserving anything. Keep passwords, tokens and codes out of chat.
+
+First time using Workers? Open [Workers & Pages](https://dash.cloudflare.com/?to=/:account/workers-and-pages) in the intended account and look for **Your subdomain**. Keep any existing address. If Cloudflare offers first-time setup, choose your own free `workers.dev` address there. It is shared by the account. The agent must never register or rename it for you. If there is no address or setup option, stop. Once an address is available, have the agent repeat the read-only checks on the same account before approving a site.
+
+Confirm the exact account and the new site name before any write. The prompt requires a [new Worker reservation](https://developers.cloudflare.com/api/workers/methods/create/) and a first version uploaded by verified immutable Worker ID with the private secret in the same write. The local tool must replace the generated plan password with the privately entered value. Do not run a separate secret upload by name. If a step fails, check Workers & Pages for a partial installation before trying again. Stop if the agent cannot verify the target or protect your input. The developer paths below remain available.
+
+Use the verified personal link ending in `/install#host` for **Host dashboard**. Create a room, connect your own player first, then share the room invite. Keep the dashboard password to yourself. The agent-assisted installation stays on the pinned version until you upgrade it.
+
 ## Deploy to your Cloudflare account
+
+For repository-backed updates, use the [Deploy to Cloudflare button in the README](../README.md#host-a-group-or-join-a-friend).
 
 1. From the published template, choose **Deploy to Cloudflare**. Sign in to Cloudflare and connect the GitHub or GitLab account where you want the project copy. Use the repository root as the project directory.
 2. Choose a name for your copy. In the same Cloudflare setup form, **SERVICE_ADMIN_KEY** is a new password you choose for your WatchSesh dashboard. Generate and save 32–256 random letters and numbers in your password manager, paste the password into that field, and confirm deployment. Cloudflare runs the template’s build and deploy commands for you.
@@ -10,8 +32,6 @@ One person hosts. Deploying creates a separate website for the group, usually at
 4. Send the room’s invite link to your friends. A friend already on your WatchSesh site can enter just the room code. If you set a room password, share it privately too. Guests choose a display name and join. Each invite belongs to one room on one host.
 
 Cloudflare provisions the room storage using the template’s SQLite Durable Object migrations. The default installation needs one owner-provided secret. Chat and playback use the host’s Workers allowance. Optional calling has separate provider configuration and usage. [Cloudflare deployment flow](https://developers.cloudflare.com/workers/platform/deploy-buttons/)
-
-![The setup page with a configured public Cloudflare deployment button](screenshots/self-hosting.webp)
 
 ### If the dashboard won't unlock
 
@@ -56,7 +76,7 @@ Start with playback and chat. To enable calls later, configure the host’s Real
 
 ## Publishing a template or store package
 
-Point `WATCHSESH_TEMPLATE_URL` at the reviewed public GitHub or GitLab source repository when building the website, or set the public repository URL as the root package homepage. The site uses that URL for its Cloudflare deployment button. For absolute social preview URLs on a custom domain, set the optional website build variable `WATCHSESH_PUBLIC_SITE_URL` to that HTTPS origin. Enter store listing URLs only after those listings exist. The browser code, images, and scripts are packaged with the extension. The connected server supplies room data.
+Point `WATCHSESH_TEMPLATE_URL` at the reviewed public GitHub or GitLab source repository when building the website, or set the public repository URL as the root package homepage. That URL supplies the source link outside the hosting page. A fork needs its own reviewed release pin and source in the setup prompt before offering a fork-specific installation. Keep the README deployment button pointed at the intended template. For absolute social preview URLs on a custom domain, set the optional website build variable `WATCHSESH_PUBLIC_SITE_URL` to that HTTPS origin. Enter store listing URLs only after those listings exist. The browser code, images, and scripts are packaged with the extension. The connected server supplies room data.
 
 The repository’s root Wrangler config is the installable template. Keep any existing hosted deployment, deployment credentials, Git history, operations notes, and private release workflow out of a new public source repository. Check the actual source and archives before publishing them.
 

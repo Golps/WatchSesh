@@ -37,6 +37,7 @@ export async function openExtension(
     viewport?: { width: number; height: number };
     args?: string[];
     livePlayer?: boolean;
+    manualPairing?: boolean;
   } = {},
 ) {
   const origin = fixtureOrigin();
@@ -68,6 +69,7 @@ export async function openExtension(
   try {
     const worker = context.serviceWorkers()[0] ?? (await context.waitForEvent('serviceworker'));
     const id = new URL(worker.url()).host;
+    if (options.manualPairing) return { profile, context, id };
     const popup = await context.newPage();
     await popup.goto(`chrome-extension://${id}/popup.html`);
     await popup.getByLabel('Host or invite link').fill(origin);

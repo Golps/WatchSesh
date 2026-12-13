@@ -37,7 +37,9 @@
           const address = pairingUrl(active.url, __PAIR_LOOPBACK__);
           if (address) {
             candidate = address.href;
-            if (address.origin !== host && (address.pathname.startsWith('/join') || address.hash.includes('room='))) changeHost = true;
+            const firstRoom =
+              /^\/install\/?$/.test(address.pathname) && address.hash === '#host' && !address.search;
+            if (address.origin !== host && (address.pathname.startsWith('/join') || firstRoom || address.hash.includes('room='))) changeHost = true;
           }
         }
         // A service page that loaded before WatchSesh was installed (or
