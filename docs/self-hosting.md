@@ -4,7 +4,9 @@ One person hosts. Guests open their friend’s full invite or enter a room code 
 
 ## Guided setup
 
-Choose **Host your own → See host setup**. The browser preview requires GitHub and a free Cloudflare account. New setup is paused while we verify deployment permissions. Do not create a token or grant access to other sites. If you already have a site, [finish your first room](#finish-your-first-room).
+Choose **Host your own → Copy AI setup prompt**. Paste it into a trusted agent with access to your computer and private sign-in and password entry. You need a free Cloudflare account. The agent downloads [v1.4.0](https://github.com/Golps/WatchSesh/releases/tag/v1.4.0) without a GitHub login and checks its source and build before sign-in. You approve the account and the new site. [Already set up? Continue to your first room.](#finish-your-first-room)
+
+The agent needs Git, Node 24 and pnpm 11.25.0 on a Mac or Linux environment. It checks the exact source commit and tree, builds locally and deploys one new, uniquely named Worker directly to your own workers.dev address. No WatchSesh installer service handles your credentials. Updates are separate. If the agent lacks a private input channel or cannot verify the account and permission, stop before creating anything.
 
 ### Optional local helper for developers
 
@@ -33,7 +35,9 @@ Wrangler requests offline access and stores credentials in a temporary private f
 
 ## Agent-assisted setup
 
-**Copy AI setup prompt** asks an assistant to check the published source and your Cloudflare settings in the browser. The preview is limited to read-only checks. It cannot authorize a deployment, create a repository or grant access. Keep device codes, sign-in links, tokens and passwords out of chat, recordings and logs.
+Only approve a temporary [account API token](https://developers.cloudflare.com/fundamentals/api/get-started/account-owned-tokens/) for **Workers Scripts Edit** on the exact account you chose. This permission can edit **every Worker in that account**. You need authority to create and revoke the token. Check the account name, ID, Free plan and saved permission with your agent. The token must expire within an hour. The agent must revoke it after deployment checks, including on failure. Check that it is gone if the session is interrupted.
+
+If your account has no workers.dev address, use **Workers & Pages → Account details → Subdomain** to choose one before continuing. Save a separate random dashboard password of 32–256 letters and digits in a password manager. Use protected entry only. Never send passwords or tokens in chat. Your agent should give you a verified setup link ending in `/install#host`. Bookmark it. A partial setup can leave a Worker reserved. Keep the private receipt and use read-only recovery before taking further action. Never repeat deployment to fix pairing.
 
 ## Developer setup using a connected repository
 

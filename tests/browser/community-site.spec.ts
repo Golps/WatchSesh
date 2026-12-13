@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { expect, test } from '@playwright/test';
 import { DROP_OUT_AFTER, openRoom, step, viewOf } from '../../packages/shared/src/room';
 import type { RoomView } from '../../packages/shared/src/wire';
@@ -26,15 +27,15 @@ for (const width of [390, 1280]) {
       await page.locator('.host-own').click();
       await expect(page.getByRole('heading', { name: 'Host or join?' })).toBeVisible();
       await expect(page.locator('#host-description')).toHaveText(
-        'You’ll need a GitHub account and a free Cloudflare account.',
+        'You’ll need a free Cloudflare account and an AI agent that can use your computer.',
       );
       await expect(page.locator('#guest-description')).toHaveText(
-        'Install the WatchSesh extension, then open the invite link your host sent you. No GitHub or Cloudflare account needed.',
+        'Install the WatchSesh extension, then open your host’s full invite link. No account needed.',
       );
       await expect(page.locator('#guest-join')).toHaveAttribute('href', '/join');
       await expect(page.locator('#guest-install')).toHaveAttribute('href', '/install');
       await expect(page.locator('#host')).not.toContainText('Other hosting options');
-      await expect(page.locator('#copy-host-prompt')).toBeHidden();
+      await expect(page.locator('#copy-host-prompt')).toBeVisible();
       await expect(page.locator('#direct-guide li')).toHaveCount(3);
       await expect(
         page.locator(
@@ -102,12 +103,16 @@ test('hosts can preview and copy the exact setup by keyboard without moving the 
   const copy = page.getByRole('button', { name: 'Copy AI setup prompt' });
   const dialog = page.getByRole('dialog', { name: 'Host setup' });
   const prompt = page.locator('#host-prompt');
-  const start = page.getByRole('link', { name: 'See host setup' });
-  const content = await prompt.inputValue();
+  const start = page.getByRole('link', { name: 'Setup details' });
+  const content = readFileSync(
+    new URL('../../apps/web/host-setup.txt', import.meta.url),
+    'utf8',
+  ).trim();
+  expect(await prompt.inputValue()).toBe(content);
   expect(content).toContain('https://dash.cloudflare.com/?to=/:account/workers-and-pages');
-  expect(content).toContain('never register or change an account address for me');
-  expect(content).toContain('repeat all read-only checks on the same account');
-  expect(content).toContain('Never choose “Create new token”');
+  expect(content).toContain('Never register or change an account address for me');
+  expect(content).toContain('Repeat the read-only checks on the same account');
+  expect(content).toContain('Workers Scripts Edit');
   expect(content).toContain('35d43e0590462fcea7e6c804f169a437d06ddf5c');
   expect(content).toContain('c71900b6784f20160ce328c67a6d8f3f97082172');
   expect(content).toContain('v1.4.0');
@@ -130,25 +135,30 @@ test('hosts can preview and copy the exact setup by keyboard without moving the 
     expect(before?.width).toBeGreaterThan(0);
     await expect(start).toBeInViewport({ ratio: 1 });
     await expect(page.locator('#guest-join')).toBeInViewport({ ratio: 1 });
-    await expect(copy).toBeHidden();
+    await expect(copy).toBeInViewport({ ratio: 1 });
     await start.focus();
     await page.keyboard.press('Enter');
     await expect(dialog).toBeVisible();
     await expect(dialog.getByRole('heading')).toBeFocused();
-    await expect(dialog).toContainText('New setup is paused');
-    await expect(dialog).toContainText('workers.dev address');
-    await expect(dialog).toContainText('Workers & Pages');
+    await expect(dialog).toContainText('Mac or Linux and accept private input');
+    await expect(dialog).toContainText('approve temporary access');
+    await expect(dialog).toContainText('even if setup stops');
+    await expect(dialog).toContainText('edit all Workers');
+    await expect(dialog).toContainText('share the invite');
     await expect(page.locator('#continue-host')).toHaveAttribute('href', '/install#host');
     expect(await dialog.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
     await expect(prompt).toBeHidden();
     await dialog.locator('summary').press('Enter');
     await expect(prompt).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(start).toBeFocused();
     await copy.press('Enter');
+    await expect(prompt).toBeHidden();
     await expect(dialog.getByRole('status')).toContainText('Prompt copied');
     expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(content);
     await page.keyboard.press('Escape');
     await expect(dialog).toBeHidden();
-    await expect(start).toBeFocused();
+    await expect(copy).toBeFocused();
     await page.evaluate(() => navigator.clipboard.writeText(''));
     expect(await art.boundingBox()).toEqual(before);
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
@@ -175,8 +185,6 @@ test('clipboard denial opens a selected, read-only fallback and keeps the return
       },
     });
   });
-  const start = page.locator('#start-host');
-  await start.click();
   const copy = page.getByRole('button', { name: 'Copy AI setup prompt' });
   const prompt = page.locator('#host-prompt');
   await copy.press('Enter');
@@ -188,7 +196,7 @@ test('clipboard denial opens a selected, read-only fallback and keeps the return
   await expect(dialog.getByRole('status')).toContainText('Copy the selected text');
   await dialog.getByRole('button', { name: 'Close' }).press('Enter');
   await expect(dialog).toBeHidden();
-  await expect(start).toBeFocused();
+  await expect(copy).toBeFocused();
 });
 
 test('host setup stays usable at 320px with JavaScript off', async ({ browser }) => {
@@ -209,7 +217,7 @@ test('host setup stays usable at 320px with JavaScript off', async ({ browser })
     const prompt = host.locator('#host-prompt');
     await expect(prompt).toBeVisible();
     await expect(prompt).toHaveValue(/SERVICE_ADMIN_KEY/);
-    await expect(host.locator('#direct-access')).toContainText('New setup is paused');
+    await expect(host.locator('#direct-access')).toContainText('edit all Workers');
     await expect(host.locator('#guest-join')).toHaveAttribute('href', '/join');
     expect(await host.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
   } finally {

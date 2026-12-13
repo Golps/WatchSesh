@@ -127,42 +127,43 @@ test('only the hosting page offers a pinned, private agent setup, independent of
     assert.doesNotMatch(page, /direct-command|Other hosting options|Host Your Own Review Setup/);
     assert.match(page, /id="guest-join"[^>]*href="\/join"/);
     assert.match(page, /id="guest-install"[^>]*href="\/install"/);
-    assert.match(page, /New setup is paused/);
-    assert.doesNotMatch(prompt, /wrangler secret put|pnpm run deploy --name|scripts\/setup\.mjs/);
+    assert.match(page, /free Cloudflare account and an AI agent/);
+    assert.doesNotMatch(page, /New setup is paused|See host setup|private GitHub repository/);
+    const raw = readFileSync(new URL('../apps/web/host-setup.txt', import.meta.url), 'utf8').trim();
+    assert.equal(
+      prompt,
+      raw.replaceAll('&', '&amp;').replaceAll('"', '&quot;').replaceAll('<', '&lt;'),
+    );
+    assert.doesNotMatch(
+      raw,
+      /wrangler secret put|pnpm run deploy --name|deploy\.workers\.cloudflare|Cloudflare Builds/i,
+    );
     if (source) assert.ok(result.includes('href="' + source + '"'));
     for (const part of [
-      'Only perform the read-only checks',
       'v1.4.0',
       '35d43e0590462fcea7e6c804f169a437d06ddf5c',
       'c71900b6784f20160ce328c67a6d8f3f97082172',
-      'default tree is an exact match',
-      'new private GitHub repository',
+      'https://github.com/Golps/WatchSesh.git',
       'Cloudflare Free',
       'https://dash.cloudflare.com/?to=/:account/workers-and-pages',
       'Account details → Subdomain',
-      'never register or change an account address for me',
-      'repeat all read-only checks on the same account',
-      'Never choose “Create new token”',
-      'limited to this account and this deployment',
-      'without creating anything',
-      'Never rename or overwrite',
+      'Never register or change an account address for me',
+      'Repeat the read-only checks on the same account',
+      'account-owned token',
+      'Workers Scripts Edit',
+      'edit ALL Workers',
+      'Never ask for secrets in chat',
+      'revoke only the new token',
       'SERVICE_ADMIN_KEY',
-      'Encrypt',
-      'billing',
-      'pnpm run deploy --secrets-file',
-      'local dry run',
-      'Submit once only',
-      'inspect the existing build',
+      'reconcile',
       '/api/instance',
       '/downloads/build.json',
-      '/owner',
-      'room password',
+      '/owner#first-room',
       '/install#host',
       'full invite',
-      'play and pause together',
       'rejoins the same room',
     ])
-      assert.ok(prompt.includes(part), part);
+      assert.ok(raw.includes(part), part);
     const dev = await transform(markup, {
       path: '/index.html',
       originalUrl: '/host?test=never-include-this',
@@ -179,13 +180,13 @@ test('only the hosting page offers a pinned, private agent setup, independent of
     /deploy\.workers\.cloudflare\.com\/\?url=https%3A%2F%2Fgithub\.com%2FGolps%2FWatchSesh/,
   );
   for (const doc of [readme, guide]) {
-    assert.match(doc, /See host setup/);
+    assert.match(doc, /Copy AI setup prompt/);
     assert.doesNotMatch(
       doc,
       /Set up my site|published guided command|copies the same pinned command/,
     );
   }
-  assert.match(guide, /limited to read-only checks/);
+  assert.match(guide, /every Worker in that account/);
   assert.match(guide, /GitHub or GitLab/);
   assert.match(guide, /## Manual deployment and local development/);
 });

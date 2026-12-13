@@ -5,7 +5,7 @@
 
 ## Host a group or join a friend
 
-**Hosting?** Choose **Host your own → See host setup**. New browser setup is paused while we verify Cloudflare permissions. You can check the requirements without granting access. See the [self-hosting guide](docs/self-hosting.md#guided-setup) for developer options.
+**Hosting?** Choose **Host your own → Copy AI setup prompt**. You need a free Cloudflare account and an AI agent that can work on your computer and handle private inputs. You sign in and approve temporary access. The agent builds from the public release, sets up your site and checks your link. You don’t need a GitHub login for this path. [Setup and permissions](docs/self-hosting.md#guided-setup)
 
 **Already deployed?** Open `/install#host` on your own site to connect your browser, open the dashboard and create a room. Connect your player first. Only share the room invitation and any room password you set.
 

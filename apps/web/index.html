@@ -798,16 +798,21 @@
           <h1 id="host-title" tabindex="-1">Host or <span>join?</span></h1>
           <article class="host-start" aria-labelledby="host-start-title">
             <h2 id="host-start-title">Host a movie night</h2>
-            <p id="host-description">You’ll need a GitHub account and a free Cloudflare account.</p>
-            <a id="start-host" class="button button-accent" href="#direct-guide"
-              >See host setup <span aria-hidden="true">→</span></a
-            >
+            <p id="host-description">
+              You’ll need a free Cloudflare account and an AI agent that can use your computer.
+            </p>
+            <div class="host-actions">
+              <button type="button" id="copy-host-prompt" class="button button-accent" hidden>
+                Copy AI setup prompt
+              </button>
+              <a id="start-host" class="text-link" href="#direct-guide">Setup details</a>
+            </div>
           </article>
           <article class="guest-start" aria-labelledby="guest-start-title">
             <h2 id="guest-start-title">Joining a friend?</h2>
             <p id="guest-description">
               <a id="guest-install" href="/install">Install the WatchSesh extension</a>, then open
-              the invite link your host sent you. No GitHub or Cloudflare account needed.
+              your host’s full invite link. No account needed.
             </p>
             <a id="guest-join" class="text-link" href="/join"
               ><span class="guest-label">Join with an invite</span>
@@ -819,33 +824,25 @@
         <dialog id="direct-preview" class="guest-dialog" aria-labelledby="direct-title"></dialog>
         <div id="direct-guide">
           <h2 id="direct-title" tabindex="-1">Host setup</h2>
-          <p>
-            Set up your server, install the extension, then create a room and share the invite link.
-          </p>
-          <p id="direct-access">
-            <strong>New setup is paused.</strong> Cloudflare may ask for access to other sites.
-            Don’t create a token or grant that access.
-          </p>
+          <p id="host-copy-status" role="status">Paste the prompt into your AI agent.</p>
+          <p>Your agent needs to run commands on Mac or Linux and accept private input.</p>
           <ol>
             <li>
-              In Cloudflare, open Workers &amp; Pages. First time here? Check Account details for
-              your free workers.dev address. Once setup is available, choose your private GitHub
-              copy.
+              Sign in to Cloudflare yourself and approve temporary access for your chosen account.
             </li>
-            <li>
-              Keep your dashboard password in a password manager. Never put it in a chat or a link.
-            </li>
-            <li>
-              Already have a site? Open its address on a computer. Connect the extension to that
-              site and open <strong>Host dashboard</strong>.
-            </li>
+            <li>Your agent sets up WatchSesh and checks your personal link.</li>
+            <li>Open your link, connect the extension, then create a room and share the invite.</li>
           </ol>
+          <p id="direct-access">
+            This access can edit all Workers in the account. Check that it’s removed, even if setup
+            stops. Keep passwords and codes out of chat.
+          </p>
           <a id="continue-host" class="text-link" href="/install#host" hidden
             >Finish setup on this site</a
           >
           <details id="host-instructions">
             <summary>Read the AI setup prompt</summary>
-            <label for="host-prompt">Your agent will check access before taking action.</label>
+            <label for="host-prompt">Setup prompt for your agent</label>
             <textarea
               id="host-prompt"
               class="input"
@@ -855,12 +852,8 @@
               aria-describedby="host-copy-status"
             ></textarea>
           </details>
-          <p id="host-copy-status" role="status">Keep passwords and sign-in codes out of chat.</p>
           <form id="direct-actions" method="dialog" hidden>
             <button class="button button-paper" value="close">Close</button>
-            <button type="button" id="copy-host-prompt" class="text-link" hidden>
-              Copy AI setup prompt
-            </button>
           </form>
         </div>
       </section>
@@ -1834,16 +1827,24 @@
           </p>
           <p>
             Cloudflare stores the key as an encrypted Worker secret and hides its saved value in the
-            Cloudflare dashboard. Your Worker can read it to check requests. The optional
-            command-line helper runs on your computer. Cloudflare’s Wrangler tool requests account
-            read and Workers script access, which may cover more than one account. Wrangler stores
-            temporary sign-in credentials in a private folder on your device. The helper requests
-            logout and removes that folder on exit. A crash may leave a folder or authorization
-            behind. Your checkout keeps the site address, account and Worker identifiers, release
-            and progress for safe retries. The helper sends your dashboard password to Cloudflare as
-            a Worker secret. No WatchSesh setup service receives your password or credentials. Keep
-            the password private. Invite links never include it. Anyone you authorize to deploy
-            different code to your Worker can change how it handles secrets.
+            Cloudflare dashboard. Your Worker can read it to check requests. If you choose the AI
+            setup prompt, your agent runs the setup on your computer. You authorize temporary access
+            to edit Workers in the chosen account. Use private input for secrets and check that the
+            agent revokes its temporary token, including after an interruption. Your agent keeps a
+            private setup receipt with the site address, resource identifiers and progress. Review
+            your agent’s privacy settings before starting.
+          </p>
+          <p>
+            The optional command-line helper runs on your computer. Cloudflare’s Wrangler tool
+            requests account read and Workers script access, which may cover more than one account.
+            Wrangler stores temporary sign-in credentials in a private folder on your device. The
+            helper requests logout and removes that folder on exit. A crash may leave a folder or
+            authorization behind. Your checkout keeps the site address, account and Worker
+            identifiers, release and progress for safe retries. The helper sends your dashboard
+            password to Cloudflare as a Worker secret. No WatchSesh setup service receives your
+            password or credentials. Keep the password private. Invite links never include it.
+            Anyone you authorize to deploy different code to your Worker can change how it handles
+            secrets.
           </p>
           <h2>Playback and profiles</h2>
           <p>

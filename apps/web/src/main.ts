@@ -1562,7 +1562,7 @@ if (/^\/host\/?$/.test(location.pathname)) {
   document.title = 'Host your own — WatchSesh';
   if (mobile) {
     element('guest-description').textContent =
-      'Open your invite to chat here. For synced video, install WatchSesh on a computer. No GitHub or Cloudflare account needed.';
+      'Open your invite to chat here. For synced video, use the extension on a computer. No account needed.';
   }
   if (!__STATIC_SITE__ && !['watchsesh.com', 'www.watchsesh.com'].includes(location.hostname)) {
     element('continue-host').hidden = false;
@@ -1574,33 +1574,42 @@ if (/^\/host\/?$/.test(location.pathname)) {
   const status = element('host-copy-status');
   const instructions = element<HTMLDetailsElement>('host-instructions');
   const help = status.textContent;
-  if (typeof guide.showModal === 'function') {
+  const modal = typeof guide.showModal === 'function';
+  const present = (message: string, manual = false) => {
+    instructions.open = manual;
+    status.textContent = message;
+    if (modal) {
+      guide.showModal();
+      guide.scrollTop = 0;
+    }
+    if (manual) {
+      prompt.focus();
+      prompt.select();
+    } else {
+      element('direct-title').focus({ preventScroll: modal });
+    }
+  };
+  if (modal) {
     guide.append(element('direct-guide'));
     element('direct-actions').hidden = false;
     start.setAttribute('aria-haspopup', 'dialog');
+    copy.setAttribute('aria-haspopup', 'dialog');
     start.addEventListener('click', (event) => {
       event.preventDefault();
-      status.textContent = help;
-      instructions.open = false;
-      guide.showModal();
-      guide.scrollTop = 0;
-      element('direct-title').focus({ preventScroll: true });
+      present(help);
     });
-    if (prompt.defaultValue) {
-      copy.hidden = false;
-      copy.addEventListener('click', async () => {
-        try {
-          await navigator.clipboard.writeText(prompt.defaultValue);
-          if (guide.open) status.textContent = 'Prompt copied. Paste it into your agent.';
-        } catch {
-          if (!guide.open) return;
-          instructions.open = true;
-          status.textContent = 'Copy the selected text and paste it into your agent.';
-          prompt.focus();
-          prompt.select();
-        }
-      });
-    }
+  }
+  if (prompt.defaultValue) {
+    copy.hidden = false;
+    copy.addEventListener('click', async () => {
+      try {
+        await navigator.clipboard.writeText(prompt.defaultValue);
+      } catch {
+        present('Copy the selected text and paste it into your agent.', true);
+        return;
+      }
+      present('Prompt copied. Paste it into your AI agent.');
+    });
   }
 } else if (!__STATIC_SITE__ && /^\/owner\/?$/.test(location.pathname)) {
   show('owner', false);

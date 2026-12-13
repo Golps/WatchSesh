@@ -3569,8 +3569,14 @@ body[data-view='host']
   font-size: clamp(16px, 1.5vw, 18px);
   line-height: 1.4;
 }
-#start-host {
+.host-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 20px;
   margin-top: 18px;
+}
+#copy-host-prompt {
   max-width: 100%;
   white-space: normal;
   text-align: center;
@@ -3581,7 +3587,7 @@ body[data-view='host']
   text-underline-offset: 3px;
 }
 #guest-join,
-#copy-host-prompt {
+#start-host {
   color: var(--text);
   font-weight: 750;
   font-size: 16px;
@@ -3681,11 +3687,23 @@ body[data-view='host']
   .guest-start {
     padding-top: 12px;
   }
-  #start-host {
+  .host-actions {
     margin-top: 12px;
   }
   #host-title {
     font-size: 34px;
+  }
+}
+@media (max-width: 400px) {
+  .host-actions {
+    column-gap: 12px;
+  }
+  #copy-host-prompt {
+    padding-inline: 12px;
+    font-size: 16px;
+  }
+  #start-host {
+    font-size: 15px;
   }
 }
 @media (max-width: 300px) {
@@ -3696,7 +3714,7 @@ body[data-view='host']
     grid-template-columns: minmax(0, 1fr);
     overflow-wrap: anywhere;
   }
-  #start-host,
+  #copy-host-prompt,
   #direct-actions button {
     padding-inline: 8px;
   }
