@@ -5,59 +5,67 @@ import { createRequire } from 'node:module';
 const { createTestHarness } = createRequire(
   new URL('../apps/server/package.json', import.meta.url),
 )('wrangler');
-const owner = randomBytes(32).toString('base64url');
-const secondOwner = randomBytes(32).toString('base64url');
-const local = createTestHarness({
-  workers: [{ configPath: 'wrangler.jsonc', secrets: { SERVICE_ADMIN_KEY: owner } }],
-});
-const other = createTestHarness({
-  workers: [
-    {
-      configPath: 'wrangler.jsonc',
-      // These synthetic values exercise availability only. No provider API is called.
-      secrets: {
-        SERVICE_ADMIN_KEY: secondOwner,
-        REALTIME_ACCOUNT_ID: 'local-test',
-        REALTIME_ANALYTICS_TOKEN: 'local-test',
-        REALTIME_SFU_APP_ID: 'local-test',
-        REALTIME_SFU_APP_TOKEN: 'local-test',
-        REALTIME_TURN_KEY_ID: 'local-test',
-        REALTIME_TURN_KEY_TOKEN: 'local-test',
+async function runSuite(browser) {
+  const owner = randomBytes(32).toString('base64url');
+  const secondOwner = randomBytes(32).toString('base64url');
+  const local = createTestHarness({
+    workers: [{ configPath: 'wrangler.jsonc', secrets: { SERVICE_ADMIN_KEY: owner } }],
+  });
+  const other = createTestHarness({
+    workers: [
+      {
+        configPath: 'wrangler.jsonc',
+        // These synthetic values exercise availability only. No provider API is called.
+        secrets: {
+          SERVICE_ADMIN_KEY: secondOwner,
+          REALTIME_ACCOUNT_ID: 'local-test',
+          REALTIME_ANALYTICS_TOKEN: 'local-test',
+          REALTIME_SFU_APP_ID: 'local-test',
+          REALTIME_SFU_APP_TOKEN: 'local-test',
+          REALTIME_TURN_KEY_ID: 'local-test',
+          REALTIME_TURN_KEY_TOKEN: 'local-test',
+        },
       },
-    },
-  ],
-});
+    ],
+  });
 
-try {
-  const [first, second] = await Promise.all([local.listen(), other.listen()]);
-  const env = {
-    ...process.env,
-    TEST_URL: first.url.origin,
-    TEST_OTHER_URL: second.url.origin,
-    TEST_SERVICE_ADMIN_KEY: owner,
-    TEST_OTHER_SERVICE_ADMIN_KEY: secondOwner,
-    TEST_COMMUNITY: '1',
-  };
-  async function run(command, args) {
-    const child = spawn(command, args, { stdio: 'inherit', env });
-    const code = await new Promise((resolve, reject) => {
-      child.once('error', reject);
-      child.once('exit', resolve);
-    });
-    if (code !== 0) throw new Error('Community instance checks failed.');
+  try {
+    const [first, second] = await Promise.all([local.listen(), other.listen()]);
+    const env = {
+      ...process.env,
+      TEST_URL: first.url.origin,
+      TEST_OTHER_URL: second.url.origin,
+      TEST_SERVICE_ADMIN_KEY: owner,
+      TEST_OTHER_SERVICE_ADMIN_KEY: secondOwner,
+      TEST_COMMUNITY: '1',
+    };
+    async function run(command, args) {
+      const child = spawn(command, args, { stdio: 'inherit', env });
+      const code = await new Promise((resolve, reject) => {
+        child.once('error', reject);
+        child.once('exit', resolve);
+      });
+      if (code !== 0) throw new Error('Community instance checks failed.');
+    }
+    if (browser) {
+      await run('pnpm', [
+        'exec',
+        'playwright',
+        'test',
+        'community-site.spec.ts',
+        'showcase.spec.ts',
+        'installer.spec.ts',
+      ]);
+    } else {
+      const test = process.argv.includes('--playback') ? 'integration' : 'self-host.integration';
+      await run(process.execPath, ['--import', 'tsx', 'tests/' + test + '.ts']);
+    }
+  } finally {
+    await Promise.all([local.close(), other.close()]);
   }
-  const test = process.argv.includes('--playback') ? 'integration' : 'self-host.integration';
-  await run(process.execPath, ['--import', 'tsx', 'tests/' + test + '.ts']);
-  if (process.argv.includes('--browser')) {
-    await run('pnpm', [
-      'exec',
-      'playwright',
-      'test',
-      'community-site.spec.ts',
-      'showcase.spec.ts',
-      'installer.spec.ts',
-    ]);
-  }
-} finally {
-  await Promise.all([local.close(), other.close()]);
 }
+
+// The API contract checks spend 14 of the 20 owner requests per minute.
+// Give the browser journeys fresh Workers with the same production limits.
+await runSuite(false);
+if (process.argv.includes('--browser')) await runSuite(true);
