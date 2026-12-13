@@ -1038,6 +1038,37 @@ body[data-view='home'] {
 }
 .invite-pitch p {
   margin-top: 3px;
+  max-width: 34ch;
+  text-wrap: pretty;
+}
+.guest-extension {
+  display: inline-block;
+  color: var(--text);
+  text-underline-offset: 3px;
+  font-weight: 710;
+  font-size: 15px;
+  padding-block: 6px;
+}
+#setup #get-video-setup {
+  margin-top: 10px;
+}
+@media (min-width: 901px) {
+  .invite-pitch {
+    padding-block: 15px 10px;
+  }
+}
+@media (max-width: 900px) {
+  .invite-pitch p {
+    max-width: none;
+  }
+}
+body:is([data-view='install'], [data-view='setup'][data-setup-mode='join'], [data-view='loading'])
+  :is(
+    .header-actions a[href='/owner'],
+    .site-footer a[href='/owner'],
+    .site-footer a[href='/host']
+  ) {
+  display: none;
 }
 .hero-join {
   padding: 22px clamp(18px, 2.5vw, 34px) 22px 0;
@@ -3488,31 +3519,26 @@ body[data-view='home'] {
     padding: 4px 6px;
   }
 }
-/* A still of the same living room, without starting the homepage animation. */
+/* The first decision stays in view. Setup details open without moving the artwork. */
 .hosting {
-  max-width: 960px;
-  padding-block: clamp(28px, 4vw, 56px);
+  max-width: 1050px;
+  padding-block: clamp(28px, 6vw, 80px);
+  overflow-wrap: anywhere;
+}
+body[data-view='host']
+  :is(.site-footer [data-source], .header-actions a[href='/owner'], .site-footer a[href='/owner']) {
+  display: none;
 }
 .host-welcome {
   display: grid;
-  grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
-  grid-template-areas:
-    'title art'
-    'intro art'
-    'start art';
+  grid-template-areas: 'title art' 'host art' 'guest art';
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr);
+  gap: 32px 40px;
   align-items: center;
-  gap: 16px 24px;
 }
 #host-title {
   grid-area: title;
-  align-self: end;
   letter-spacing: -0.035em;
-}
-.host-welcome .lede {
-  grid-area: intro;
-  color: var(--text);
-  font-size: clamp(18px, 1.8vw, 21px);
-  max-width: 38ch;
 }
 .host-art {
   grid-area: art;
@@ -3520,173 +3546,179 @@ body[data-view='home'] {
   isolation: isolate;
   aspect-ratio: 1.5;
   width: 100%;
+  max-width: 528px;
+  justify-self: center;
 }
 .host-start {
-  grid-area: start;
-  align-self: start;
-  min-width: 0;
+  grid-area: host;
 }
-#host-advanced {
-  margin-top: 16px;
+.guest-start {
+  grid-area: guest;
+  border-top: 2px solid var(--sunk-2);
+  padding-top: 24px;
 }
-#host-advanced > summary {
-  cursor: pointer;
-  font-weight: 700;
-  font-size: 17px;
-  min-height: 44px;
-  padding-block: 10px;
-  text-wrap: balance;
+.host-welcome h2 {
+  font-size: clamp(21px, 2vw, 26px);
+  line-height: 1.25;
 }
-#host-advanced > summary:hover {
-  text-decoration: underline var(--marigold) 0.14em;
-  text-underline-offset: 0.2em;
-}
-#host-advanced > p {
-  margin-bottom: 18px;
-}
-.host-start .button {
-  min-height: 54px;
-  padding: 8px 24px;
-  white-space: normal;
-  text-align: center;
-  font-size: 18px;
+.host-welcome p {
+  color: var(--muted);
+  max-width: 46ch;
+  margin-top: 6px;
+  text-wrap: pretty;
+  font-size: clamp(16px, 1.5vw, 18px);
+  line-height: 1.4;
 }
 .host-actions {
-  display: grid;
-  justify-items: start;
-  gap: 6px;
-  margin-top: 16px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 20px;
+  margin-top: 18px;
 }
-.host-actions .button {
-  min-height: 48px;
-  padding-inline: 16px;
-  font-size: 16px;
+#copy-host-prompt {
+  max-width: 100%;
+  white-space: normal;
+  text-align: center;
+  font-size: 17px;
 }
-#host-prompt-preview {
-  width: 100%;
-  font-size: 15px;
-}
-#host-prompt-preview summary {
-  width: fit-content;
-  min-height: 44px;
-  padding-block: 11px;
-  cursor: pointer;
-  color: var(--muted);
-}
-#host-prompt-preview summary:hover {
+#guest-install {
   color: var(--text);
+  text-underline-offset: 3px;
+}
+#guest-join,
+#start-host {
+  color: var(--text);
+  font-weight: 750;
+  font-size: 16px;
+  text-align: left;
+}
+#guest-join {
+  margin-top: 4px;
+  text-decoration: none;
+}
+#guest-join .guest-label {
   text-decoration: underline;
+}
+#direct-preview {
+  width: min(572px, calc(100% - 32px));
+  max-height: calc(100dvh - 40px);
+  overscroll-behavior: contain;
+}
+#direct-guide {
+  text-align: left;
+  max-width: 60ch;
+  margin-inline: auto;
+  overflow-wrap: anywhere;
+}
+#host > #direct-guide {
+  margin-top: 36px;
+}
+#direct-access {
+  padding: 12px 16px;
+  border-left: 4px solid var(--marigold);
+  background: var(--sunk);
+}
+#direct-guide ol {
+  display: grid;
+  gap: 10px;
+  padding-left: 1.35em;
+  list-style: decimal;
+  margin-block: 16px;
+}
+#direct-guide li::marker {
+  font-weight: 800;
+}
+#direct-guide summary {
+  cursor: pointer;
+  font-weight: 700;
+  padding-block: 10px;
+  min-height: 44px;
 }
 #host-prompt {
   display: block;
-  margin-block: 10px;
+  width: 100%;
+  margin-top: 12px;
   padding: 12px;
   font: inherit;
-  font-size: 16px;
-  text-align: start;
   resize: vertical;
+  max-height: 38dvh;
+  overscroll-behavior: contain;
 }
-.host-start p {
-  font-size: 16px;
-  max-width: 42ch;
+#host-copy-status {
   color: var(--muted);
   text-wrap: pretty;
 }
-.host-guide {
-  margin-top: clamp(38px, 5vw, 68px);
-}
-.host-guide h2 {
-  margin-bottom: 16px;
-  font-size: clamp(24px, 2.5vw, 32px);
-  font-weight: var(--weight-display);
-  line-height: 1.15;
-}
-.host-guide details {
-  border-top: 1px solid var(--line);
-}
-.host-guide details:last-child {
-  border-bottom: 1px solid var(--line);
-}
-.host-guide summary {
+#direct-actions {
   display: flex;
+  flex-wrap: wrap;
+  gap: 8px 20px;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
-  min-height: 58px;
-  padding: 12px 0;
-  list-style: none;
-  font-size: clamp(17px, 1.7vw, 20px);
-  font-weight: 700;
-  cursor: pointer;
 }
-.host-guide summary::-webkit-details-marker {
-  display: none;
+#direct-actions button {
+  white-space: normal;
 }
-.host-guide summary::after {
-  content: '';
-  flex: none;
-  width: 10px;
-  height: 10px;
-  margin: 0 8px 5px 0;
-  border-right: 2px solid;
-  border-bottom: 2px solid;
-  rotate: 45deg;
-  transition: rotate var(--release) var(--ease-spring);
-}
-.host-guide [open] summary::after {
-  rotate: 225deg;
-  margin-block: 5px 0;
-}
-.host-guide summary:hover {
-  text-decoration: underline var(--marigold) 0.14em;
-  text-underline-offset: 0.2em;
-}
-.host-guide :is(ol, details > div) {
-  max-width: 68ch;
-  padding-bottom: 20px;
-  text-wrap: pretty;
-}
-.host-guide ol {
-  display: grid;
-  gap: 12px;
-  padding-inline-start: 1.4em;
-}
-.host-guide li::marker {
-  color: var(--text);
-  font-weight: 750;
-}
-.host-guide p + p {
-  margin-top: 10px;
-}
-.host-guide a {
-  text-underline-offset: 3px;
-}
-@media (max-width: 680px) {
+@media (max-width: 760px) {
   .host-welcome {
+    grid-template-areas: 'title' 'host' 'guest' 'art';
     grid-template-columns: minmax(0, 1fr);
-    grid-template-areas: 'title' 'intro' 'art' 'start';
-    justify-items: center;
-    text-align: center;
-    gap: 12px;
-  }
-  .host-art {
-    width: min(85%, 300px);
-  }
-  .host-start {
-    width: 100%;
-  }
-  .host-actions {
-    justify-items: center;
-  }
-  .host-start p,
-  #host-prompt-preview summary {
+    row-gap: 24px;
+    max-width: 480px;
     margin-inline: auto;
   }
-  .host-start p {
-    text-wrap: balance;
+  .host-art {
+    width: min(100%, 330px);
+  }
+  #host-title {
+    font-size: clamp(36px, 10.2vw, 46px);
+  }
+  .guest-start {
+    padding-top: 20px;
   }
 }
-
+@media (max-width: 760px) and (max-height: 620px) {
+  .hosting {
+    padding-block: 12px;
+  }
+  .host-welcome {
+    row-gap: 14px;
+  }
+  .guest-start {
+    padding-top: 12px;
+  }
+  .host-actions {
+    margin-top: 12px;
+  }
+  #host-title {
+    font-size: 34px;
+  }
+}
+@media (max-width: 400px) {
+  .host-actions {
+    column-gap: 12px;
+  }
+  #copy-host-prompt {
+    padding-inline: 12px;
+    font-size: 16px;
+  }
+  #start-host {
+    font-size: 15px;
+  }
+}
+@media (max-width: 300px) {
+  body[data-view='host'] .brand-word {
+    display: none;
+  }
+  body[data-view='host'] .site-footer nav {
+    grid-template-columns: minmax(0, 1fr);
+    overflow-wrap: anywhere;
+  }
+  #copy-host-prompt,
+  #direct-actions button {
+    padding-inline: 8px;
+  }
+}
 .owner-panel {
   max-width: 38rem;
   padding-block: clamp(1.5rem, 5vw, 4rem);

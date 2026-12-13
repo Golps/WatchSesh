@@ -219,6 +219,7 @@ function show(next: View, focus = true): void {
   ] as const)
     element(id).hidden = id !== next;
   document.body.dataset['view'] = next;
+  refreshSetupLinks();
   window.scrollTo({ top: 0, behavior: 'instant' });
   if (focus) element(viewFocus[next]).focus({ preventScroll: true });
 }
@@ -239,7 +240,11 @@ function updateJoinButtons(): void {
   const submit = element('submit-room');
   if (!chatOffer) {
     otherJoin.remove();
-    submit.textContent = mode === 'create' ? 'Create room' : 'Join room';
+    submit.textContent = __STATIC_SITE__
+      ? 'Check invite'
+      : mode === 'create'
+        ? 'Create room'
+        : 'Join room';
     return;
   }
   if (!otherJoin.isConnected) submit.after(otherJoin);
@@ -247,7 +252,9 @@ function updateJoinButtons(): void {
   submit.textContent = chatOffer.chat ? 'Join chat only' : 'Retry video';
   otherJoin.textContent = chatOffer.chat ? 'Retry video' : 'Join chat only';
 }
+input('hero-join-code').addEventListener('input', refreshSetupLinks);
 input('invite-code').addEventListener('input', () => {
+  refreshSetupLinks();
   if (mode !== 'join') return;
   chatOffer = null;
   updateJoinButtons();
@@ -281,7 +288,9 @@ function openSetup(next: Mode, code = ''): void {
       ? 'What should everyone call you? You’ll only be asked once, then invites open straight into your video.'
       : mobile
         ? 'Pick a name to chat here. For synced playback, open the invite on a computer with the WatchSesh extension.'
-        : 'Pick the name the room will see. You can connect your video once you’re in.';
+        : code
+          ? 'Pick a name to chat here. To watch in sync, connect the extension. No WatchSesh account needed.'
+          : 'Paste the full invite link your host sent you. No WatchSesh account needed.';
   element('setup-help').hidden = !create;
   chatOffer = null;
   updateJoinButtons();
@@ -291,8 +300,22 @@ function openSetup(next: Mode, code = ''): void {
   input('video-url').required = create;
   input('invite-code').required = !create;
 
+  if (__STATIC_SITE__) {
+    element('setup-lede').textContent = mobile
+      ? 'Open your friend’s link to chat here. For synchronized video, use the extension on a computer.'
+      : 'Paste your friend’s full link to check the address. No WatchSesh account needed.';
+    input('member-name').required = false;
+    input('member-name').closest<HTMLElement>('.field')!.hidden = true;
+    element('submit-room').textContent = 'Check invite';
+    element('invite-help').textContent = 'Use the full link your host shared with you.';
+    element('room-form').querySelector<HTMLElement>(':scope > p.help')!.hidden = true;
+  }
   input('invite-code').value = code;
   setFormError('');
+  if (__STATIC_SITE__) {
+    show('setup');
+    return;
+  }
   try {
     input('member-name').value = localStorage.getItem('watchsesh:name') ?? '';
   } catch {
@@ -316,13 +339,12 @@ function plainRoomCode(raw: string): string | null {
 }
 function roomCode(raw: string): string {
   const code = plainRoomCode(raw);
-  if (!code) throw new Error('Enter a valid ten-character room code or WatchSesh invite link.');
+  if (!code) throw new Error('Enter the full WatchSesh invite link your host sent you.');
   return code;
 }
-/** Only typed/pasted links may offer to leave this origin. Never join a foreign code here. */
-function localInviteCode(raw: string): string | null {
+function parseInvite(raw: string): { origin: string; code: string } {
   const candidate = raw.trim();
-  if (!URL.canParse(candidate)) return roomCode(candidate);
+  if (!URL.canParse(candidate)) return { origin: location.origin, code: roomCode(candidate) };
   const url = new URL(candidate);
   // Check the raw form too: URL normalizes backslashes, dot segments and empty credentials.
   if (
@@ -332,13 +354,25 @@ function localInviteCode(raw: string): string | null {
     url.password ||
     (url.origin !== location.origin && url.protocol !== 'https:')
   )
-    throw new Error('Use the full HTTPS invite from your host, or enter a code on their site.');
+    throw new Error('Use the full HTTPS invite link your host sent you.');
   const params = url.hash ? new URLSearchParams(url.hash.slice(1)) : url.searchParams;
   const code = roomCode(params.get('room') ?? '');
-  if (url.origin === location.origin) return code;
-
-  element('invite-host').textContent = url.host;
-  element<HTMLAnchorElement>('open-host-invite').href = inviteUrl(code, url.origin);
+  return { origin: url.origin, code };
+}
+/** Only typed/pasted links may offer to leave this origin. Never join a foreign code here. */
+function localInviteCode(raw: string): string | null {
+  const { origin, code } = parseInvite(raw);
+  if (origin === location.origin) {
+    if (__STATIC_SITE__)
+      throw new Error(
+        URL.canParse(raw.trim())
+          ? expiredInvite
+          : 'Paste the full invite link to your friend’s site here.',
+      );
+    return code;
+  }
+  element('invite-host').textContent = new URL(origin).host;
+  element<HTMLAnchorElement>('open-host-invite').href = inviteUrl(code, origin);
   element<HTMLDialogElement>('review-invite').showModal();
   return null;
 }
@@ -613,6 +647,7 @@ function updateExtensionUI(): void {
       !connected || !extension?.roomControls || (hostOnly && extension.isHost === false);
 }
 function checkExtension(): Promise<void> {
+  if (__STATIC_SITE__) return Promise.resolve();
   bridgeChecking ??= (async () => {
     try {
       // A marked page has the extension; its background can take a moment to
@@ -630,6 +665,7 @@ function checkExtension(): Promise<void> {
       extensionChecked = true;
       updateExtensionUI();
       updateInstallStatus();
+      refreshSetupLinks();
     }
   })().finally(() => {
     bridgeChecking = null;
@@ -764,6 +800,85 @@ function selectBrowser(name: string): void {
     tab.id === 'tab-chrome' ? 'Chrome / Edge' : tab.textContent.trim();
 }
 
+// Setup may carry a validated same-site invitation or a host intent, never a password,
+// other query data, a foreign origin or an arbitrary return URL.
+function setupPath(): string {
+  if (__STATIC_SITE__) return '/install';
+  if (view === 'install') {
+    if (hostSetup()) return '/install#host';
+    const room = plainRoomCode(new URLSearchParams(location.hash.slice(1)).get('room') ?? '');
+    return room ? '/install#room=' + room : '/install';
+  }
+  if (view === 'owner' || (view === 'setup' && mode === 'create')) return '/install#host';
+  if (view === 'setup' || view === 'home') {
+    const raw = input(view === 'setup' ? 'invite-code' : 'hero-join-code').value;
+    if (raw.trim()) {
+      try {
+        const invite = parseInvite(raw);
+        if (invite.origin === location.origin) return '/install#room=' + invite.code;
+      } catch {
+        // The form validates incomplete input on submission.
+      }
+    }
+  }
+  return '/install';
+}
+
+// Opening a pasted cross-site invite before installation lets a paired
+// browser skip the download. Always ask before leaving the current site.
+for (const link of document.querySelectorAll<HTMLAnchorElement>('a[href="/install"]')) {
+  link.addEventListener('click', (event) => {
+    if (view !== 'home' && (view !== 'setup' || mode !== 'join')) return;
+    const field = input(view === 'home' ? 'hero-join-code' : 'invite-code');
+    if (!field.value.trim()) return;
+    try {
+      if (!localInviteCode(field.value)) event.preventDefault();
+    } catch {
+      // The form handles partial input. Never carry it across pages.
+    }
+  });
+}
+
+function refreshSetupLinks(): void {
+  const href = setupPath();
+  for (const link of document.querySelectorAll<HTMLAnchorElement>(
+    'a[href="/install"],a[href^="/install#room="],a[href="/install#host"]',
+  )) {
+    if (link.closest('#first-room-help') || link.id === 'continue-host') continue;
+    link.setAttribute('href', href);
+  }
+  element('get-video-setup').hidden = mode !== 'join' || !!extension || mobile;
+}
+
+function hostSetup(): boolean {
+  return (
+    !__STATIC_SITE__ &&
+    location.hash === '#host' &&
+    !new URLSearchParams(location.search).has('room')
+  );
+}
+
+function copySetupLink(kind: 'pair' | 'setup'): void {
+  const manual = input('manual-' + kind + '-link');
+  const status = element(kind === 'pair' ? 'install-status' : 'setup-copy-result');
+  element('copy-' + kind + '-link').addEventListener('click', async () => {
+    const url = location.origin + setupPath();
+    try {
+      await navigator.clipboard.writeText(url);
+      if (url !== location.origin + setupPath()) return;
+      manual.hidden = true;
+      status.textContent =
+        kind === 'pair' ? 'Link copied. Paste it into WatchSesh.' : 'Setup link copied.';
+    } catch {
+      if (url !== location.origin + setupPath()) return;
+      manual.value = url;
+      manual.hidden = false;
+      status.textContent = 'Copy the selected link.';
+      manual.select();
+    }
+  });
+}
+
 type InstallPanel = 'install-browser' | 'install-connect' | 'install-join';
 
 function showInstallPanel(next: InstallPanel, focus = false): void {
@@ -775,7 +890,7 @@ function showInstallPanel(next: InstallPanel, focus = false): void {
     if (id === next) button.setAttribute('aria-current', 'step');
     else button.removeAttribute('aria-current');
   }
-  element('install-chat').hidden = next === 'install-join';
+  element('install-chat').hidden = hostSetup() || next === 'install-join';
   const preview = element('setup-preview');
   if (next === 'install-browser') {
     element('setup-caption').textContent = 'Desktop browser';
@@ -798,23 +913,41 @@ function updateInstallStatus(): void {
   // An unpaired community extension cannot answer the site. A download or
   // a click through the guide is never proof that the host is connected.
   const install = element('install');
-  const ready = !!extension;
-  if (install.dataset['found'] === String(ready)) return;
+  const occupied = hostSetup() && !!extension?.code;
+  const ready = !!extension && !occupied;
+  if (
+    !occupied &&
+    install.dataset['found'] === String(ready) &&
+    !install.hasAttribute('data-occupied')
+  )
+    return;
+  const wasOccupied = install.hasAttribute('data-occupied');
+  install.toggleAttribute('data-occupied', occupied);
   const wasReady = install.dataset['found'] === 'true';
   install.dataset['found'] = String(ready);
   install.querySelector<HTMLButtonElement>('[aria-controls="install-join"]')!.disabled = !ready;
   element('install-status').textContent = '';
   const next = element('install-next-step');
-  if (ready) {
-    next.textContent = 'Continue to room';
+  if (occupied) {
+    element('install-status').textContent =
+      'Leave your current room in WatchSesh, then check the connection again. Your site is ready.';
+    element('install-intro').textContent = 'Your extension is connected and still in a room.';
     element('install-guide').hidden = false;
     element('show-desktop').hidden = true;
-    element('install-intro').textContent =
-      'Your desktop extension is ready to sync video with friends.';
+    next.textContent = 'Check connection';
+    showInstallPanel('install-connect', install.contains(document.activeElement));
+  } else if (ready) {
+    next.textContent = hostSetup() ? 'Continue to dashboard' : 'Continue to room';
+    element('install-guide').hidden = false;
+    element('show-desktop').hidden = true;
+    element('install-intro').textContent = hostSetup()
+      ? 'Your extension is connected. Open your dashboard to create your first room.'
+      : 'Your desktop extension is ready to sync video with friends.';
     showInstallPanel('install-join', install.contains(document.activeElement));
-  } else if (wasReady) {
+  } else if (wasReady || wasOccupied) {
     next.textContent = __COMMUNITY__ ? 'Installed? Connect to host' : 'Installed? Reload to check';
-    element('install-intro').textContent = 'Check your extension to sync your video with friends.';
+    element('install-intro').textContent =
+      'WatchSesh is no longer connected. Open the extension to reconnect or install it again.';
     if (install.dataset['panel'] === 'install-join')
       showInstallPanel(
         __COMMUNITY__ ? 'install-connect' : 'install-browser',
@@ -832,24 +965,92 @@ function initInstallGuide(): void {
   const hint = element('install-join-hint');
   const defaultLabel = join.textContent;
   const defaultHint = hint.textContent;
+  const intro = element('install-intro');
+  const guestIntro = intro.textContent;
+  const title = element('install-title');
+  const titleStart = title.firstChild!;
+  const guestTitle = titleStart.textContent;
+  copySetupLink('setup');
+  copySetupLink('pair');
   function refreshInvite(): void {
+    if (__STATIC_SITE__) {
+      if (openInviteFromHash()) return;
+      intro.textContent =
+        location.hash === '#host'
+          ? 'To finish setting up, open the personal link from your computer. This site has no host dashboard.'
+          : mobile
+            ? 'Open your friend’s invitation to chat. To watch in sync, open it on a computer.'
+            : 'Get the extension, then open your friend’s invite to connect. Already installed? Open the invite now. No WatchSesh account needed.';
+      return;
+    }
+    const host = hostSetup();
     const raw = new URLSearchParams(location.hash.slice(1)).get('room') ?? '';
     const room = plainRoomCode(raw);
+    refreshSetupLinks();
+    for (const field of ['manual-pair-link', 'manual-setup-link']) {
+      input(field).value = '';
+      input(field).hidden = true;
+    }
+    element('install-status').textContent = '';
+    element('setup-copy-result').textContent = '';
+    titleStart.textContent = host ? 'Set up your first ' : guestTitle;
+    title.querySelector('span')!.textContent = host ? 'room.' : 'watch.';
+    document.title = host
+      ? 'Set up your first room — WatchSesh'
+      : 'Set up the extension — WatchSesh';
     back.hidden = !room;
     if (room) back.href = '/join#room=' + room;
     else back.removeAttribute('href');
-    element('join-chat').hidden = !!room;
-    join.href = room ? back.href : '/join';
-    join.textContent = room ? back.textContent : defaultLabel;
-    hint.textContent = room ? 'Return to your invite to join the room.' : defaultHint;
+    element('join-chat').hidden = host || !!room;
+    element('install-chat').hidden = host || install.dataset['panel'] === 'install-join';
+    element('install-resume').hidden = !host && !(mobile && room);
+    element('resume-description').textContent = host
+      ? 'Your site is ready. Keep this link to finish later.'
+      : 'Continue setup with this invitation on a computer.';
+    element('install-final-step').textContent = host ? 'Host' : 'Join';
+    element('pair-heading').textContent = host ? 'Connect to your site' : 'Connect to your host';
+    element('pair-action').textContent = host
+      ? 'Open WatchSesh in your browser toolbar. If the address is blank, copy this link and paste it into the extension.'
+      : 'Open WatchSesh in your browser toolbar. If the address is blank, paste your invite or copy this link.';
+    element('pair-instructions').textContent = host
+      ? 'Check that the address matches your new site. Choose Connect to host and allow access to this site.'
+      : room
+        ? 'Check the address against your invitation. Choose Connect to host and allow access to this site.'
+        : 'If your friend sent a different site, open their invitation first. Otherwise choose Connect to host and allow access to this site.';
+    join.href = host ? '/owner#first-room' : room ? back.href : '/join';
+    join.textContent = host ? 'Open Host dashboard' : room ? back.textContent : defaultLabel;
+    hint.textContent = host
+      ? 'Use the dashboard password you saved during setup. You’ll choose a video and get an invite link.'
+      : room
+        ? 'Return to your invite to join the room.'
+        : defaultHint;
     if (install.dataset['panel'] === 'install-join')
       element('setup-command').textContent = join.textContent;
+    intro.textContent = host
+      ? mobile
+        ? 'Your site is ready. Open this setup link in Chrome, Edge, Firefox or Safari on a computer to connect your video.'
+        : 'Already have WatchSesh on this computer? Choose Connect.'
+      : mobile
+        ? 'Join the chat on this device. To watch in sync, open your invite on a computer. No WatchSesh account needed.'
+        : guestIntro;
+    if (extension) {
+      delete install.dataset['found'];
+      updateInstallStatus();
+    }
   }
   refreshInvite();
   window.addEventListener('hashchange', refreshInvite);
+  window.addEventListener('pageshow', (event) => {
+    if (event.persisted) void checkExtension();
+  });
+  join.addEventListener('click', async (event) => {
+    if (!hostSetup() || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+    event.preventDefault();
+    // A temporary add-on can disappear while the page is open.
+    await checkExtension();
+    if (extension && !extension.code && hostSetup()) location.assign(join.href);
+  });
   if (mobile) {
-    element('install-intro').textContent =
-      'Join the chat on this device. To watch in sync, open your invite on a computer.';
     element('install-guide').hidden = true;
     const reveal = element('show-desktop');
     reveal.hidden = false;
@@ -860,6 +1061,12 @@ function initInstallGuide(): void {
     });
   }
   const next = element('install-next-step');
+  if (__STATIC_SITE__) {
+    install.querySelector<HTMLElement>('.setup-steps')!.hidden = true;
+    next.textContent = 'Installed? Open your invite';
+    next.addEventListener('click', () => location.assign('/join'));
+    return;
+  }
   const steps = install.querySelectorAll<HTMLButtonElement>('.setup-steps button');
   for (const button of steps) {
     const panel = button.getAttribute('aria-controls') as InstallPanel;
@@ -869,7 +1076,10 @@ function initInstallGuide(): void {
   }
   if (__COMMUNITY__) {
     next.addEventListener('click', () =>
-      showInstallPanel(extension ? 'install-join' : 'install-connect', true),
+      showInstallPanel(
+        install.dataset['found'] === 'true' ? 'install-join' : 'install-connect',
+        true,
+      ),
     );
     const check = element<HTMLButtonElement>('check-host');
     check.addEventListener('click', async () => {
@@ -878,8 +1088,8 @@ function initInstallGuide(): void {
       element('install-status').textContent = 'Checking connection…';
       await checkExtension();
       check.disabled = false;
-      if (extension) showInstallPanel('install-join', true);
-      else
+      if (install.dataset['found'] === 'true') showInstallPanel('install-join', true);
+      else if (!extension)
         element('install-status').textContent =
           'No response yet. Check the address in WatchSesh and allow access to this host. If you just connected, reload this page.';
     });
@@ -887,7 +1097,7 @@ function initInstallGuide(): void {
     // Fixed-host installs inject their content script on the next page load.
     next.textContent = 'Installed? Reload to check';
     next.addEventListener('click', () => {
-      if (extension) showInstallPanel('install-join', true);
+      if (install.dataset['found'] === 'true') showInstallPanel('install-join', true);
       else location.reload();
     });
   }
@@ -904,7 +1114,7 @@ try {
   /* Storage may be unavailable in private browsing. */
 }
 
-if (__COMMUNITY__)
+if (__COMMUNITY__ && !__STATIC_SITE__)
   onBridgeReady(() => {
     void checkExtension();
   });
@@ -1184,7 +1394,8 @@ setInterval(() => {
 }, 5000);
 setInterval(updateClock, 1000);
 document.addEventListener('visibilitychange', () => {
-  if (!document.hidden && (snapshot || view === 'install')) void checkExtension();
+  if (!document.hidden && (snapshot || view === 'install' || (view === 'setup' && mode === 'join')))
+    void checkExtension();
 });
 
 /* ---------- Error codes ---------- */
@@ -1242,11 +1453,19 @@ function filterErrorCodesFromHash(): void {
 
 /* ---------- Routing ---------- */
 
+const expiredInvite =
+  'This site no longer hosts rooms. Ask your friend for a new invite link from their own site.';
 function openInviteFromHash(): boolean {
   const room =
     new URLSearchParams(location.hash.slice(1)).get('room') ??
     new URL(location.href).searchParams.get('room');
   if (!room) return false;
+  if (__STATIC_SITE__) {
+    history.replaceState(null, '', '/join');
+    openSetup('join');
+    setFormError(expiredInvite);
+    return true;
+  }
   try {
     void openInvite(roomCode(room.trim()));
   } catch (error) {
@@ -1341,28 +1560,65 @@ window.addEventListener('hashchange', () => {
 if (/^\/host\/?$/.test(location.pathname)) {
   show('host', false);
   document.title = 'Host your own — WatchSesh';
+  if (mobile) {
+    element('guest-description').textContent =
+      'Open your invite to chat here. For synced video, use the extension on a computer. No account needed.';
+  }
+  if (!__STATIC_SITE__ && !['watchsesh.com', 'www.watchsesh.com'].includes(location.hostname)) {
+    element('continue-host').hidden = false;
+  }
+  const guide = element<HTMLDialogElement>('direct-preview');
+  const start = element<HTMLAnchorElement>('start-host');
   const prompt = element<HTMLTextAreaElement>('host-prompt');
+  const copy = element<HTMLButtonElement>('copy-host-prompt');
+  const status = element('host-copy-status');
+  const instructions = element<HTMLDetailsElement>('host-instructions');
+  const help = status.textContent;
+  const modal = typeof guide.showModal === 'function';
+  const present = (message: string, manual = false) => {
+    instructions.open = manual;
+    status.textContent = message;
+    if (modal) {
+      guide.showModal();
+      guide.scrollTop = 0;
+    }
+    if (manual) {
+      prompt.focus();
+      prompt.select();
+    } else {
+      element('direct-title').focus({ preventScroll: modal });
+    }
+  };
+  if (modal) {
+    guide.append(element('direct-guide'));
+    element('direct-actions').hidden = false;
+    start.setAttribute('aria-haspopup', 'dialog');
+    copy.setAttribute('aria-haspopup', 'dialog');
+    start.addEventListener('click', (event) => {
+      event.preventDefault();
+      present(help);
+    });
+  }
   if (prompt.defaultValue) {
-    const copy = element<HTMLButtonElement>('copy-host-prompt');
     copy.hidden = false;
     copy.addEventListener('click', async () => {
       try {
         await navigator.clipboard.writeText(prompt.defaultValue);
       } catch {
-        if (view !== 'host') return;
-        element<HTMLDetailsElement>('host-prompt-preview').open = true;
-        prompt.focus();
-        prompt.select();
-        notify('Copy the selected text and paste it into your AI assistant.');
+        present('Copy the selected text and paste it into your agent.', true);
         return;
       }
-      if (view === 'host') notify('Prompt copied. Paste it into your AI assistant.');
+      present('Prompt copied. Paste it into your AI agent.');
     });
   }
-} else if (/^\/owner\/?$/.test(location.pathname)) {
+} else if (!__STATIC_SITE__ && /^\/owner\/?$/.test(location.pathname)) {
   show('owner', false);
   document.title = 'Host dashboard — WatchSesh';
   element('owner-site').textContent = location.host;
+  if (location.hash === '#first-room') {
+    element('first-room-help').hidden = false;
+    element('owner-create').textContent = 'Create first room';
+  }
   const params = new URLSearchParams(location.hash.slice(1));
   if (params.has('video')) {
     try {
@@ -1403,6 +1659,17 @@ if (/^\/host\/?$/.test(location.pathname)) {
       ? 'safari'
       : 'chrome';
   selectBrowser(['chrome', 'firefox', 'safari'].includes(requested) ? requested : detected);
+  const agent = navigator.userAgent;
+  const version = (pattern: RegExp) => Number(pattern.exec(agent)?.[1] ?? 0);
+  const compatible =
+    detected === 'firefox'
+      ? version(/Firefox\/(\d+)/) >= 128
+      : detected === 'safari'
+        ? /Macintosh/.test(agent) && version(/Version\/(\d+\.\d+)/) >= 18.4
+        : version(/(?:Chrome|Chromium|Edg)\/(\d+)/) >= 120;
+  if (!mobile && !compatible)
+    element('browser-hint').textContent =
+      'Use a supported browser on a computer. Choose Chrome or Edge 120+, Firefox 128+, or Safari 18.4+ on Mac.';
   for (const browser of ['chrome', 'firefox', 'safari'] as const) {
     const url = __STORE_LINKS__[browser];
     const panel = element('panel-' + browser);

@@ -37,6 +37,9 @@ export async function openExtension(
     viewport?: { width: number; height: number };
     args?: string[];
     livePlayer?: boolean;
+    manualPairing?: boolean;
+    profile?: string;
+    extensionDir?: string;
   } = {},
 ) {
   const origin = fixtureOrigin();
@@ -44,7 +47,8 @@ export async function openExtension(
   if (options.livePlayer && !pin)
     throw new Error('Run pnpm test:player:live to start the local Worker.');
   await mkdir(resolve('.private/integration'), { recursive: true });
-  const profile = await mkdtemp(resolve('.private/integration/browser-'));
+  const profile = options.profile ?? (await mkdtemp(resolve('.private/integration/browser-')));
+  const loaded = options.extensionDir ?? extension;
   const executablePath = process.env['TEST_CHROMIUM'];
   const context = await chromium.launchPersistentContext(profile, {
     ...(executablePath ? { executablePath } : { channel: 'chromium' }),
@@ -52,8 +56,8 @@ export async function openExtension(
     ignoreHTTPSErrors: !options.livePlayer,
     viewport: options.viewport ?? { width: 1280, height: 800 },
     args: [
-      `--disable-extensions-except=${extension}`,
-      `--load-extension=${extension}`,
+      `--disable-extensions-except=${loaded}`,
+      `--load-extension=${loaded}`,
       options.livePlayer
         ? '--ignore-certificate-errors-spki-list=' + pin
         : '--ignore-certificate-errors',
@@ -68,6 +72,7 @@ export async function openExtension(
   try {
     const worker = context.serviceWorkers()[0] ?? (await context.waitForEvent('serviceworker'));
     const id = new URL(worker.url()).host;
+    if (options.manualPairing) return { profile, context, id };
     const popup = await context.newPage();
     await popup.goto(`chrome-extension://${id}/popup.html`);
     await popup.getByLabel('Host or invite link').fill(origin);

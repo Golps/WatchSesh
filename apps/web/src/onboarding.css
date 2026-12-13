@@ -147,6 +147,49 @@
   background: var(--sunk);
   margin: 20px 0 6px;
 }
+#install .setup-address {
+  display: flex;
+  gap: 12px;
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+#install .setup-address strong {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+#install .setup-address .text-link {
+  flex-shrink: 0;
+  min-height: 36px;
+}
+#install .resume-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 4px 12px;
+  margin: 0 auto 24px;
+  font-size: 16px;
+  text-align: center;
+  max-width: 680px;
+  overflow-wrap: anywhere;
+}
+#install .resume-strip button {
+  min-height: 44px;
+}
+#install .resume-strip [role='status']:empty {
+  display: none;
+}
+#install .setup-copy .pair-note,
+#install #install-status {
+  font-size: 15px;
+}
+#install .input[readonly] {
+  width: 100%;
+  min-width: 0;
+}
+#install #install-intro {
+  max-width: 58ch;
+}
 #install .browser-tabs {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));

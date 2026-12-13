@@ -34,7 +34,13 @@ function demoStandIns(): Plugin {
 const edition = process.env.WATCHSESH_EDITION ?? 'community';
 if (edition !== 'community' && edition !== 'hosted') throw new Error('Unknown WATCHSESH_EDITION.');
 const community = edition === 'community';
-const rawSite = community ? process.env.WATCHSESH_PUBLIC_SITE_URL : process.env.SITE_URL;
+const staticSite = process.env.WATCHSESH_STATIC_SITE === '1';
+if (staticSite && !community) throw new Error('A static site requires the portable extension.');
+const rawSite = staticSite
+  ? 'https://watchsesh.com'
+  : community
+    ? process.env.WATCHSESH_PUBLIC_SITE_URL
+    : process.env.SITE_URL;
 if (!community && !rawSite) throw new Error('Set SITE_URL for a fixed-host build.');
 const site = rawSite
   ? new URL(rawSite.includes('://') ? rawSite : 'https://' + rawSite)
@@ -104,9 +110,10 @@ const stores = {
 };
 export default defineConfig({
   plugins: [
-    seoPlugin(origin, repository),
+    seoPlugin(origin, repository, staticSite),
     demoStandIns(),
-    svelte(),
+    // The demo imports sibling extension frames. Keep scoped CSS names independent of checkout paths.
+    svelte({ compilerOptions: { rootDir: here('../../') } }),
     {
       name: 'watchsesh:bundled-licenses',
       generateBundle(_, output) {
@@ -125,9 +132,11 @@ export default defineConfig({
     __SITE_ORIGIN__: 'location.origin',
     __PAIR_LOOPBACK__: 'false',
     __COMMUNITY__: JSON.stringify(community),
+    __STATIC_SITE__: JSON.stringify(staticSite),
     __STORE_LINKS__: JSON.stringify(stores),
   },
   build: {
+    ...(staticSite ? { outDir: here('../../dist/site'), emptyOutDir: true } : {}),
     // Icons get hashed /assets/ names so browsers pick up a new logo; never inline them as data URLs.
     assetsInlineLimit: (file) => (file.includes('/icons/') ? false : undefined),
     rollupOptions: {

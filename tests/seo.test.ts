@@ -95,35 +95,98 @@ test('an unconfigured community instance never points people back to the private
   assert.match(own, /content="noindex, nofollow"/);
 });
 
-test('host setup needs no client script and only links a configured template', async () => {
+test('static pages remove the dashboard and keep full invite entry without affecting self-hosts', () => {
   const markup = readFileSync(new URL('../apps/web/index.html', import.meta.url), 'utf8');
-  const source = 'https://gitlab.com/example/watch';
-  for (const repository of [source, '']) {
-    const transform = seoPlugin('', repository).transformIndexHtml;
+  const site = renderSeo(markup, '/', true, 'https://watchsesh.com', true);
+  assert.doesNotMatch(site, /href="\/owner"|id="owner-key"|id="owner-auth"/);
+  assert.match(site, /Paste your full invite link/);
+  const host = renderSeo(markup, '/owner', false, '');
+  assert.match(host, /id="owner-key"/);
+});
+test('only the hosting page offers a pinned, private agent setup, independent of template settings', async () => {
+  const markup = readFileSync(new URL('../apps/web/index.html', import.meta.url), 'utf8');
+  for (const source of [
+    'https://github.com/Golps/WatchSesh',
+    'https://gitlab.com/example/watch',
+    '',
+  ]) {
+    const transform = seoPlugin('', source).transformIndexHtml;
     assert.ok(typeof transform === 'function');
     const result = await transform(markup, { path: '/index.html', filename: 'index.html' });
     assert.ok(typeof result === 'string');
     const page = renderSeo(result, '/host', false, '');
     assert.match(page, /<section id="host"[^>]*aria-labelledby="host-title">/);
-    const prompt = page.match(/<textarea id="host-prompt"[^>]*>([\s\S]*?)<\/textarea>/)?.[1];
-    assert.ok(prompt !== undefined);
-    if (repository) {
-      const deploy = 'https://deploy.workers.cloudflare.com/?url=' + encodeURIComponent(source);
-      assert.ok(page.includes(`data-deploy href="${deploy}"`));
-      assert.ok(prompt.includes(source) && prompt.includes(deploy));
-      assert.match(prompt, /SERVICE_ADMIN_KEY/);
-      assert.match(prompt, /Never ask me to share passwords/);
-      assert.match(prompt, /open \/owner/);
-      assert.match(prompt, /room password/);
-      assert.ok(page.includes(`data-source href="${source}"`));
-      assert.match(page, /<details id="host-walkthrough" data-template-copy>/);
-      assert.match(page, /<details id="host-local">/);
-      assert.doesNotMatch(page, /data-host-start hidden/);
-    } else {
-      assert.equal(prompt, '');
-      assert.match(page, /data-host-start hidden/);
-      assert.doesNotMatch(page, /data-deploy href/);
-      assert.match(page, /<details id="host-local" open>/);
-    }
+    assert.doesNotMatch(
+      page,
+      /href="https:\/\/(?:github|gitlab)|deploy\.workers\.cloudflare\.com|data-deploy|id="deploy-host"/i,
+    );
+    assert.match(page, /id="start-host"/);
+    const prompt = page.match(/<textarea\s+id="host-prompt"[^>]*>([\s\S]*?)<\/textarea>/)?.[1];
+    assert.ok(prompt);
+    assert.ok(!result.includes('The build can read it'));
+    assert.doesNotMatch(page, /direct-command|Other hosting options|Host Your Own Review Setup/);
+    assert.match(page, /id="guest-join"[^>]*href="\/join"/);
+    assert.match(page, /id="guest-install"[^>]*href="\/install"/);
+    assert.match(page, /free Cloudflare account and an AI agent/);
+    assert.doesNotMatch(page, /New setup is paused|See host setup|private GitHub repository/);
+    const raw = readFileSync(new URL('../apps/web/host-setup.txt', import.meta.url), 'utf8').trim();
+    assert.equal(
+      prompt,
+      raw.replaceAll('&', '&amp;').replaceAll('"', '&quot;').replaceAll('<', '&lt;'),
+    );
+    assert.doesNotMatch(
+      raw,
+      /wrangler secret put|pnpm run deploy --name|deploy\.workers\.cloudflare|Cloudflare Builds/i,
+    );
+    if (source) assert.ok(result.includes('href="' + source + '"'));
+    for (const part of [
+      'v1.4.0',
+      '35d43e0590462fcea7e6c804f169a437d06ddf5c',
+      'c71900b6784f20160ce328c67a6d8f3f97082172',
+      'https://github.com/Golps/WatchSesh.git',
+      'Cloudflare Free',
+      'https://dash.cloudflare.com/?to=/:account/workers-and-pages',
+      'Account details → Subdomain',
+      'Never register or change an account address for me',
+      'Repeat the read-only checks on the same account',
+      'account-owned token',
+      'Workers Scripts Edit',
+      'edit ALL Workers',
+      'Never ask for secrets in chat',
+      'revoke only the new token',
+      'SERVICE_ADMIN_KEY',
+      'reconcile',
+      '/api/instance',
+      '/downloads/build.json',
+      '/owner#first-room',
+      '/install#host',
+      'full invite',
+      'rejoins the same room',
+    ])
+      assert.ok(raw.includes(part), part);
+    const dev = await transform(markup, {
+      path: '/index.html',
+      originalUrl: '/host?test=never-include-this',
+      filename: 'index.html',
+    });
+    assert.ok(
+      typeof dev === 'string' && dev.includes(prompt) && !dev.includes('never-include-this'),
+    );
   }
+  const readme = readFileSync(new URL('../README.md', import.meta.url), 'utf8');
+  const guide = readFileSync(new URL('../docs/self-hosting.md', import.meta.url), 'utf8');
+  assert.match(
+    readme,
+    /deploy\.workers\.cloudflare\.com\/\?url=https%3A%2F%2Fgithub\.com%2FGolps%2FWatchSesh/,
+  );
+  for (const doc of [readme, guide]) {
+    assert.match(doc, /Copy AI setup prompt/);
+    assert.doesNotMatch(
+      doc,
+      /Set up my site|published guided command|copies the same pinned command/,
+    );
+  }
+  assert.match(guide, /every Worker in that account/);
+  assert.match(guide, /GitHub or GitLab/);
+  assert.match(guide, /## Manual deployment and local development/);
 });

@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { readFile, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import type { Plugin } from 'vite';
@@ -29,7 +30,7 @@ const PAGES = {
   '/host': {
     view: 'host',
     title: 'Host your own — WatchSesh',
-    description: 'Set up WatchSesh in your own Cloudflare account and invite your friends.',
+    description: 'Check what you need to host a movie night or join a friend with an invite link.',
   },
   '/owner': {
     view: 'owner',
@@ -63,6 +64,7 @@ export function renderSeo(
   path: PagePath,
   indexable: boolean,
   origin: string,
+  staticSite = false,
 ): string {
   const page = PAGES[path];
   const image = path === '/join' ? INVITE_IMAGE : SOCIAL_IMAGE;
@@ -135,7 +137,15 @@ export function renderSeo(
       return view === page.view ? clean : clean.replace(/>$/, ' hidden>');
     });
   }
-  return result;
+  if (path === '/host') {
+    result = result
+      .replace(/<a data-source\b[^>]*>[^<]*<\/a>/, '')
+      .replace(
+        /(<textarea\s+id="host-prompt"[^>]*>)[\s\S]*?<\/textarea>/,
+        (_, tag) => tag + escape(SETUP_PROMPT) + '</textarea>',
+      );
+  }
+  return staticSite ? publicMarkup(result) : result;
 }
 
 export function seoArtifacts(indexable: boolean, headers: string, origin: string) {
@@ -151,58 +161,47 @@ export function seoArtifacts(indexable: boolean, headers: string, origin: string
   };
 }
 
-// Use the same validated public links as the setup page. Never include runtime URLs or account data.
-function setupPrompt(repository: string, deploy: string): string {
-  return `Help me set up my own WatchSesh site on Cloudflare. Guide me one step at a time in plain language. Wait for me to finish each step.
-
-Use the WatchSesh template at ${repository} and its docs/self-hosting.md guide. Give me this setup link so I can open it myself:
-${deploy}
-
-Walk me through signing in to Cloudflare, connecting GitHub or GitLab, naming a new site and keeping the project at the repository root. I will sign in, authorize access and confirm deployment myself. Leave paid upgrades and optional voice and video calls off.
-
-For SERVICE_ADMIN_KEY, remind me to generate and save 32 random letters and numbers in my password manager and paste it directly into Cloudflare. Never ask me to share passwords, tokens, sign-in codes or screenshots of secrets.
-
-Once deployed, help me bookmark my new HTTPS address, open /owner on that site and enter my saved key privately. Walk me through creating a room, connecting my video first and sending the invite link to friends. If I choose a room password, remind me to share it privately with guests and keep the dashboard key to myself. If a step fails, ask for the error with private details removed.`;
+// The dedicated static build offers no pairable instance or public dashboard.
+function publicMarkup(html: string): string {
+  return html
+    .replace(/<a\b[^>]*\bhref="\/owner"[^>]*>[\s\S]*?<\/a\s*>/g, '')
+    .replace(
+      /<section id="owner"[^>]*>[\s\S]*?<\/section>\s*(?=<!-- Start \/ join -->|<section id="setup")/,
+      '<section id="owner" hidden></section>',
+    );
 }
 
-export function seoPlugin(origin: string, repository = ''): Plugin {
+// Embed a reviewed, self-contained prompt on /host only. Never interpolate the visitor's URL.
+const SETUP_PROMPT = readFileSync(new URL('./host-setup.txt', import.meta.url), 'utf8').trim();
+
+export function seoPlugin(origin: string, repository = '', staticSite = false): Plugin {
   const indexable = process.env.WATCHSESH_INDEXABLE !== 'false';
   return {
     name: 'watchsesh-seo',
-    transformIndexHtml(html, { path }) {
+    transformIndexHtml(html, { path, originalUrl }) {
       // The embedded demo frames already declare their own titles and noindex.
       if (path.startsWith('/demo/')) return html;
-      // Keep the setup guide usable even if the app script never loads. The repository
-      // was validated in vite.config.ts. Builds without a template show the manual guide.
       if (repository) {
-        const deploy =
-          'https://deploy.workers.cloudflare.com/?url=' + encodeURIComponent(repository);
-        html = html
-          .replace(/(data-host-start|data-template-copy)(?:="")?\s+hidden(?:="")?/g, '$1')
-          .replace(/data-deploy(?:="")?/, `data-deploy href="${deploy}"`)
-          .replace(
-            /data-source(?:="")?\s+hidden(?:="")?/,
-            `data-source href="${escape(repository)}"`,
-          )
-          .replace(
-            /(<textarea id="host-prompt"[^>]*>)/,
-            `$1${escape(setupPrompt(repository, deploy))}`,
-          )
-          .replace(/id="host-local"\s+open(?:="")?/, 'id="host-local"');
+        html = html.replace(
+          /data-source(?:="")?\s+hidden(?:="")?/,
+          `data-source href="${escape(repository)}"`,
+        );
       }
-      return renderSeo(html, '/', indexable, origin);
+      const host = /^\/host\/?(?:[?#]|$)/.test(originalUrl ?? path);
+      return renderSeo(html, host ? '/host' : '/', indexable, origin, staticSite);
     },
     async writeBundle(options) {
       const output = resolve(options.dir ?? 'dist');
       const html = await readFile(resolve(output, 'index.html'), 'utf8');
       for (const path of ['/install', '/privacy', '/errors', '/join', '/host', '/owner'] as const) {
+        if (staticSite && path === '/owner') continue;
         await writeFile(
           resolve(output, `${path.slice(1)}.html`),
-          renderSeo(html, path, indexable, origin),
+          renderSeo(html, path, indexable, origin, staticSite),
         );
       }
       let headers = await readFile('public/_headers', 'utf8');
-      const sockets = origin ? origin.replace(/^http/, 'ws') : '';
+      const sockets = origin && !staticSite ? origin.replace(/^http/, 'ws') : '';
       headers = headers.replace(' __INSTANCE_WEBSOCKET__', sockets ? ` ${sockets}` : '');
       const artifacts = seoArtifacts(indexable, headers, origin);
       await Promise.all([
