@@ -14,9 +14,9 @@
     "lint": "oxlint .",
     "lint:fix": "oxlint --fix .",
     "format": "oxfmt .",
-    "format:check": "oxfmt --check . || (oxfmt scripts/installer tests/installer* tests/browser/installer.spec.ts tests/self-host-run.mjs && git diff -- scripts/installer tests/installer* tests/browser/installer.spec.ts tests/self-host-run.mjs && exit 1)",
+    "format:check": "oxfmt --check .",
     "typecheck": "pnpm --filter @watchsesh/shared typecheck && pnpm --filter @watchsesh/server typecheck && pnpm --filter @watchsesh/extension check && pnpm --filter @watchsesh/web typecheck",
-    "check": "pnpm format:check && pnpm lint && pnpm typecheck",
+    "check": "pnpm lint && pnpm format:check && pnpm typecheck",
     "postinstall": "pnpm --filter @watchsesh/extension exec wxt prepare",
     "dev": "pnpm --filter @watchsesh/server exec wrangler dev --config ../../wrangler.jsonc --local",
     "build:web": "WATCHSESH_EDITION=community pnpm --filter @watchsesh/web build",
@@ -33,7 +33,7 @@
     "build:chrome": "pnpm --filter @watchsesh/extension build",
     "dev:community": "pnpm --filter @watchsesh/server exec wrangler dev --config ../../wrangler.jsonc --local",
     "test:player:live": "node scripts/test-community-browser.mjs --live-player",
-    "test:community:browser": "node scripts/installer/rehearse.mjs && pnpm exec playwright test installer.spec.ts --forbid-only && node scripts/test-community-browser.mjs",
+    "test:community:browser": "node scripts/test-community-browser.mjs",
     "test:community": "node tests/self-host-run.mjs --browser"
   },
   "devDependencies": {

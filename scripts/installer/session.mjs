@@ -86,10 +86,10 @@ export function session(config, release, send = fetch, pause = wait) {
         change('blocked', 'This address or site already exists or changed. We left it alone.');
         await forget();
       } else if (fallback === 'retry') {
-        const message = plan.submitted
+        const detail = plan.submitted
           ? 'Cloudflare has not confirmed the version. Retry only checks the original request. If it is still missing, check Workers & Pages.'
           : 'Setup was interrupted. Retry checks what Cloudflare already saved.';
-        change('retry', message);
+        change('retry', detail);
       } else if (fallback === 'checking') {
         change('checking', 'The site has not answered all checks yet. Check again in a moment.');
       } else {
