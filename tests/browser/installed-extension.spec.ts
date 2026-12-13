@@ -184,7 +184,7 @@ test('three installed viewers create, join, seek and recover from an ad', async 
     await viewers[0]!.video
       .getByRole('button', { name: 'Watch together', exact: true })
       .click({ timeout: 10_000 });
-    await hostCurrentVideo(viewers[0]!.video, 'Viewer 1');
+    const lobby = await hostCurrentVideo(viewers[0]!.video, 'Viewer 1');
     await expect.poll(async () => (await room(0))?.code, { timeout: 40_000 }).toBeTruthy();
     const code = (await room(0))!.code;
     // A solo host can play through their own ad. The second viewer must wait
@@ -440,6 +440,11 @@ test('three installed viewers create, join, seek and recover from an ad', async 
       .poll(() => viewers[2]!.video.locator('video').evaluate((v: HTMLVideoElement) => v.paused))
       .toBe(true);
     expect((await room(0))!.members.some((m) => m.wait === 'buffering')).toBe(true);
+    // The lobby still offers Pause while the movie waits to restart automatically.
+    const toggle = lobby.locator('[data-control="toggle"]');
+    await expect(lobby.locator('#playback-label')).toHaveText('Waiting');
+    await expect(toggle).toHaveAccessibleName('Pause for everyone');
+    await expect(toggle.locator('.when-playing')).toHaveCSS('opacity', '1');
     // Start the recovery clock when the delayed movie can actually play.
     await guestDecoder.evaluate((video: HTMLVideoElement) => {
       video.addEventListener(
@@ -536,6 +541,32 @@ test('three installed viewers create, join, seek and recover from an ad', async 
     await viewers[0]!.video.getByRole('button', { name: 'Play', exact: true }).click();
     await expect.poll(async () => (await room(1))?.timeline.rate).toBe(1);
     await expect.poll(guestClock, { timeout: 10_000 }).toBeGreaterThan(3.5);
+    // This time the host cancels an automatic restart through the actual lobby.
+    // Clearing the ad must leave the held position paused until an explicit Play.
+    await otherAd.evaluate((el) => el.classList.add('ad-showing'));
+    await expect.poll(waits, { timeout: 10_000 }).toEqual(['', '', 'ad']);
+    const pending = (await room(0))!.timeline;
+    expect(pending.hold).toBe(true);
+    await lobby.bringToFront();
+    await expect(lobby.locator('#playback-label')).toHaveText('Waiting');
+    await lobby.getByRole('button', { name: 'Pause for everyone' }).click();
+    await expect
+      .poll(async () => (await room(0))!.timeline)
+      .toMatchObject({
+        seq: pending.seq + 1,
+        pos: pending.pos,
+        hold: false,
+        rate: 0,
+      });
+    await otherAd.evaluate((el) => el.classList.remove('ad-showing'));
+    await expect.poll(waits, { timeout: 10_000 }).toEqual(['', '', '']);
+    await expect(lobby.locator('#playback-label')).toHaveText('Paused');
+    await expect(toggle).toHaveAccessibleName('Play for everyone');
+    await expect(toggle.locator('.when-paused')).toHaveCSS('opacity', '1');
+    expect((await room(0))!.timeline.seq).toBe(pending.seq + 1);
+    await toggle.click();
+    await checkSpread('explicit resume after ad', 400, 15_000);
+    await viewers[0]!.video.bringToFront();
     for (const index of [2, 1]) {
       await send(index, 'sesh:leave', {});
       await expect.poll(async () => (await room(0))?.members.length).toBe(index);
