@@ -5,7 +5,11 @@
 
 ## Host a group or join a friend
 
-**Hosting?** The Deploy button opens Cloudflare’s setup form. Connect GitHub or GitLab. For `SERVICE_ADMIN_KEY`, generate and save a new password with 32–256 random letters and digits in your password manager. Open the address Cloudflare gives you and use that password in **Host dashboard** to create a room. Share its invite link with your friends. Playback and text chat use your account’s allowance. Calls are optional. [Self-hosting guide](docs/self-hosting.md)
+**Hosting?** The [browser installer](scripts/installer/README.md) is in private testing. **Host your own** also offers setup instructions for a local coding agent with existing Cloudflare access and private password input. Verify the destination before approving any change. [Agent-assisted setup](docs/self-hosting.md#agent-assisted-setup)
+
+**Already deployed?** Open `/install#host` on your own site to connect your browser, open the dashboard and create a room. Connect your player first. Only share the room invitation and any room password you set.
+
+**Developer setup.** The Deploy button below opens Cloudflare’s setup form. Connect GitHub or GitLab. For `SERVICE_ADMIN_KEY`, generate and save a new password with 32–256 random letters and digits in your password manager. Open the address Cloudflare gives you and use that password in **Host dashboard** to create a room. Share its invite link with your friends. Playback and text chat use your account’s allowance. Calls are optional. [Self-hosting guide](docs/self-hosting.md)
 
 [![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https%3A%2F%2Fgithub.com%2FGolps%2FWatchSesh)
 

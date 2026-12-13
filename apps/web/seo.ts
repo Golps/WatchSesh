@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import { readFile, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import type { Plugin } from 'vite';
@@ -63,6 +64,7 @@ export function renderSeo(
   path: PagePath,
   indexable: boolean,
   origin: string,
+  installerOrigin = '',
 ): string {
   const page = PAGES[path];
   const image = path === '/join' ? INVITE_IMAGE : SOCIAL_IMAGE;
@@ -135,6 +137,15 @@ export function renderSeo(
       return view === page.view ? clean : clean.replace(/>$/, ' hidden>');
     });
   }
+  if (path === '/host') {
+    if (installerOrigin) result = installerEntry(result, installerOrigin);
+    result = result
+      .replace(/<a data-source\b[^>]*>[^<]*<\/a>/, '')
+      .replace(
+        /(<textarea\s+id="host-prompt"[^>]*>)[\s\S]*?<\/textarea>/,
+        (_, tag) => tag + escape(SETUP_PROMPT) + '</textarea>',
+      );
+  }
   return result;
 }
 
@@ -151,46 +162,75 @@ export function seoArtifacts(indexable: boolean, headers: string, origin: string
   };
 }
 
-// Use the same validated public links as the setup page. Never include runtime URLs or account data.
-function setupPrompt(repository: string, deploy: string): string {
-  return `Help me set up my own WatchSesh site on Cloudflare. Guide me one step at a time in plain language. Wait for me to finish each step.
-
-Use the WatchSesh template at ${repository} and its docs/self-hosting.md guide. Give me this setup link so I can open it myself:
-${deploy}
-
-Walk me through signing in to Cloudflare, connecting GitHub or GitLab, naming a new site and keeping the project at the repository root. I will sign in, authorize access and confirm deployment myself. Leave paid upgrades and optional voice and video calls off.
-
-For SERVICE_ADMIN_KEY, remind me to generate and save 32 random letters and numbers in my password manager and paste it directly into Cloudflare. Never ask me to share passwords, tokens, sign-in codes or screenshots of secrets.
-
-Once deployed, help me bookmark my new HTTPS address, open /owner on that site and enter my saved key privately. Walk me through creating a room, connecting my video first and sending the invite link to friends. If I choose a room password, remind me to share it privately with guests and keep the dashboard key to myself. If a step fails, ask for the error with private details removed.`;
+// Only the isolated build or rehearsal server may inject this route. No visitor
+// input, account, invite or dynamic "next" location is used to construct it.
+export function installerEntry(html: string, origin: string): string {
+  const url = new URL(origin);
+  if (url.origin !== origin || url.protocol !== 'https:' || url.hostname !== 'setup.watchsesh.test')
+    throw new Error('Requires an isolated HTTPS installer');
+  const marker = /<button\s+id="copy-host-prompt"/;
+  if (!marker.test(html) || html.includes('id="deploy-host"'))
+    throw new Error('Unexpected hosting template');
+  return html.replace(
+    marker,
+    (button) =>
+      '<a id="deploy-host" class="button button-accent" href="' +
+      url.href +
+      '" rel="noreferrer">Deploy with Cloudflare</a>' +
+      button,
+  );
 }
 
-export function seoPlugin(origin: string, repository = ''): Plugin {
+// Only a clean release checkout can supply a reproducible pin. Local previews
+// describe the checks but tell the agent to stop before using any authority.
+const git = (...args: string[]) =>
+  execFileSync('git', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
+function checkout(): string {
+  try {
+    const value = git('rev-parse', 'HEAD');
+    if (/^[0-9a-f]{40}$/.test(value) && !git('status', '--porcelain')) return value;
+  } catch {
+    // An exported source tree has no verified revision.
+  }
+  return '';
+}
+const pin = checkout();
+const SETUP_PROMPT = `Set up a new WatchSesh 1.4.0 site for me on Cloudflare Workers Free. Use plain language. I will approve the destination and sign in myself.
+${pin ? '' : 'This preview has no verified release pin. Stop now without signing in, building or making changes. Use the prompt from the released site.'}
+
+Check capabilities first. You need a local workspace with Git, Node.js 24 and pnpm 11.25.0, a previously authorized Cloudflare connection scoped to the account I choose, plus a local interactive tool with a masked prompt I control privately and no input or request logging. If any step is unavailable, stop before making changes. Tell me what is missing and the smallest safe next step, such as opening this prompt in a local coding agent. Never request or expose passwords, tokens, sign-in codes, private URLs or screenshots of secrets. Do not print credentials, put them in files or commands, or ask me to paste them in chat.
+
+Use the public Golps/WatchSesh repository linked in the footer of https://watchsesh.com/. Fetch that repository anonymously over HTTPS into a fresh directory. Require the exact public project name, no fork, and verify a clean detached checkout of commit ${pin || '[unavailable]'}. Verify that the commit belongs to the official published release. A development or unmerged commit is not eligible. Stop if the source or commit does not match. Review docs/self-hosting.md, scripts/installer/ and wrangler.jsonc there. Use only the pinned dependencies and repository Wrangler.
+
+Use an authorized connection with private browser sign-in I control. Explain any retained access before I sign in. Stop if it needs a new grant or a broader scope. No source hosting account or API token copying. Use read-only checks to confirm Workers Free, my account name and ID, its workers.dev address and the unused Worker name watchsesh. Check for another partial or existing installation before continuing. Pin CLOUDFLARE_ACCOUNT_ID to that verified account on every Cloudflare command. Stop if the target is unclear, an installation exists, rate limit IDs conflict or a paid service, billing, DNS or permission change is required. Leave voice and video calls off.
+
+If the account has no workers.dev address, pause without writing. Direct me to Workers & Pages at https://dash.cloudflare.com/?to=/:account/workers-and-pages in the same account. Have me check Your subdomain and choose a free first address myself only if Cloudflare prompts me. This address is shared across the account. Never register or change an account address for me. Do not use Change, create an application or buy a domain. If no setup option appears, stop and explain that I need a usable workers.dev address. After I confirm, repeat all read-only checks on the same account. Stop if its ID changed or the address is still unverified.
+
+Show me the verified account and ID, destination, planned changes and permissions. Wait for my explicit confirmation before any Cloudflare write.
+
+Build from the empty clean checkout with node scripts/installer/release.mjs ${pin || '[unavailable]'}. It runs pnpm install --frozen-lockfile, pnpm build and pnpm run deploy --dry-run. Verify the local bundle digest, pinned commit and version, the private community defaults, assets, three SQLite Durable Object classes and three distinct rate limits. Stop on any mismatch.
+
+Proceed only if a private local tool can use the reviewed install and verify functions in scripts/installer/cloudflare.mjs with a secure connection bound to the confirmed account and existing address. Have me generate and save a fresh 64-character random alphanumeric dashboard password in my password manager and enter it privately at the masked prompt. Require the tool to put that exact value into plan.password in memory after prepare() and before install(), as the SERVICE_ADMIN_KEY secret in the first version. Stop if it cannot do this privately. Never read my input in chat, expose it to the agent, put it in a shell command, log it or store it on disk. If a private input path is missing, stop before reserving anything. Never overwrite a Worker, deploy by name or run secret put. Reserve a new Worker once, then use only its verified immutable ID for the new version. If a request is interrupted, check for partial creation. Stop on a conflict or uncertain outcome. Never delete or create a second site.
+
+Verify the HTTPS site without redirects. Check /api/health, /api/instance for invite-only with calls off, /api/access for private mode, matching /api/extension/build and /downloads/build.json, all three ZIP hashes, /install, /join and /owner. Give me my verified personal link ending in /install#host. Explain how to end any setup-only access. Guide me through connecting the extension, opening the dashboard privately, creating a room, connecting my video first and copying only the room invite. Share any room password privately, never the dashboard password.`;
+
+export function seoPlugin(origin: string, repository = '', installerOrigin = ''): Plugin {
   const indexable = process.env.WATCHSESH_INDEXABLE !== 'false';
+  if (installerOrigin && (indexable || origin))
+    throw new Error('Installer rehearsal must use a private portable build');
   return {
     name: 'watchsesh-seo',
-    transformIndexHtml(html, { path }) {
+    transformIndexHtml(html, { path, originalUrl }) {
       // The embedded demo frames already declare their own titles and noindex.
       if (path.startsWith('/demo/')) return html;
-      // Keep the setup guide usable even if the app script never loads. The repository
-      // was validated in vite.config.ts. Builds without a template show the manual guide.
       if (repository) {
-        const deploy =
-          'https://deploy.workers.cloudflare.com/?url=' + encodeURIComponent(repository);
-        html = html
-          .replace(/(data-host-start|data-template-copy)(?:="")?\s+hidden(?:="")?/g, '$1')
-          .replace(/data-deploy(?:="")?/, `data-deploy href="${deploy}"`)
-          .replace(
-            /data-source(?:="")?\s+hidden(?:="")?/,
-            `data-source href="${escape(repository)}"`,
-          )
-          .replace(
-            /(<textarea id="host-prompt"[^>]*>)/,
-            `$1${escape(setupPrompt(repository, deploy))}`,
-          )
-          .replace(/id="host-local"\s+open(?:="")?/, 'id="host-local"');
+        html = html.replace(
+          /data-source(?:="")?\s+hidden(?:="")?/,
+          `data-source href="${escape(repository)}"`,
+        );
       }
-      return renderSeo(html, '/', indexable, origin);
+      const host = /^\/host\/?(?:[?#]|$)/.test(originalUrl ?? path);
+      return renderSeo(html, host ? '/host' : '/', indexable, origin, installerOrigin);
     },
     async writeBundle(options) {
       const output = resolve(options.dir ?? 'dist');
@@ -198,7 +238,7 @@ export function seoPlugin(origin: string, repository = ''): Plugin {
       for (const path of ['/install', '/privacy', '/errors', '/join', '/host', '/owner'] as const) {
         await writeFile(
           resolve(output, `${path.slice(1)}.html`),
-          renderSeo(html, path, indexable, origin),
+          renderSeo(html, path, indexable, origin, installerOrigin),
         );
       }
       let headers = await readFile('public/_headers', 'utf8');

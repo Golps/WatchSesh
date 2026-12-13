@@ -104,7 +104,7 @@ const stores = {
 };
 export default defineConfig({
   plugins: [
-    seoPlugin(origin, repository),
+    seoPlugin(origin, repository, process.env.WATCHSESH_INSTALLER_ORIGIN),
     demoStandIns(),
     svelte(),
     {

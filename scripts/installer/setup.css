@@ -1,0 +1,78 @@
+* {
+  box-sizing: border-box;
+}
+body {
+  padding: clamp(16px, 5vw, 64px);
+  margin: 0;
+  background: var(--paper);
+  color: var(--text);
+  font: var(--weight-reading) 1.1rem/1.45 var(--font-body);
+}
+main {
+  margin: auto;
+  padding: clamp(18px, 4vw, 36px);
+  max-width: 31rem;
+  background: var(--card);
+  border: 2px solid var(--edge);
+  border-radius: 24px;
+  box-shadow: 5px 6px var(--edge);
+  overflow-wrap: anywhere;
+}
+header {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  color: var(--muted);
+}
+h1 {
+  font: var(--weight-display) clamp(2rem, 6vw, 2.6rem) / 1.05 var(--font-display);
+}
+form {
+  display: grid;
+  gap: 16px;
+  margin-top: 16px;
+}
+a,
+button,
+input[name='address'] {
+  font: inherit;
+  display: block;
+  text-align: center;
+  text-decoration: none;
+  font-weight: 700;
+  padding: 10px 12px;
+  min-height: 48px;
+  border-radius: 14px;
+}
+input[name='address'] {
+  width: 100%;
+  text-align: left;
+  background: var(--field);
+  color: var(--text);
+  border: 2px solid var(--edge);
+  margin-block: 10px;
+}
+summary,
+label {
+  cursor: pointer;
+}
+summary {
+  padding-block: 12px;
+}
+code {
+  display: block;
+  padding: 12px;
+  background: var(--sunk);
+  user-select: all;
+  font-family: var(--font-mono);
+}
+.setup-url {
+  display: block;
+  font-size: 0.95rem;
+  user-select: all;
+  overflow-wrap: anywhere;
+}
+small {
+  display: block;
+  color: var(--muted);
+}
