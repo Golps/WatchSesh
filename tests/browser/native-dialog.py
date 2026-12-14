@@ -98,10 +98,11 @@ while time.monotonic() < deadline:
     require(len(buttons) <= 1, "More than one native permission dialog")
     if buttons:
         button = buttons[0]
-        require(button.get_n_actions() == 1, "Expected one permission button action")
-        name = button.get_action_name(0)
-        require(name in ("click", "press", "activate"), f"Unknown native button action {name!r}")
-        require(button.do_action(0), "Native button did not respond")
+        names = [button.get_action_name(i) for i in range(button.get_n_actions())]
+        clicks = [i for i, name in enumerate(names)
+                  if name in ("click", "press", "activate", "doDefault")]
+        require(len(clicks) == 1, f"Expected a single permission button click in {names!r}")
+        require(button.do_action(clicks[0]), "Native button did not respond")
         print(f"Native Chrome dialog: WatchSesh / {host} / {action}")
         break
     time.sleep(0.15)

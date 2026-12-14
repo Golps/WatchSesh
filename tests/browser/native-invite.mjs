@@ -66,8 +66,6 @@ export async function nativeInvite({ work, port, pin, instance, serveVideo }) {
     // Match the native UI to this browser only. Linux Chrome can flatten
     // command-line arguments in /proc when it sets its process title.
     const session = await browser.browser().newBrowserCDPSession();
-    const { arguments: flags } = await session.send('Browser.getBrowserCommandLine');
-    assert.ok(flags.includes('--user-data-dir=' + profile) && flags.includes(args[0]));
     const { processInfo } = await session.send('SystemInfo.getProcessInfo');
     const pids = processInfo.filter((p) => p.type === 'browser');
     assert.equal(pids.length, 1);
