@@ -41,7 +41,7 @@ If your account has no workers.dev address, use **Workers & Pages → Account de
 
 ## Developer setup using a connected repository
 
-For repository-backed updates, check the default branch and review the permissions before using the [Deploy to Cloudflare button in the README](../README.md#host-a-group-or-join-a-friend).
+For repository-backed updates, expand **Other ways to host on Cloudflare** in the [README](../README.md#for-developers). Check the default branch and permissions before using the deploy button.
 
 This developer route can request broad permissions. Stop if the intended account and source are unclear, if any unrelated site would be affected or if a new token would be created automatically.
 
