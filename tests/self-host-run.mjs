@@ -56,6 +56,7 @@ async function runSuite(browser) {
         'playwright',
         'test',
         'community-site.spec.ts',
+        'official-invites.spec.ts',
         'showcase.spec.ts',
         'public-site.spec.ts',
       ]);

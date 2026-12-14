@@ -116,6 +116,7 @@ test('hosts can preview and copy the exact setup by keyboard without moving the 
   expect(content).toContain('35d43e0590462fcea7e6c804f169a437d06ddf5c');
   expect(content).toContain('c71900b6784f20160ce328c67a6d8f3f97082172');
   expect(content).toContain('v1.4.0');
+  expect(content).toContain('on Mac or Linux with a clean POSIX shell');
   expect(content).toContain('/install#host');
   expect(content).not.toMatch(
     /private-test|ABC234DEFG|127\.0\.0\.1|localhost|gitlab|scripts\/installer/i,
@@ -140,7 +141,12 @@ test('hosts can preview and copy the exact setup by keyboard without moving the 
     await page.keyboard.press('Enter');
     await expect(dialog).toBeVisible();
     await expect(dialog.getByRole('heading')).toBeFocused();
-    await expect(dialog).toContainText('Mac or Linux and accept private input');
+    await expect(dialog).toContainText(
+      'Your site runs on Cloudflare, even when your computer is off.',
+    );
+    await expect(dialog).toContainText('Open your link on a computer');
+    await expect(dialog.getByText('Setup requirements and AI prompt')).toBeVisible();
+    expect(await dialog.innerText()).not.toMatch(/Mac or Linux|POSIX|PowerShell|WSL/);
     await expect(dialog).toContainText('approve temporary access');
     await expect(dialog).toContainText('even if setup stops');
     await expect(dialog).toContainText('edit all Workers');
@@ -150,6 +156,7 @@ test('hosts can preview and copy the exact setup by keyboard without moving the 
     await expect(prompt).toBeHidden();
     await dialog.locator('summary').press('Enter');
     await expect(prompt).toBeVisible();
+    await expect(dialog).toContainText('enter passwords privately');
     await page.keyboard.press('Escape');
     await expect(start).toBeFocused();
     await copy.press('Enter');

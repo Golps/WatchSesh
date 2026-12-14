@@ -10,7 +10,7 @@
 <p align="center">
   <a href="https://watchsesh.com/#inside">Try the demo</a> ·
   <a href="https://watchsesh.com/install">Get the extension</a><br>
-  <a href="https://watchsesh.com/join">Join a friend</a> ·
+  <a href="#join-a-friend">Join a friend</a> ·
   <a href="https://watchsesh.com/host">Host your own</a>
 </p>
 
@@ -27,15 +27,19 @@ The demo uses the extension’s chat and call controls with fictional participan
 
 ### Join a friend
 
-1. [Install the desktop extension](https://watchsesh.com/install) to watch in sync. If you’re only here to chat, just open the invite in your browser.
-2. Open your friend’s **full invite link** or paste it into [Join a room](https://watchsesh.com/join). Check the site address. A short code only works on the host’s own site.
-3. [Connect the extension](#connect-the-extension) to that site and return to your invite. Enter a display name and room password if prompted.
+[WatchSesh.com](https://watchsesh.com/) is where you get the extension or set up your own site. **Start with the full invite link your friend sent you.** It identifies both the server and the room. Guests don’t need a WatchSesh, Cloudflare or GitHub account. Each viewer needs access to the video.
 
-Guests don’t need a WatchSesh, Cloudflare or GitHub account. Each viewer needs access to the video. You can chat on a phone and open the same invite on a computer to watch in sync.
+1. Open the invite on a computer. Already connected to that host? WatchSesh opens the video or asks for the room password.
+2. Otherwise, keep the invite open while you [install and connect the extension](#connect-the-extension). Check that the address matches the invite before allowing access.
+3. Open the same invite again if needed. Use the extension beside the video to chat and control playback.
+
+**On a phone**, choose **Copy invite link** on a WatchSesh.com invitation and send it to your computer. Guests join and chat on WatchSesh.com through the desktop extension.
+
+**On a friend’s independent site**, follow the link to their address. Existing 1.4.0 servers and new sites created with **Copy AI setup prompt** still offer browser chat, including on phones, and accept short codes on the host’s own site. Use the extension for synced video. [What changes for guests](docs/release-notes.md)
 
 ### Set up your own site
 
-Use a **free Cloudflare account** and a **trusted AI agent** that can run commands on Mac or Linux and accept private input. The agent builds the [v1.4.0 source](https://github.com/Golps/WatchSesh/releases/tag/v1.4.0) without a GitHub login and deploys it directly into your account.
+You’ll need a **free Cloudflare account** and a **trusted AI agent** that can run the [setup](docs/self-hosting.md#guided-setup) and let you enter passwords privately. The agent builds the [v1.4.0 source](https://github.com/Golps/WatchSesh/releases/tag/v1.4.0) without a GitHub login. Cloudflare hosts your site, so you can turn off the setup computer.
 
 > **Before you approve access**, verify that the temporary token grants only **Workers Scripts Edit** in the chosen account for at most one hour. It can edit **every Worker in that account**. Confirm that the agent revokes it even if setup stops. [Permissions and recovery](docs/self-hosting.md#agent-assisted-setup)
 
@@ -52,9 +56,11 @@ Use **Host dashboard** at `/owner` on **your own site**. Enter your saved passwo
 3. Choose **Copy invite link**. Share any room password separately. Never share your dashboard password.
 
 <p align="center">
-  <a href="https://watchsesh.com/host"><img src="docs/screenshots/host-or-join.webp" width="36%" alt="Host or join on a phone, with the AI setup prompt and a separate guest link"></a>
-  <a href="https://watchsesh.com/join"><img src="docs/screenshots/join-invite.webp" width="36%" alt="Join on a phone with a display name and full invite link for browser chat"></a>
+  <a href="https://watchsesh.com/host"><img src="docs/screenshots/host-or-join.webp" width="36%" alt="WatchSesh.com on a phone with separate choices to copy the host setup prompt or get the extension"></a>
+  <a href="#join-a-friend"><img src="docs/screenshots/join-invite.webp" width="36%" alt="A WatchSesh.com invitation on a phone offers Copy invite link to continue on a computer"></a>
 </p>
+
+_WatchSesh.com on a phone. The hosting page is on the left. A guest’s full invite opens the screen on the right._
 
 ## Connect the extension
 
@@ -64,13 +70,13 @@ Download the **1.4.0 ZIP** for your browser from the [install page](https://watc
 - **Firefox 128+** — Open `about:debugging`, choose **This Firefox → Load Temporary Add-on** and select the Firefox ZIP. Repeat after restarting Firefox.
 - **Safari 18.4+ on Mac** — Enable web developer features in **Settings → Advanced**. In **Settings → Developer**, choose **Add Temporary Extension** and select the Safari ZIP. Repeat after quitting Safari or after 24 hours, whichever comes first.
 
-With your setup link or invitation open, click WatchSesh in the browser toolbar. Paste the full link if the field is blank. Check that the displayed site matches the link, choose **Connect to host** and allow access to that site. Return to the invite or choose **Check connection** on the setup page.
+With your setup link or invitation open, click WatchSesh in the browser toolbar. If **Host or invite link** is blank, paste the full link. Check the displayed site, choose **Connect to host** and allow access to that site. Return to the invite or choose **Check connection** on the setup page. If you cancel, keep the link and retry from the toolbar when ready.
 
 <p align="center">
   <img src="docs/screenshots/connect-to-host.webp" width="360" alt="The WatchSesh extension confirms the example host movie-night.example before requesting access">
 </p>
 
-Switching sites? Leave your current room, then choose **Change host** in the extension. If playback doesn’t start, press play once in the video tab. [Installation help](docs/self-hosting.md#install-the-extension) · [Error codes](https://watchsesh.com/errors)
+Switching sites? Keep the new invite open and leave your current room. If WatchSesh still shows the old address, choose **Change host** and paste the new full invite. If playback doesn’t start, press play once in the video tab. [Installation help](docs/self-hosting.md#install-the-extension) · [Error codes](https://watchsesh.com/errors)
 
 ## What you can watch
 
@@ -82,7 +88,7 @@ Availability varies by region and plan. The [support matrix](docs/support-matrix
 
 ## Inside a room
 
-- **Room size.** Up to 10 people can watch together, including the host. The browser lobby has 10 separate chat spots. Everyone watching can control playback by default. The room host can restrict controls, set a room password or remove a participant.
+- **Room size.** Up to 10 people can watch together, including the host. Self-hosted sites with browser chat have 10 separate lobby spots. Everyone watching can control playback by default. The room host can restrict controls, set a room password or remove a participant.
 - **Voice and video** are optional. A new self-hosted site starts with playback and text chat. After the owner [sets up Cloudflare Realtime](docs/self-hosting.md#optional-voice-and-video), all ten players can join a call. Four video tiles fit on each page, and audio continues across pages.
 - **Room lifetime.** The room holds your seat for up to a minute after a disconnect. A new room waits 30 minutes for its first player. An empty room closes two minutes after the last player leaves. Rooms last at most 12 hours.
 - **Privacy.** Your movie streams directly from the provider. The host’s server can read chat and keeps the latest 50 messages until the room closes. [What WatchSesh stores and shares](PRIVACY.md)
