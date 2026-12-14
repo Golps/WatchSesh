@@ -187,6 +187,55 @@ test('an open or stale invite cannot evict someone or silently rejoin after Leav
   );
 });
 
+test('a delayed password request cannot replace a newer invite or carry over to it', async ({
+  page,
+}) => {
+  await page.goto(invite);
+  await page.evaluate(() => {
+    const root = document.documentElement;
+    function hold(event: MessageEvent) {
+      if (
+        event.source !== window ||
+        event.origin !== location.origin ||
+        event.data?.source !== 'watchsesh:site' ||
+        event.data.command?.do !== 'join'
+      )
+        return;
+      event.stopImmediatePropagation();
+      window.removeEventListener('message', hold, true);
+      root.dataset['pending'] = event.data.command.code;
+      window.addEventListener(
+        'finish-old-join',
+        () => {
+          window.postMessage(
+            {
+              source: 'watchsesh:extension',
+              id: event.data.id,
+              answer: { ok: false, code: 'J15' },
+            },
+            location.origin,
+          );
+        },
+        { once: true },
+      );
+    }
+    window.addEventListener('message', hold, true);
+  });
+  await bridge(page);
+  const root = page.locator('html');
+  await expect(root).toHaveAttribute('data-pending', 'ABC234DEFG');
+  await page.goto(official + '/join#room=' + other);
+  await expect(page.locator('.site-nav a[href^="/install"]')).toHaveAttribute(
+    'href',
+    '/install#room=' + other,
+  );
+  await page.evaluate(() => window.dispatchEvent(new Event('finish-old-join')));
+  await expect(page.locator('#invite-heading')).toHaveText('You’re in this room');
+  await expect(page.locator('#invite-password')).toBeHidden();
+  await expect(root).toHaveAttribute('data-joins', other + '/here/-/none');
+  await expect(page).toHaveURL(official + '/join#room=' + other);
+});
+
 test('a protected room requests only its password and clears each attempt', async ({ page }) => {
   await page.goto(invite);
   await bridge(page, ['J15', 'J15']);

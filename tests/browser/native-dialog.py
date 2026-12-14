@@ -73,13 +73,13 @@ def target(app):
         if sorted(n.get_name() for n in choices) != ["Allow", "Deny"]:
             continue
         observed.add("choices")
-        button = next(n for n in choices if n.get_name() == action)
-        if button.get_state_set().contains(Atspi.StateType.ENABLED):
-            yield button
+        if all(n.get_state_set().contains(Atspi.StateType.ENABLED) for n in choices):
+            yield next(n for n in choices if n.get_name() == action)
 
 
 deadline = time.monotonic() + 12
 observed = set()
+settled = None
 while time.monotonic() < deadline:
     try:
         desktop = Atspi.get_desktop(0)
@@ -97,14 +97,30 @@ while time.monotonic() < deadline:
     buttons = list(dict.fromkeys(buttons))
     require(len(buttons) <= 1, "More than one native permission dialog")
     if buttons:
+        # Wait until the dialog is stable and Chrome enables both choices.
+        if settled is None:
+            settled = time.monotonic()
+        if time.monotonic() - settled < 1:
+            time.sleep(0.15)
+            continue
         button = buttons[0]
         names = [button.get_action_name(i) for i in range(button.get_n_actions())]
         clicks = [i for i, name in enumerate(names)
                   if name in ("click", "press", "activate", "doDefault")]
         require(len(clicks) == 1, f"Expected a single permission button click in {names!r}")
         require(button.do_action(clicks[0]), "Native button did not respond")
+        for _ in range(30):
+            time.sleep(0.1)
+            try:
+                if not any(True for app in apps for _ in target(app)):
+                    break
+            except GLib.Error:
+                continue
+        else:
+            raise RuntimeError("Chrome's permission prompt did not close")
         print(f"Native Chrome dialog: WatchSesh / {host} / {action}")
         break
+    settled = None
     time.sleep(0.15)
 else:
     raise RuntimeError("No matching native prompt. Recognized: " + ", ".join(sorted(observed)))

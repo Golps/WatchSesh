@@ -106,7 +106,8 @@ export async function nativeInvite({ work, port, pin, instance, serveVideo }) {
       console.log(stdout.trim());
     }
     await decide('Deny');
-    await expect(current.getByRole('alert')).toContainText('Allow this host');
+    await expect(current.locator('form.pair button[type="submit"]')).toBeEnabled();
+    await expect(current.locator('form.pair [role="alert"]')).toContainText('Allow this host');
     assert.deepEqual(await permissions(), before);
     assert.ok(guest.url() === invite);
     assert.equal(instance.discoveries, 0);
