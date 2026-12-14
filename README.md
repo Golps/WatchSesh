@@ -9,7 +9,7 @@
 
 <p align="center">
   <a href="https://watchsesh.com/#inside">Try the demo</a> ·
-  <a href="https://watchsesh.com/install">Get the extension</a> ·
+  <a href="https://watchsesh.com/install">Get the extension</a><br>
   <a href="https://watchsesh.com/join">Join a friend</a> ·
   <a href="https://watchsesh.com/host">Host your own</a>
 </p>
