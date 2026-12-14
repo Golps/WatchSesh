@@ -23,6 +23,13 @@ import { fadeOut, placeTabIndicator, pop, shake, watchTabIndicator } from './mot
 import { RoomClient, type NewSesh } from './room-client';
 import { initThemeToggle } from './theme';
 import { initFaq } from './faq';
+import {
+  extensionGuests,
+  guestCopyPath,
+  guestGuide,
+  guestSetupPath,
+  hasRoom,
+} from './guest-invite';
 
 initFaq(document.getElementById('faq'));
 document.querySelector('.skip-link')?.addEventListener('click', (event) => {
@@ -122,8 +129,7 @@ let view: View = 'home';
 let mode: Mode = 'create';
 let issueRoom: IssueRoom | undefined;
 let selectedVideo: { url: string; pos: number; playing: boolean } | undefined;
-// A narrow desktop window can still install the extension. On phones and
-// tablets, lead with chat and keep the desktop instructions available.
+// A narrow desktop window can still install the extension.
 const mobile =
   /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent) ||
   (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
@@ -132,6 +138,7 @@ let sendingChat: RoomClient | null = null;
 let snapshot: RoomView | null = null;
 let extension: ExtensionStatus | null = null;
 let extensionChecked = false;
+let guest: ReturnType<typeof guestGuide> | undefined;
 let bridgeChecking: Promise<void> | null = null;
 let unread = 0;
 let noticeTimer: ReturnType<typeof setTimeout>;
@@ -806,11 +813,12 @@ function setupPath(): string {
   if (__STATIC_SITE__) return '/install';
   if (view === 'install') {
     if (hostSetup()) return '/install#host';
+    if (extensionGuests) return guestSetupPath();
     const room = plainRoomCode(new URLSearchParams(location.hash.slice(1)).get('room') ?? '');
     return room ? '/install#room=' + room : '/install';
   }
   if (view === 'owner' || (view === 'setup' && mode === 'create')) return '/install#host';
-  if (view === 'setup' || view === 'home') {
+  if (!extensionGuests && (view === 'setup' || view === 'home')) {
     const raw = input(view === 'setup' ? 'invite-code' : 'hero-join-code').value;
     if (raw.trim()) {
       try {
@@ -828,7 +836,7 @@ function setupPath(): string {
 // browser skip the download. Always ask before leaving the current site.
 for (const link of document.querySelectorAll<HTMLAnchorElement>('a[href="/install"]')) {
   link.addEventListener('click', (event) => {
-    if (view !== 'home' && (view !== 'setup' || mode !== 'join')) return;
+    if (extensionGuests || (view !== 'home' && (view !== 'setup' || mode !== 'join'))) return;
     const field = input(view === 'home' ? 'hero-join-code' : 'invite-code');
     if (!field.value.trim()) return;
     try {
@@ -853,24 +861,33 @@ function refreshSetupLinks(): void {
 function hostSetup(): boolean {
   return (
     !__STATIC_SITE__ &&
+    (!extensionGuests || /^\/install\/?$/.test(location.pathname)) &&
     location.hash === '#host' &&
     !new URLSearchParams(location.search).has('room')
   );
+}
+
+function copyUrl(): string {
+  return location.origin + (guest ? guestCopyPath() : setupPath());
 }
 
 function copySetupLink(kind: 'pair' | 'setup'): void {
   const manual = input('manual-' + kind + '-link');
   const status = element(kind === 'pair' ? 'install-status' : 'setup-copy-result');
   element('copy-' + kind + '-link').addEventListener('click', async () => {
-    const url = location.origin + setupPath();
+    const url = copyUrl();
     try {
       await navigator.clipboard.writeText(url);
-      if (url !== location.origin + setupPath()) return;
+      if (url !== copyUrl()) return;
       manual.hidden = true;
       status.textContent =
-        kind === 'pair' ? 'Link copied. Paste it into WatchSesh.' : 'Setup link copied.';
+        kind === 'pair'
+          ? 'Link copied. Paste it into WatchSesh.'
+          : guest && hasRoom()
+            ? 'Invite copied.'
+            : 'Setup link copied.';
     } catch {
-      if (url !== location.origin + setupPath()) return;
+      if (url !== copyUrl()) return;
       manual.value = url;
       manual.hidden = false;
       status.textContent = 'Copy the selected link.';
@@ -890,7 +907,7 @@ function showInstallPanel(next: InstallPanel, focus = false): void {
     if (id === next) button.setAttribute('aria-current', 'step');
     else button.removeAttribute('aria-current');
   }
-  element('install-chat').hidden = hostSetup() || next === 'install-join';
+  element('install-chat').hidden = extensionGuests || hostSetup() || next === 'install-join';
   const preview = element('setup-preview');
   if (next === 'install-browser') {
     element('setup-caption').textContent = 'Desktop browser';
@@ -910,6 +927,7 @@ function showInstallPanel(next: InstallPanel, focus = false): void {
 
 function updateInstallStatus(): void {
   if (view !== 'install') return;
+  if (guest) return guest.update(extension);
   // An unpaired community extension cannot answer the site. A download or
   // a click through the guide is never proof that the host is connected.
   const install = element('install');
@@ -972,8 +990,20 @@ function initInstallGuide(): void {
   const guestTitle = titleStart.textContent;
   copySetupLink('setup');
   copySetupLink('pair');
+  if (extensionGuests && !hostSetup()) {
+    guest = guestGuide({
+      mobile,
+      panel: (step) => showInstallPanel(step, install.contains(document.activeElement)),
+      check: async () => {
+        await checkExtension();
+        return extension;
+      },
+      join: (code, password) => joinInThisTab(code, undefined, password),
+    });
+  }
   function refreshInvite(): void {
     if (__STATIC_SITE__) {
+      element('install-chat').hidden = false;
       if (openInviteFromHash()) return;
       intro.textContent =
         location.hash === '#host'
@@ -984,8 +1014,12 @@ function initInstallGuide(): void {
       return;
     }
     const host = hostSetup();
-    const raw = new URLSearchParams(location.hash.slice(1)).get('room') ?? '';
-    const room = plainRoomCode(raw);
+    // A host keeps the existing dashboard setup. Don't reuse guest state or a
+    // pending password when an in-page link switches between these contexts.
+    if (extensionGuests && (guest ? host : !host)) {
+      location.reload();
+      return;
+    }
     refreshSetupLinks();
     for (const field of ['manual-pair-link', 'manual-setup-link']) {
       input(field).value = '';
@@ -993,6 +1027,9 @@ function initInstallGuide(): void {
     }
     element('install-status').textContent = '';
     element('setup-copy-result').textContent = '';
+    if (guest) return guest.refresh();
+    const raw = new URLSearchParams(location.hash.slice(1)).get('room') ?? '';
+    const room = plainRoomCode(raw);
     titleStart.textContent = host ? 'Set up your first ' : guestTitle;
     title.querySelector('span')!.textContent = host ? 'room.' : 'watch.';
     document.title = host
@@ -1050,7 +1087,7 @@ function initInstallGuide(): void {
     await checkExtension();
     if (extension && !extension.code && hostSetup()) location.assign(join.href);
   });
-  if (mobile) {
+  if (mobile && !guest) {
     element('install-guide').hidden = true;
     const reveal = element('show-desktop');
     reveal.hidden = false;
@@ -1088,8 +1125,13 @@ function initInstallGuide(): void {
       element('install-status').textContent = 'Checking connection…';
       await checkExtension();
       check.disabled = false;
-      if (install.dataset['found'] === 'true') showInstallPanel('install-join', true);
-      else if (!extension)
+      if (
+        install.dataset['found'] === 'true' &&
+        (!guest || /^\/install\/?$/.test(location.pathname))
+      ) {
+        element('install-status').textContent = '';
+        showInstallPanel('install-join', true);
+      } else if (!extension)
         element('install-status').textContent =
           'No response yet. Check the address in WatchSesh and allow access to this host. If you just connected, reload this page.';
     });
@@ -1131,7 +1173,7 @@ document.addEventListener('keydown', (event) => {
 
 element<HTMLFormElement>('hero-join').addEventListener('submit', (event) => {
   event.preventDefault();
-  if (view !== 'home' || reviewInvite.open) return;
+  if (extensionGuests || view !== 'home' || reviewInvite.open) return;
   const field = input('hero-join-code');
   try {
     const code = localInviteCode(field.value);
@@ -1151,6 +1193,7 @@ element<HTMLFormElement>('room-form').addEventListener('submit', async (event) =
   event.preventDefault();
   const submit = element<HTMLButtonElement>('submit-room');
   if (view !== 'setup' || submit.disabled || reviewInvite.open) return;
+  if (extensionGuests && mode === 'join') return;
   const name = input('member-name').value.trim();
   setFormError('');
   let code = '';
@@ -1456,6 +1499,13 @@ function filterErrorCodesFromHash(): void {
 const expiredInvite =
   'This site no longer hosts rooms. Ask your friend for a new invite link from their own site.';
 function openInviteFromHash(): boolean {
+  if (extensionGuests) {
+    if (!hasRoom()) return false;
+    // An old root invitation pasted into an open home tab needs the same
+    // install entry point as a fresh navigation. Reload without losing its hash.
+    location.reload();
+    return true;
+  }
   const room =
     new URLSearchParams(location.hash.slice(1)).get('room') ??
     new URL(location.href).searchParams.get('room');
@@ -1542,13 +1592,17 @@ async function joinInThisTab(code: string, name?: string, password?: string): Pr
   );
   if (!result.ok) throw new WatchSeshError(result.code);
   extension = result.status;
-  if (alreadyJoined) {
+  if (alreadyJoined && !extensionGuests) {
     goHome();
     notify('You’re already in this sesh. It’s playing in your connected video tab.');
   }
 }
 window.addEventListener('hashchange', () => {
   if (view === 'errors') return filterErrorCodesFromHash();
+  if (guest && view === 'install' && location.pathname === '/' && !hasRoom()) {
+    location.reload();
+    return;
+  }
   if (view === 'room' || view === 'loading' || view === 'install' || view === 'owner') return;
   if (openInviteFromHash()) return;
   const target = location.hash.slice(1);
@@ -1557,10 +1611,39 @@ window.addEventListener('hashchange', () => {
   element(target).scrollIntoView();
 });
 
+if (extensionGuests) {
+  // Remove the editable guest entry from the tab order and accessibility tree.
+  element('hero-join').closest('.hero-cta')!.remove();
+  element('home').querySelector<HTMLElement>('.hero-note')!.hidden = true;
+  element('official-note').hidden = false;
+  const cta = element<HTMLAnchorElement>('hero-secondary');
+  cta.href = '/install';
+  cta.textContent = 'Get the extension';
+  for (const link of document.querySelectorAll<HTMLAnchorElement>(
+    '.cta-band a, #ended a[href="/join"]',
+  )) {
+    link.href = '/install';
+    link.textContent = 'Get the extension';
+  }
+  element('guest-description').textContent =
+    'Install WatchSesh on a computer, then open your friend’s full invite link. No account needed.';
+  element<HTMLAnchorElement>('guest-join').href = '/install';
+  element('guest-join').querySelector('.guest-label')!.textContent = 'Get the extension';
+  element('invite-step').textContent =
+    'Friends open the link on a computer with WatchSesh installed.';
+  element('extension-answer').textContent =
+    'Yes. Join and chat with the extension in Chrome, Edge, Firefox or Safari on a computer. On a phone, copy your invite to open it on your computer.';
+  element('room-size-answer').textContent =
+    'Up to 10 people can watch together, including the host. If calls are enabled, you can hear everyone and see up to four cameras per page.';
+  element('lobby-help').hidden = true;
+} else {
+  element('hero-join').closest<HTMLElement>('.hero-cta')!.hidden = false;
+}
+
 if (/^\/host\/?$/.test(location.pathname)) {
   show('host', false);
   document.title = 'Host your own — WatchSesh';
-  if (mobile) {
+  if (mobile && !extensionGuests) {
     element('guest-description').textContent =
       'Open your invite to chat here. For synced video, use the extension on a computer. No account needed.';
   }
@@ -1649,7 +1732,10 @@ if (/^\/host\/?$/.test(location.pathname)) {
 } else if (location.pathname === '/privacy' || location.pathname === '/privacy/') {
   show('privacy', false);
   document.title = 'Privacy policy — WatchSesh';
-} else if (location.pathname === '/install' || location.pathname === '/install/') {
+} else if (
+  /^\/install\/?$/.test(location.pathname) ||
+  (extensionGuests && (/^\/join\/?$/.test(location.pathname) || hasRoom()))
+) {
   show('install', false);
   document.title = 'Set up the extension — WatchSesh';
   const requested = location.hash.slice(1);
@@ -1698,5 +1784,5 @@ if (/^\/host\/?$/.test(location.pathname)) {
     download.className = 'text-link';
   }
   initInstallGuide();
-  void checkExtension();
+  if (!guest) void checkExtension();
 } else if (!openInviteFromHash() && /^\/join\/?$/.test(location.pathname)) openSetup('join');

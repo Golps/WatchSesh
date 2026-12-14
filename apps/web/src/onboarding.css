@@ -1,4 +1,4 @@
-/* Desktop extension setup. This page also guides guests who only want chat. */
+/* Desktop extension setup. Independent servers also offer website chat. */
 #install {
   --setup-rule: 2px solid var(--edge);
   width: min(1030px, 90%);
@@ -467,5 +467,58 @@
   }
   #install .setup-copy {
     padding-inline: 15px;
+  }
+}
+
+#install #invite-message {
+  margin-inline: auto;
+}
+#invite-retry,
+#invite-retry .field {
+  width: 100%;
+}
+#invite-retry .field {
+  text-align: left;
+}
+#invite-retry button[type='submit'] {
+  margin-top: 0;
+}
+#invite-retry .field:not([hidden]) + button {
+  margin-top: 20px;
+}
+#install .guest-resume {
+  display: grid;
+  justify-items: center;
+  width: min(100%, 430px);
+  margin: 0 auto;
+  padding: 24px;
+  border: var(--setup-rule);
+  border-radius: 20px;
+  box-shadow: 4px 5px var(--edge);
+  background: var(--card);
+  text-wrap: balance;
+}
+#install .guest-resume .button {
+  margin-block: 12px 8px;
+}
+#official-note {
+  max-width: 42ch;
+  text-wrap: balance;
+}
+#official-note a {
+  display: inline-block;
+  color: var(--text);
+  text-underline-offset: 3px;
+  font-weight: 700;
+}
+@media (max-width: 700px) {
+  #official-note {
+    margin-inline: auto;
+  }
+  #official-note a {
+    display: block;
+    width: fit-content;
+    margin-inline: auto;
+    padding: 10px;
   }
 }

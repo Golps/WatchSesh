@@ -21,6 +21,7 @@ function upstream(req, instance) {
   return forward(target, { headers, method: req.method });
 }
 
+const native = process.argv[2] === '--native-invites';
 const livePlayer = process.argv[2] === '--live-player';
 const work = await mkdtemp(join(tmpdir(), 'watchsesh-browser-'));
 const archive = resolve('apps/web/dist/downloads/watchsesh-chrome.zip');
@@ -51,9 +52,20 @@ const instances = [];
 const sockets = [];
 let browser;
 let server;
-let testingBridge = true;
-const publicSite = livePlayer ? null : staticSite();
+let testingBridge = !native;
+const publicSite = livePlayer || native ? null : staticSite();
 try {
+  await runBrowserChecks();
+} finally {
+  await browser?.close();
+  await publicSite?.close();
+  if (server) await new Promise((done) => server.close(done));
+  for (const socket of sockets) socket.close();
+  await Promise.all(instances.map(({ harness }) => harness.close()));
+  await rm(work, { recursive: true, force: true });
+}
+
+async function runBrowserChecks() {
   const extension = join(work, 'extension');
   await mkdir(extension);
   execFileSync('unzip', ['-q', archive, '-d', extension]);
@@ -63,14 +75,16 @@ try {
   assert.ok(!manifest.host_permissions.includes('https://*/*'));
   // Browser chrome owns the permission dialog. Pre-grant only the two synthetic
   // origins in this disposable copy so the installed popup can run unattended.
-  const names = ['alpha.localhost', 'bravo.localhost'];
-  manifest.host_permissions.push(...names.map((name) => 'https://' + name + '/*'));
-  await writeFile(manifestPath, JSON.stringify(manifest));
+  const names = native ? ['watchsesh.com'] : ['alpha.localhost', 'bravo.localhost'];
+  if (!native) {
+    manifest.host_permissions.push(...names.map((name) => 'https://' + name + '/*'));
+    await writeFile(manifestPath, JSON.stringify(manifest));
+  }
   // Optional previous release. Keep the production archive untouched and
   // grant only the disposable test origin in its extracted copy too.
   const baseline = process.env.TEST_BASELINE_ZIP;
   const legacy = join(work, 'previous');
-  if (baseline && !livePlayer) {
+  if (baseline && !livePlayer && !native) {
     assert.equal(
       createHash('sha256')
         .update(await readFile(baseline))
@@ -131,6 +145,7 @@ try {
       hostname,
       owner,
       access: [],
+      discoveries: 0,
       sockets: [],
       target: null,
       code: null,
@@ -206,6 +221,7 @@ try {
         .end('<!doctype html><title>Local invite</title>');
       return;
     }
+    if (req.url === '/api/instance') instance.discoveries++;
     if (req.url === '/api/access') instance.access.push(req.headers['x-watchsesh-access'] ?? null);
     const out = upstream(req, instance);
     out.on('response', (reply) => {
@@ -251,6 +267,27 @@ try {
   server.listen(0, '127.0.0.1');
   await once(server, 'listening');
   const port = server.address().port;
+  if (native) {
+    const { nativeInvite } = await import('../tests/browser/native-invite.mjs');
+    return nativeInvite({
+      work,
+      port,
+      instance: instances[0],
+      pin: createHash('sha256')
+        .update(
+          new X509Certificate(await readFile(cert)).publicKey.export({
+            type: 'spki',
+            format: 'der',
+          }),
+        )
+        .digest('base64'),
+      async serveVideo(context) {
+        const player = PLAYERS.find((p) => p.id === 'youtube');
+        await servePlayer(context, player);
+        return player;
+      },
+    });
+  }
   const origins = names.map((name) => 'https://' + name + ':' + port);
   browser = await chromium.launchPersistentContext(join(work, 'profile'), {
     ...(process.env.TEST_CHROMIUM
@@ -465,11 +502,4 @@ try {
   assert.ok(stats.expected > 0, 'The installed-browser suites must execute.');
   assert.equal(stats.skipped, 0, 'Every selected regression must run.');
   assert.equal(stats.flaky, 0, 'A retry cannot qualify a regression for release.');
-} finally {
-  await browser?.close();
-  await publicSite?.close();
-  if (server) await new Promise((done) => server.close(done));
-  for (const socket of sockets) socket.close();
-  await Promise.all(instances.map(({ harness }) => harness.close()));
-  await rm(work, { recursive: true, force: true });
 }
