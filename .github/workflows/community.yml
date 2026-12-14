@@ -37,8 +37,13 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm build
       - run: pnpm exec playwright install --with-deps chromium
-      - run: pnpm test:community:browser
       - name: Check Chrome's native site permission in an isolated display
         run: |
           sudo apt-get install -y --no-install-recommends at-spi2-core gir1.2-atspi-2.0 python3-gi
-          ACCESSIBILITY_ENABLED=1 dbus-run-session -- xvfb-run -a node scripts/test-community-browser.mjs --native-invites
+          export ACCESSIBILITY_ENABLED=1 NO_AT_BRIDGE=0
+          dbus-run-session -- xvfb-run -a sh -ec '
+            gdbus call --session --dest org.a11y.Bus --object-path /org/a11y/bus \
+              --method org.freedesktop.DBus.Properties.Set org.a11y.Status IsEnabled "<true>"
+            node scripts/test-community-browser.mjs --native-invites
+          '
+      - run: pnpm test:community:browser

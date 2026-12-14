@@ -85,9 +85,11 @@ export async function nativeInvite({ work, port, pin, instance, serveVideo }) {
         };
       });
     const before = await permissions();
+    console.log('Testing native access in', browser.browser()?.version());
     assert.equal(before.host, null);
     assert.ok(!before.origins.includes(origin + '/*') && !before.origins.includes('https://*/*'));
     async function decide(action) {
+      await current.bringToFront();
       await current.getByRole('button', { name: 'Connect to host', exact: true }).click();
       const { stdout } = await run(
         '/usr/bin/python3',
