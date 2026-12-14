@@ -21,15 +21,15 @@
   </picture>
 </a>
 
-The [interactive demo](https://watchsesh.com/#inside) uses the extension’s chat and call controls with fictional participants. Try pausing, chatting or simulating a connection loss on desktop. Your camera and microphone stay off.
+The demo uses the extension’s chat and call controls with fictional participants. On desktop, try pausing the movie, sending a message or simulating a connection loss. Your camera and microphone stay off.
 
 ## Host a group or join a friend
 
 ### Join a friend
 
-1. [Install the desktop extension](https://watchsesh.com/install) to watch in sync. For chat only, skip the install and open the invite in your browser.
+1. [Install the desktop extension](https://watchsesh.com/install) to watch in sync. If you’re only here to chat, just open the invite in your browser.
 2. Open your friend’s **full invite link** or paste it into [Join a room](https://watchsesh.com/join). Check the site address. A short code only works on the host’s own site.
-3. [Connect the extension](#connect-the-extension) to that site. Return to the invite, choose a display name and enter the room password if asked.
+3. [Connect the extension](#connect-the-extension) to that site and return to your invite. Enter a display name and room password if prompted.
 
 Guests don’t need a WatchSesh, Cloudflare or GitHub account. Each viewer needs access to the video. You can chat on a phone and open the same invite on a computer to watch in sync.
 
@@ -41,11 +41,11 @@ Use a **free Cloudflare account** and a **trusted AI agent** that can run comman
 
 1. On [Host your own](https://watchsesh.com/host), choose **Copy AI setup prompt**. Paste the prompt into your agent.
 2. Sign in to Cloudflare yourself. Confirm the account and choose a `workers.dev` address if needed. Save a separate dashboard password in your password manager. Keep secrets out of chat.
-3. Bookmark the verified setup link ending in `/install#host`. Open it on your computer and [connect the extension](#connect-the-extension). Use the same link to reconnect later.
+3. Bookmark the verified setup link ending in `/install#host`. Open it on your computer and [connect the extension](#connect-the-extension). Reopen it to reconnect without deploying again.
 
 ### Create your first room
 
-Open **Host dashboard** at `/owner` on **your own site** and enter the dashboard password in **Owner key**. The dashboard on watchsesh.com is only for the operator of watchsesh.com.
+Use **Host dashboard** at `/owner` on **your own site**. Enter your saved password in **Owner key** and choose **Unlock**. The dashboard on watchsesh.com is for its operator and manages only that site’s rooms.
 
 1. Choose **Create first room** or **Create a room**. Enter your name, paste the video link and create the room.
 2. Open the video from the lobby and connect it **before inviting friends**. The first connected player gets the room’s host controls.
@@ -60,11 +60,9 @@ Open **Host dashboard** at `/owner` on **your own site** and enter the dashboard
 
 Download the **1.4.0 ZIP** for your browser from the [install page](https://watchsesh.com/install). GitHub’s source archives are for building the project. If you’re already connected to the right host, go straight to your invite.
 
-| Browser             | Installation                                                                                                                                                                                                                |
-| ------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Chrome or Edge 120+ | Unzip the Chrome download. At `chrome://extensions` or `edge://extensions`, turn on **Developer mode**, choose **Load unpacked** and select the folder containing `manifest.json`. Keep the folder in place.                |
-| Firefox 128+        | In `about:debugging#/runtime/this-firefox`, choose **Load Temporary Add-on** and select the Firefox ZIP. Repeat after restarting Firefox.                                                                                   |
-| Safari 18.4+ on Mac | Enable web developer features in **Settings → Advanced**. In **Settings → Developer**, choose **Add Temporary Extension** and select the Safari ZIP. Repeat after quitting Safari or after 24 hours, whichever comes first. |
+- **Chrome or Edge 120+** — Unzip the Chrome download. On `chrome://extensions` or `edge://extensions`, turn on **Developer mode**, choose **Load unpacked** and select the folder containing `manifest.json`. Keep the folder in place.
+- **Firefox 128+** — Open `about:debugging`, choose **This Firefox → Load Temporary Add-on** and select the Firefox ZIP. Repeat after restarting Firefox.
+- **Safari 18.4+ on Mac** — Enable web developer features in **Settings → Advanced**. In **Settings → Developer**, choose **Add Temporary Extension** and select the Safari ZIP. Repeat after quitting Safari or after 24 hours, whichever comes first.
 
 With your setup link or invitation open, click WatchSesh in the browser toolbar. Paste the full link if the field is blank. Check that the displayed site matches the link, choose **Connect to host** and allow access to that site. Return to the invite or choose **Check connection** on the setup page.
 
@@ -84,7 +82,7 @@ Availability varies by region and plan. The [support matrix](docs/support-matrix
 
 ## Inside a room
 
-- **Room size.** Up to 10 people can watch together, including the host. Another 10 can join the website chat. Everyone can control playback by default. The room host can restrict controls, set a room password or remove a participant.
+- **Room size.** Up to 10 people can watch together, including the host. The browser lobby has 10 separate chat spots. Everyone watching can control playback by default. The room host can restrict controls, set a room password or remove a participant.
 - **Voice and video** are optional. A new self-hosted site starts with playback and text chat. After the owner [sets up Cloudflare Realtime](docs/self-hosting.md#optional-voice-and-video), all ten players can join a call. Four video tiles fit on each page, and audio continues across pages.
 - **Room lifetime.** The room holds your seat for up to a minute after a disconnect. A new room waits 30 minutes for its first player. An empty room closes two minutes after the last player leaves. Rooms last at most 12 hours.
 - **Privacy.** Your movie streams directly from the provider. The host’s server can read chat and keeps the latest 50 messages until the room closes. [What WatchSesh stores and shares](PRIVACY.md)
@@ -96,7 +94,7 @@ Availability varies by region and plan. The [support matrix](docs/support-matrix
 
 The [local Wrangler helper](docs/self-hosting.md#optional-local-helper-for-developers) is experimental. A local build check alone doesn’t confirm a working deployment.
 
-The [repository setup](docs/self-hosting.md#developer-setup-using-a-connected-repository) below copies the default branch into your GitHub or GitLab account. This path still needs end-to-end verification. Review the source and permissions. Stop if the wizard would create a token automatically or request access outside your chosen account. Set `SERVICE_ADMIN_KEY` to a new random dashboard password of 32–256 letters and digits.
+The [Deploy to Cloudflare button](docs/self-hosting.md#developer-setup-using-a-connected-repository) below copies the default branch into your GitHub or GitLab account. This path still needs end-to-end verification. Review the source and permissions. Stop if the wizard would create a token automatically or request access outside your chosen account. Set `SERVICE_ADMIN_KEY` to a new random dashboard password of 32–256 letters and digits.
 
 [![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https%3A%2F%2Fgithub.com%2FGolps%2FWatchSesh)
 
