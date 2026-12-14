@@ -1,6 +1,10 @@
 # Run WatchSesh for your group
 
-One person hosts. Guests open their friend’s full invite or enter a room code on that friend’s site. Guests can chat on a phone or use the desktop extension to synchronize their own video. Only the person setting up the site needs a Cloudflare account.
+Only the person setting up the site needs a Cloudflare account. Share the full invite from your own site so your friends reach the right room.
+
+- **WatchSesh.com** offers extension downloads and host setup. Its own guest links open the desktop extension or guide guests through installation. A phone can copy the invite for a computer. The dashboard there belongs to the site operator.
+- **A new site from [Copy AI setup prompt](https://watchsesh.com/host)** uses the [published 1.4.0 source](https://github.com/Golps/WatchSesh/tree/35d43e0590462fcea7e6c804f169a437d06ddf5c). Its own address supports phone and desktop browser chat, short codes and extension playback.
+- **An existing self-hosted 1.4.0 site** keeps those same options. Your rooms, invitations and dashboard stay on your server. No upgrade is needed for the WatchSesh.com change.
 
 ## Guided setup
 
@@ -25,7 +29,7 @@ The local helper is experimental. A build check does not verify that a new site 
 
 Open your setup link on the computer you use for video. Add the extension for your browser, or go straight to **Connect** if installed. Confirm the exact site in the WatchSesh popup and grant access only there. A responding extension skips installation. If access is denied or an add-on expires, open the same setup link to reconnect.
 
-Open **Host dashboard**, unlock with your saved password and choose **Create first room**. Connect your video before copying the invitation so you get the host controls. Guests can join with your link, use a code on your site, or chat in a phone browser. Guests never need a hosting account. A code on another site can identify an entirely different room.
+On your own site, open **Host dashboard**, unlock with your saved password and choose **Create first room**. Connect your video before copying the invitation so you get the host controls. Guests can join with your link, use a code on your site, or chat in a phone browser. Guests never need a hosting account. A code on another site can identify an entirely different room.
 
 ### Interrupted setup
 
@@ -58,7 +62,13 @@ Check that you are on your own Worker’s `/owner` page. If the password is lost
 
 ## Install the extension
 
-A guest can enter the lobby and chat before installing the extension. To watch in sync, open the site’s install page for Chrome, Firefox, or Safari. In the extension, paste the host or room link and choose **Connect to host**. Check the displayed hostname and approve the browser’s request. Open the original invite again if your browser took you to a separate install page.
+Guests on a self-hosted 1.4.0 site can enter the browser lobby and chat before installing. Use the desktop extension for synchronized video on any host and for all guest chat on WatchSesh.com.
+
+Open the full invite on a computer. If WatchSesh already connects to this host, the invite can open the video directly. Otherwise, keep the invite open through installation. Click WatchSesh in the toolbar, paste the full invite if needed, check the displayed host and choose **Connect to host**. Allow access only to that site. Return to the original invite. Enter the room password if requested.
+
+![The Connect step on a WatchSesh.com guest invitation, showing Copy link and Check connection](screenshots/desktop-invite.webp)
+
+_The Connect step shows the host address. Use the real WatchSesh button in your browser toolbar to grant access._
 
 The install page offers a store link when the host configures a published listing. Choose the instructions for your desktop browser.
 
@@ -67,6 +77,14 @@ The install page offers a store link when the host configures a published listin
 - **Safari 18.4 or later on a Mac:** Under **Safari → Settings → Advanced**, enable **Show features for web developers**. Under **Developer**, choose **Add Temporary Extension** and select **watchsesh-safari.zip** directly from Downloads. Leave it zipped. If Safari expanded the ZIP, select the whole folder containing `manifest.json`. Safari removes a temporary extension when you quit or after 24 hours. [Apple’s installation guide](https://developer.apple.com/documentation/safariservices/running-your-safari-web-extension)
 
 For permanent installation from your own website, package WatchSesh as a macOS app. On a Mac with full Xcode, build the Safari resources, run `pnpm safari:wrapper`, and open the generated project. The publisher needs an Apple Developer Program membership to sign the app and its extension with Developer ID and notarize the app before distribution. Guests can then open the app once and enable WatchSesh in Safari settings. [Apple’s distribution guide](https://developer.apple.com/documentation/safariservices/distributing-your-safari-web-extension)
+
+### If an invitation won’t open
+
+- **On a phone** at WatchSesh.com, choose **Copy invite link** and send it privately to your computer. If copying is unavailable, select the full link shown and copy it manually. Keep the part starting with `#room=`.
+- **No response or cancelled permission.** Reopen the same invite. Open WatchSesh in the toolbar, verify the address and try **Connect to host** again. Use **Check connection** or reload the invite after granting access. You don’t need to deploy again.
+- **Already watching on another site.** Keep the new invitation open and leave the first room. In WatchSesh, check the new address. If the extension still shows the old one, choose **Change host** and paste the new full link. If you pasted the link into **Invite link or code**, choose **Connect to this host**. A short code alone cannot identify a different host.
+- **Wrong password, invalid or expired link.** Get the room password privately from the host. Never use the owner key. If the room ended or the link is incomplete, ask for a fresh full invite.
+- **Room full.** Wait for a seat and retry. The 1.4.0 extension may suggest website chat. That option is available on independent 1.4.0 sites only.
 
 ## Manual deployment and local development
 
@@ -85,7 +103,7 @@ If you install multiple independent copies in one Cloudflare account, give each 
 
 ## Room size and upgrades
 
-Each room has ten playback seats including the host. The first person to connect a player becomes the room host. Website chat has ten separate places. A disconnected viewer has up to a minute to reclaim their seat. A full room can still accept a website chat guest if the chat has space.
+Each room has ten playback seats including the host. The first person to connect a player becomes the room host. On self-hosted 1.4.0 sites, website chat has ten separate places. A disconnected viewer has up to a minute to reclaim their seat. Those sites can still accept a website chat guest when all playback seats are taken if chat has space.
 
 Upgrade the Worker and install the new extension on each viewer’s device to get the new capacity, call pages and room-specific playback controls. Older servers still admit four players. Downloading an extension does not upgrade a self-hosted server.
 

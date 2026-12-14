@@ -3,7 +3,7 @@
 | Browser                      | Build       | Needs                                                            | Verification                                                                                            |
 | ---------------------------- | ----------- | ---------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
 | Chrome / Chromium            | chrome-mv3  | Chrome 120+                                                      | Installed extension in Chromium on eight controlled players and a public YouTube video.                 |
-| Firefox                      | firefox-mv2 | Firefox 128+                                                     | Packaged extension. Signed-in playback and audio need a browser run.                                    |
+| Firefox                      | firefox-mv2 | Firefox 128+                                                     | Temporary ZIP install in Firefox 157 via WebDriver. Signed-in playback and audio still need testing.    |
 | Safari on macOS              | safari-mv2  | Safari 18+ with an app wrapper, or 18.4+ for a temporary install | Earlier user testing on Netflix. Recheck fullscreen and audio in the installed app after these changes. |
 | Edge                         | chrome-mv3  | Chromium 120+                                                    | Uses the Chromium package. An Edge-specific viewing session is pending.                                 |
 | Mobile and TV streaming apps | —           | —                                                                | Desktop browser extension only.                                                                         |
@@ -14,7 +14,9 @@ Netflix's player is not a public API and may change; when it can't be reached, W
 
 ## What the installed extension exercises
 
-The default browser suite runs the packaged extension in Chromium, a local room server and eight controlled watch pages. In both themes it compares the chat launcher with a native control, starts a room, enters and exits element fullscreen, clicks the adjacent native control, types spaces in chat, reopens chat with the keyboard and replaces the native control row. A catalog check requires a fixture for every supported service.
+The default browser suite runs the packaged extension in Chromium with test access to local hosts, a local room server and eight controlled watch pages. In both themes it compares the chat launcher with a native control, starts a room, enters and exits element fullscreen, clicks the adjacent native control, types spaces in chat, reopens chat with the keyboard and replaces the native control row. A catalog check requires a fixture for every supported service.
+
+These player tests use local host permissions in a disposable copy. The separate Linux CI check uses the unmodified Chrome ZIP and the native site permission prompt on a loopback copy of WatchSesh.com. It checks that denying access keeps the invite without joining, then tests connecting to that site and returning to the room after approval.
 
 Three installed viewers also join a running YouTube fixture, compare their decoded playback positions, seek, and recover from an ad. On the six early-access players, each fixture shows a visible ad indicator alongside an earlier hidden one. The room should wait, the extension should withhold the ad clock, and content should become readable again when the visible indicator disappears. The room and playback suites separately exercise uneven buffering, a suspended viewer, reconnects and departures.
 
