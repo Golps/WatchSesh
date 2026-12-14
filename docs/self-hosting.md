@@ -10,11 +10,13 @@ Only the person setting up the site needs a Cloudflare account. Share the full i
 
 Choose **Host your own → Copy AI setup prompt**. Paste it into a trusted agent with access to your computer and private sign-in and password entry. You need a free Cloudflare account. The agent downloads [v1.4.0](https://github.com/Golps/WatchSesh/releases/tag/v1.4.0) without a GitHub login and checks its source and build before sign-in. You approve the account and the new site. [Already set up? Continue to your first room.](#finish-your-first-room)
 
-The agent needs Git, Node 24 and pnpm 11.25.0 on a Mac or Linux environment. It checks the exact source commit and tree, builds locally and deploys one new, uniquely named Worker directly to your own workers.dev address. No WatchSesh installer service handles your credentials. Updates are separate. If the agent lacks a private input channel or cannot verify the account and permission, stop before creating anything.
+**Where setup runs.** The copied prompt uses a Mac or Linux workspace with a POSIX shell, Git, Node.js 24.22.1 and pnpm 11.25.0. This is where the agent builds WatchSesh. It verifies the source commit and tree and deploys one new, uniquely named Worker to your own workers.dev address. No WatchSesh installer service handles your credentials. Updates are separate. If the agent lacks a private input channel or cannot verify the account and permission, stop before creating anything.
+
+**Watching on Windows.** Once your site is ready, Cloudflare runs it even when the setup computer is off. On Windows, open your own dashboard or a friend’s invite in a [supported desktop browser](support-matrix.md) and [connect the extension](#install-the-extension) to watch. Guests never run setup. The setup commands are written for a POSIX shell. We haven’t verified guided setup or the optional helper in native PowerShell or Windows Subsystem for Linux (WSL).
 
 ### Optional local helper for developers
 
-Use a Mac or Linux computer with [Git](https://git-scm.com/downloads), [Node.js 24](https://nodejs.org/en/download) and [pnpm 11.25.0](https://pnpm.io/installation). Windows users can run these tools inside Linux via WSL. Keep one folder for the checkout. Git reads the public project anonymously. No Git hosting login, pasted Cloudflare token, WatchSesh installer service or running computer is needed after deployment.
+Use a Mac or Linux computer with [Git](https://git-scm.com/downloads), [Node.js 24](https://nodejs.org/en/download) and [pnpm 11.25.0](https://pnpm.io/installation). Keep one folder for the checkout. Git reads the public project anonymously. No Git hosting login, pasted Cloudflare token, WatchSesh installer service or running computer is needed after deployment.
 
 The local helper is experimental. A build check does not verify that a new site can be deployed.
 

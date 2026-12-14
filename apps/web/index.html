@@ -829,13 +829,16 @@
         <div id="direct-guide">
           <h2 id="direct-title" tabindex="-1">Host setup</h2>
           <p id="host-copy-status" role="status">Paste the prompt into your AI agent.</p>
-          <p>Your agent needs to run commands on Mac or Linux and accept private input.</p>
+          <p>Your site runs on Cloudflare, even when your computer is off.</p>
           <ol>
             <li>
               Sign in to Cloudflare yourself and approve temporary access for your chosen account.
             </li>
             <li>Your agent sets up WatchSesh and checks your personal link.</li>
-            <li>Open your link, connect the extension, then create a room and share the invite.</li>
+            <li>
+              Open your link on a computer, connect the extension, then create a room and share the
+              invite.
+            </li>
           </ol>
           <p id="direct-access">
             This access can edit all Workers in the account. Check that it’s removed, even if setup
@@ -845,7 +848,8 @@
             >Finish setup on this site</a
           >
           <details id="host-instructions">
-            <summary>Read the AI setup prompt</summary>
+            <summary>Setup requirements and AI prompt</summary>
+            <p>Use an agent that can run the setup and let you enter passwords privately.</p>
             <label for="host-prompt">Setup prompt for your agent</label>
             <textarea
               id="host-prompt"

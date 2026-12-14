@@ -39,7 +39,7 @@ The demo uses the extension’s chat and call controls with fictional participan
 
 ### Set up your own site
 
-Use a **free Cloudflare account** and a **trusted AI agent** that can run commands on Mac or Linux and accept private input. The agent builds the [v1.4.0 source](https://github.com/Golps/WatchSesh/releases/tag/v1.4.0) without a GitHub login and deploys it directly into your account.
+You’ll need a **free Cloudflare account** and a **trusted AI agent** that can run the [setup](docs/self-hosting.md#guided-setup) and let you enter passwords privately. The agent builds the [v1.4.0 source](https://github.com/Golps/WatchSesh/releases/tag/v1.4.0) without a GitHub login. Cloudflare hosts your site, so you can turn off the setup computer.
 
 > **Before you approve access**, verify that the temporary token grants only **Workers Scripts Edit** in the chosen account for at most one hour. It can edit **every Worker in that account**. Confirm that the agent revokes it even if setup stops. [Permissions and recovery](docs/self-hosting.md#agent-assisted-setup)
 
