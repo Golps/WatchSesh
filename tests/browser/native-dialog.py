@@ -1,6 +1,5 @@
 """Exercise only the native WatchSesh prompt in CI's private Xvfb/D-Bus session."""
 import os
-import pathlib
 import re
 import sys
 import time
@@ -17,29 +16,14 @@ def require(condition, message):
 
 
 # No default desktop, generic window targeting or keyboard shortcuts.
-action, profile, host = sys.argv[1:]
+action, pid, host = sys.argv[1:]
 require(os.environ.get("RUNNER_ENVIRONMENT") == "github-hosted", "Use an isolated hosted runner")
 require(os.environ.get("GITHUB_ACTIONS") == "true" and os.environ.get("DISPLAY", "").startswith(":"),
         "Expected the private CI display")
 require(action in ("Allow", "Deny") and host in ("watchsesh.com",),
         "Unexpected test decision or site")
-require(pathlib.Path(profile).parent.name.startswith("watchsesh-browser-"), "Test profile required")
+require(pid.isdecimal() and int(pid) > 1, "Expected the disposable browser PID")
 Atspi.init()
-
-
-def belongs_to_test(app):
-    try:
-        args = pathlib.Path(f"/proc/{app.get_process_id()}/cmdline").read_bytes().split(b"\0")
-        observed.add("application")
-        if f"--user-data-dir={profile}".encode() not in args:
-            return False
-        observed.add("test profile")
-        if not any(arg.startswith(b"--host-resolver-rules=MAP watchsesh.com:443 127.0.0.1:")
-                   for arg in args):
-            return False
-        return True
-    except (FileNotFoundError, PermissionError, GLib.Error):
-        return False
 
 
 def children(node):
@@ -84,6 +68,8 @@ def target(app):
         observed.add("exact site")
         choices = [n for n in nodes if n.get_role() == Atspi.Role.PUSH_BUTTON and visible(n)
                    and n.get_name() in ("Allow", "Deny")]
+        if choices:
+            observed.add("visible buttons")
         if sorted(n.get_name() for n in choices) != ["Allow", "Deny"]:
             continue
         observed.add("choices")
@@ -99,7 +85,7 @@ while time.monotonic() < deadline:
         desktop = Atspi.get_desktop(0)
         if desktop.get_child_count():
             observed.add("registered client")
-        apps = [a for a in children(desktop) if a is not None and belongs_to_test(a)]
+        apps = [a for a in children(desktop) if a is not None and a.get_process_id() == int(pid)]
         if apps:
             observed.add("test process")
         buttons = [button for app in apps for button in target(app)]
@@ -112,8 +98,9 @@ while time.monotonic() < deadline:
     require(len(buttons) <= 1, "More than one native permission dialog")
     if buttons:
         button = buttons[0]
-        require(button.get_n_actions() == 1 and button.get_action_name(0) in ("click", "press", "activate"),
-                "Unknown permission button action")
+        require(button.get_n_actions() == 1, "Expected one permission button action")
+        name = button.get_action_name(0)
+        require(name in ("click", "press", "activate"), f"Unknown native button action {name!r}")
         require(button.do_action(0), "Native button did not respond")
         print(f"Native Chrome dialog: WatchSesh / {host} / {action}")
         break

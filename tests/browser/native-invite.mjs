@@ -63,6 +63,15 @@ export async function nativeInvite({ work, port, pin, instance, serveVideo }) {
     '--disable-extensions-except=' + folder,
   );
   try {
+    // Match the native UI to this browser only. Linux Chrome can flatten
+    // command-line arguments in /proc when it sets its process title.
+    const session = await browser.browser().newBrowserCDPSession();
+    const { arguments: flags } = await session.send('Browser.getBrowserCommandLine');
+    assert.ok(flags.includes('--user-data-dir=' + profile) && flags.includes(args[0]));
+    const { processInfo } = await session.send('SystemInfo.getProcessInfo');
+    const pids = processInfo.filter((p) => p.type === 'browser');
+    assert.equal(pids.length, 1);
+    await session.detach();
     const player = await serveVideo(browser);
     const worker = browser.serviceWorkers()[0] ?? (await browser.waitForEvent('serviceworker'));
     const guest = browser.pages()[0];
@@ -93,7 +102,7 @@ export async function nativeInvite({ work, port, pin, instance, serveVideo }) {
       await current.getByRole('button', { name: 'Connect to host', exact: true }).click();
       const { stdout } = await run(
         '/usr/bin/python3',
-        ['tests/browser/native-dialog.py', action, profile, instance.hostname],
+        ['tests/browser/native-dialog.py', action, String(pids[0].id), instance.hostname],
         { timeout: 20000 },
       );
       console.log(stdout.trim());
