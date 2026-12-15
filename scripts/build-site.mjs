@@ -28,6 +28,7 @@ execFileSync('pnpm', ['--filter', '@watchsesh/web', 'build'], {
   env: {
     ...process.env,
     WATCHSESH_EDITION: 'community',
+    WATCHSESH_RAILWAY: '0',
     WATCHSESH_STATIC_SITE: '1',
     WATCHSESH_INDEXABLE: 'true',
   },

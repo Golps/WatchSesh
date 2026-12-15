@@ -154,35 +154,30 @@ test('phone and two-pane visitors see both choices before scrolling and join wit
       await page.evaluate(() => document.fonts.ready);
       expect(await page.evaluate(() => window.scrollY)).toBe(0);
       await expect(page.locator('main h1:visible')).toHaveCount(1);
-      await expect(page.locator('#guest-description')).toContainText('chat here');
+      await expect(page.locator('#guest-description')).toContainText('full invite');
       await expect(page.locator('#guest-description')).toContainText('computer');
-      for (const action of ['#copy-host-prompt', '#start-host', '#guest-join']) {
+      for (const action of ['#start-host', '#guest-join']) {
         const link = page.locator(action);
         await expect(link).toBeInViewport({ ratio: 1 });
         expect((await link.boundingBox())?.height).toBeGreaterThanOrEqual(44);
       }
       await expect(page.locator('#guest-install')).toHaveCount(0);
-      await expect(page.locator('#host-description')).toContainText('free Cloudflare account');
-      await expect(page.locator('#host-description')).toContainText('AI agent');
+      await expect(page.locator('#host-description')).toContainText('Railway setup is in testing');
+      await expect(page.locator('#host-description')).toContainText('$5');
       await expect(page.locator('.guest-start')).not.toContainText(
         /agent|Cloudflare|GitHub|Railway/,
       );
-      await expect(page.locator('#host-prompt')).toBeHidden();
+      await expect(
+        page.locator(
+          '#host textarea, #host a[href*="railway.com/deploy"], #host a[href*="railway.com/new/template"]',
+        ),
+      ).toHaveCount(0);
       await expect(page.locator('a[href$=".zip"]:visible')).toHaveCount(0);
-      await page.evaluate(() => {
-        Object.defineProperty(navigator, 'clipboard', {
-          value: {
-            async writeText(text: string) {
-              document.documentElement.dataset['copied'] = text;
-            },
-          },
-        });
-      });
-      await page.locator('#copy-host-prompt').tap();
-      await expect(page.locator('#host-copy-status')).toContainText('Prompt copied');
-      expect(await page.evaluate(() => document.documentElement.dataset['copied'])).toBe(
-        await page.locator('#host-prompt').inputValue(),
-      );
+      await page.locator('#start-host').tap();
+      const dialog = page.getByRole('dialog', { name: 'Hosting with Railway' });
+      await expect(dialog).toBeVisible();
+      await expect(dialog).toContainText('30-day trial');
+      await expect(dialog).toContainText('Services pause');
       await expect(page.locator('#continue-host')).toBeHidden();
       await page.getByRole('button', { name: 'Close', exact: true }).tap();
       await page.locator('#guest-join').tap();

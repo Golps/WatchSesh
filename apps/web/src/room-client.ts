@@ -1,5 +1,5 @@
 import { PartySocket } from 'partysocket';
-import { SOCKET_RETRY } from '@watchsesh/shared';
+import { railwayHost, SOCKET_RETRY } from '@watchsesh/shared';
 import {
   isErrorCode,
   readServerFrame,
@@ -12,6 +12,15 @@ import {
   type ReplyOf,
   type RoomView,
 } from '@watchsesh/shared';
+
+// PartySocket 1.2.0 clones its synthetic handshake failure in browsers as
+// new SocketCloseEvent('close', inner). Native close events stay flat.
+function failedUpgrade(event: CloseEvent): boolean {
+  const { code, reason }: { code: unknown; reason: unknown } = event;
+  if (code === 'close' && reason instanceof Event && reason.type === 'close')
+    return 'code' in reason && reason.code === 1000 && 'reason' in reason && reason.reason === '';
+  return (code === 1000 || code === 1006) && !reason;
+}
 
 export type NewSesh = Omit<ArgsOf<'create'>, 'name'>;
 
@@ -148,7 +157,13 @@ export class RoomClient {
         else resolve();
       };
       const opened = () => finish();
-      const failed = () => finish(new WatchSeshError('N01'));
+      // PartySocket already reconnects. Wait for that connection only while
+      // opening, before any create, watch or chat command has been sent.
+      let failures = 0;
+      const failed = (event: CloseEvent) => {
+        if (railwayHost(location.host) && failedUpgrade(event) && ++failures <= 3) return;
+        finish(new WatchSeshError('N01'));
+      };
       const timer = setTimeout(() => finish(new WatchSeshError('N05')), 8_000);
       this.#opening.add(finish);
       this.#socket.addEventListener('open', opened);

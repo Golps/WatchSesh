@@ -136,6 +136,53 @@ test('a desktop download, reload and unanswered connection preserve the invite u
   await expect(page.locator('html')).toHaveAttribute('data-joins', 'ABC234DEFG/here/-/none');
 });
 
+test('official host details are keyboard accessible without a setup grant or unverified link', async ({
+  page,
+}) => {
+  await page.goto(official + '/host');
+  await page.evaluate(() => document.fonts.ready);
+  const open = page.getByRole('link', { name: 'How hosting works' });
+  const guide = page.getByRole('dialog', { name: 'Hosting with Railway' });
+  await expect(page.locator('#host-description')).toContainText('Railway account');
+  await expect(page.locator('#host-description')).toContainText('$5');
+  await expect(page.locator('#host')).not.toContainText(/Cloudflare|AI agent|install a token/);
+  await expect(
+    page.locator(
+      '#host-prompt, #host a[href*="railway.com/deploy"], #host a[href*="railway.com/new/template"]',
+    ),
+  ).toHaveCount(0);
+  await expect(page.locator('#continue-host')).toBeHidden();
+  await expect(page.locator('#guest-description')).toContainText('full invite link');
+  for (const [width, height] of [
+    [320, 568],
+    [390, 844],
+    [1320, 820],
+  ] as const) {
+    await page.setViewportSize({ width, height });
+    const art = page.locator('.host-art');
+    await open.focus();
+    const before = await art.boundingBox();
+    await open.press('Enter');
+    await expect(guide).toBeVisible();
+    await expect(page.locator('#direct-title')).toBeFocused();
+    await expect(guide).toContainText('Already have a WatchSesh site');
+    await expect(guide).toContainText('30-day trial');
+    await expect(guide).toContainText('Services pause');
+    await expect(guide.getByRole('link')).toHaveAttribute(
+      'href',
+      'https://docs.railway.com/pricing/free-plan',
+    );
+    expect(await guide.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+    await page.keyboard.press('Escape');
+    await expect(guide).toBeHidden();
+    await expect(open).toBeFocused();
+    expect(await art.boundingBox()).toEqual(before);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+      width + 1,
+    );
+  }
+});
+
 test('paired setup preserves update access, the selected browser and keyboard focus', async ({
   page,
 }) => {

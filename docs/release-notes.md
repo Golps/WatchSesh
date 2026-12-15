@@ -1,4 +1,10 @@
-# WatchSesh.com guest invites
+# Hosting and demo preview (unreleased)
+
+- Railway is the planned first choice for new sites. The [template and managed hosting checks](railway.md) are still pending. No new deploy link is enabled.
+- Current Cloudflare sites keep their own invitations and room data. There is no server migration or change to pairing permissions. The watch party demo keeps the movie and sidebar on both desktop and mobile. The manual scenario selector has been removed.
+- On a generated Railway HTTPS address only, the candidate can retry transient startup failures during discovery, access checks and initial socket setup. It does not repeat a room command or chat send. A gateway error before the page loads can still require reopening the full invitation.
+
+## Previously shipped · WatchSesh.com guest invites
 
 [WatchSesh.com](https://watchsesh.com/) offers **Host your own** and **Get the extension**. Guests use the full invitation from their host to join and chat in the desktop extension. The homepage no longer asks for a room code.
 

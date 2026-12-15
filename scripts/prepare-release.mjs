@@ -16,6 +16,7 @@ if (!community && !origin) throw new Error('This edition builds for self-hosted 
 const env = { ...process.env, WATCHSESH_EDITION: edition, CI: 'true' };
 delete env.WATCHSESH_TEST_LOOPBACK;
 delete env.WATCHSESH_STATIC_SITE;
+delete env.WATCHSESH_RAILWAY;
 if (origin) env.SITE_URL = origin;
 else delete env.SITE_URL;
 function run(command, args, cwd = root) {

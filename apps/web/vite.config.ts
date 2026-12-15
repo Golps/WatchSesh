@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { svelte } from '@sveltejs/vite-plugin-svelte';
 import { defineConfig, type Plugin } from 'vite';
+import { buildStamp } from '../../scripts/build-stamp.mjs';
 import { seoPlugin } from './seo';
 import { bundledLicenses } from '../../scripts/bundled-licenses';
 
@@ -36,6 +37,9 @@ if (edition !== 'community' && edition !== 'hosted') throw new Error('Unknown WA
 const community = edition === 'community';
 const staticSite = process.env.WATCHSESH_STATIC_SITE === '1';
 if (staticSite && !community) throw new Error('A static site requires the portable extension.');
+const railway = process.env.WATCHSESH_RAILWAY === '1';
+if (railway && (staticSite || !community || process.env.WATCHSESH_PUBLIC_SITE_URL))
+  throw new Error('Use a separate portable community build for Railway.');
 const rawSite = staticSite
   ? 'https://watchsesh.com'
   : community
@@ -110,7 +114,7 @@ const stores = {
 };
 export default defineConfig({
   plugins: [
-    seoPlugin(origin, repository, staticSite),
+    seoPlugin(origin, repository, staticSite, railway ? buildStamp(here('../../')).commit : ''),
     demoStandIns(),
     // The demo imports sibling extension frames. Keep scoped CSS names independent of checkout paths.
     svelte({ compilerOptions: { rootDir: here('../../') } }),
@@ -132,10 +136,12 @@ export default defineConfig({
     __SITE_ORIGIN__: 'location.origin',
     __PAIR_LOOPBACK__: 'false',
     __COMMUNITY__: JSON.stringify(community),
+    __RAILWAY__: JSON.stringify(railway),
     __STATIC_SITE__: JSON.stringify(staticSite),
     __STORE_LINKS__: JSON.stringify(stores),
   },
   build: {
+    ...(railway ? { outDir: here('../../dist/railway-site'), emptyOutDir: true } : {}),
     ...(staticSite ? { outDir: here('../../dist/site'), emptyOutDir: true } : {}),
     // Icons get hashed /assets/ names so browsers pick up a new logo; never inline them as data URLs.
     assetsInlineLimit: (file) => (file.includes('/icons/') ? false : undefined),

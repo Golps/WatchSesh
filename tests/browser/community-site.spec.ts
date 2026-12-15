@@ -1,4 +1,3 @@
-import { readFileSync } from 'node:fs';
 import { expect, test } from '@playwright/test';
 import { DROP_OUT_AFTER, openRoom, step, viewOf } from '../../packages/shared/src/room';
 import type { RoomView } from '../../packages/shared/src/wire';
@@ -27,7 +26,7 @@ for (const width of [390, 1280]) {
       await page.locator('.host-own').click();
       await expect(page.getByRole('heading', { name: 'Host or join?' })).toBeVisible();
       await expect(page.locator('#host-description')).toHaveText(
-        'You’ll need a free Cloudflare account and an AI agent that can use your computer.',
+        'This site is ready. Connect your extension, then open the host dashboard to create a room.',
       );
       await expect(page.locator('#guest-description')).toHaveText(
         'Install the WatchSesh extension, then open your host’s full invite link. No account needed.',
@@ -35,8 +34,8 @@ for (const width of [390, 1280]) {
       await expect(page.locator('#guest-join')).toHaveAttribute('href', '/join');
       await expect(page.locator('#guest-install')).toHaveAttribute('href', '/install');
       await expect(page.locator('#host')).not.toContainText('Other hosting options');
-      await expect(page.locator('#copy-host-prompt')).toBeVisible();
-      await expect(page.locator('#direct-guide li')).toHaveCount(3);
+      await expect(page.locator('#continue-host')).toHaveAttribute('href', '/install#host');
+      await expect(page.locator('#start-host,#copy-host-prompt,#direct-guide')).toHaveCount(0);
       await expect(
         page.locator(
           'a[href*="github.com"],a[href*="gitlab.com"],a[href*="deploy.workers.cloudflare.com"]',
@@ -93,117 +92,44 @@ for (const width of [390, 1280]) {
   );
 }
 
-test('hosts can preview and copy the exact setup by keyboard without moving the illustration', async ({
+test('a deployed host starts setup here regardless of query, fragment or clipboard access', async ({
   page,
-  context,
 }) => {
-  await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: base.origin });
   await page.goto('/host?from=private-test#room=ABC234DEFG');
-  await page.evaluate(() => document.fonts.ready);
-  const copy = page.getByRole('button', { name: 'Copy AI setup prompt' });
-  const dialog = page.getByRole('dialog', { name: 'Host setup' });
-  const prompt = page.locator('#host-prompt');
-  const start = page.getByRole('link', { name: 'Setup details' });
-  const content = readFileSync(
-    new URL('../../apps/web/host-setup.txt', import.meta.url),
-    'utf8',
-  ).trim();
-  expect(await prompt.inputValue()).toBe(content);
-  expect(content).toContain('https://dash.cloudflare.com/?to=/:account/workers-and-pages');
-  expect(content).toContain('Never register or change an account address for me');
-  expect(content).toContain('Repeat the read-only checks on the same account');
-  expect(content).toContain('Workers Scripts Edit');
-  expect(content).toContain('35d43e0590462fcea7e6c804f169a437d06ddf5c');
-  expect(content).toContain('c71900b6784f20160ce328c67a6d8f3f97082172');
-  expect(content).toContain('v1.4.0');
-  expect(content).toContain('on Mac or Linux with a clean POSIX shell');
-  expect(content).toContain('/install#host');
-  expect(content).not.toMatch(
-    /private-test|ABC234DEFG|127\.0\.0\.1|localhost|gitlab|scripts\/installer/i,
+  const connect = page.getByRole('link', { name: 'Connect this site' });
+  await expect(connect).toHaveAttribute('href', '/install#host');
+  await expect(page.locator('#host')).not.toContainText(
+    /Railway|Cloudflare|AI agent|private-test|ABC234DEFG/,
   );
-  for (const [width, height] of [
-    [320, 740],
-    [390, 844],
-    [430, 932],
-    [540, 720],
-    [720, 540],
-    [860, 820],
-    [1280, 844],
-  ]) {
-    await page.setViewportSize({ width, height });
-    const art = page.locator('.host-art');
-    const before = await art.boundingBox();
-    expect(before?.width).toBeGreaterThan(0);
-    await expect(start).toBeInViewport({ ratio: 1 });
-    await expect(page.locator('#guest-join')).toBeInViewport({ ratio: 1 });
-    await expect(copy).toBeInViewport({ ratio: 1 });
-    await start.focus();
-    await page.keyboard.press('Enter');
-    await expect(dialog).toBeVisible();
-    await expect(dialog.getByRole('heading')).toBeFocused();
-    await expect(dialog).toContainText(
-      'Your site runs on Cloudflare, even when your computer is off.',
-    );
-    await expect(dialog).toContainText('Open your link on a computer');
-    await expect(dialog.getByText('Setup requirements and AI prompt')).toBeVisible();
-    expect(await dialog.innerText()).not.toMatch(/Mac or Linux|POSIX|PowerShell|WSL/);
-    await expect(dialog).toContainText('approve temporary access');
-    await expect(dialog).toContainText('even if setup stops');
-    await expect(dialog).toContainText('edit all Workers');
-    await expect(dialog).toContainText('share the invite');
-    await expect(page.locator('#continue-host')).toHaveAttribute('href', '/install#host');
-    expect(await dialog.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
-    await expect(prompt).toBeHidden();
-    await dialog.locator('summary').press('Enter');
-    await expect(prompt).toBeVisible();
-    await expect(dialog).toContainText('enter passwords privately');
-    await page.keyboard.press('Escape');
-    await expect(start).toBeFocused();
-    await copy.press('Enter');
-    await expect(prompt).toBeHidden();
-    await expect(dialog.getByRole('status')).toContainText('Prompt copied');
-    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(content);
-    await page.keyboard.press('Escape');
-    await expect(dialog).toBeHidden();
-    await expect(copy).toBeFocused();
-    await page.evaluate(() => navigator.clipboard.writeText(''));
-    expect(await art.boundingBox()).toEqual(before);
-    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
-      width + 1,
-    );
-  }
-  await start.press('Enter');
-  await page.locator('#continue-host').click();
+  await expect(page.locator('#host textarea')).toHaveCount(0);
+  await connect.press('Enter');
   await expect(page).toHaveURL(base.origin + '/install#host');
+  await expect(page.locator('#install-title')).toContainText('first room');
+  await expect(page.locator('#install')).toContainText(base.host);
+  await page.reload();
   await expect(page.locator('#install-title')).toContainText('first room');
 });
 
-test('clipboard denial opens a selected, read-only fallback and keeps the return focus', async ({
-  page,
-}) => {
-  await page.setViewportSize({ width: 320, height: 740 });
-  await page.goto('/host');
-  await page.evaluate(() => {
-    Object.defineProperty(navigator, 'clipboard', {
-      value: {
-        async writeText() {
-          throw new Error('Denied');
-        },
-      },
-    });
+test('a phone on a deployed site can carry the exact host to desktop', async ({ browser }) => {
+  const context = await browser.newContext({
+    viewport: { width: 360, height: 740 },
+    isMobile: true,
+    hasTouch: true,
+    userAgent:
+      'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148 Safari/604.1',
   });
-  const copy = page.getByRole('button', { name: 'Copy AI setup prompt' });
-  const prompt = page.locator('#host-prompt');
-  await copy.press('Enter');
-  await expect(prompt).toBeFocused();
-  await expect(prompt).toHaveJSProperty('readOnly', true);
-  await expect(prompt).toHaveJSProperty('selectionStart', 0);
-  await expect(prompt).toHaveJSProperty('selectionEnd', (await prompt.inputValue()).length);
-  const dialog = page.getByRole('dialog', { name: 'Host setup' });
-  await expect(dialog.getByRole('status')).toContainText('Copy the selected text');
-  await dialog.getByRole('button', { name: 'Close' }).press('Enter');
-  await expect(dialog).toBeHidden();
-  await expect(copy).toBeFocused();
+  try {
+    const page = await context.newPage();
+    await page.goto(base.origin + '/host');
+    await expect(page.locator('#host-description')).toContainText('computer');
+    await expect(page.locator('#guest-description')).toContainText('chat here');
+    await page.locator('#continue-host').tap();
+    await expect(page).toHaveURL(base.origin + '/install#host');
+    await expect(page.locator('a[href$=".zip"]:visible')).toHaveCount(0);
+    await expect(page.locator('#copy-setup-link')).toBeVisible();
+  } finally {
+    await context.close();
+  }
 });
 
 test('host setup stays usable at 320px with JavaScript off', async ({ browser }) => {
@@ -218,13 +144,12 @@ test('host setup stays usable at 320px with JavaScript off', async ({ browser })
     await page.goto(new URL('/host', base).href);
     const host = page.locator('#host');
     await expect(host).toBeVisible();
-    await expect(host.locator('#copy-host-prompt')).toBeHidden();
+    await expect(host.locator('#continue-host')).toBeHidden();
     await host.locator('#start-host').press('Enter');
-    await host.locator('#host-instructions summary').press('Enter');
-    const prompt = host.locator('#host-prompt');
-    await expect(prompt).toBeVisible();
-    await expect(prompt).toHaveValue(/SERVICE_ADMIN_KEY/);
-    await expect(host.locator('#direct-access')).toContainText('edit all Workers');
+    await expect(host.locator('#direct-guide')).toBeVisible();
+    await expect(host.locator('#direct-guide')).toContainText('Already have a WatchSesh site?');
+    await expect(host.locator('#direct-guide')).toContainText('30-day trial');
+    await expect(host.locator('textarea, a[href*="railway.com/deploy/"]')).toHaveCount(0);
     await expect(host.locator('#guest-join')).toHaveAttribute('href', '/join');
     expect(await host.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
   } finally {

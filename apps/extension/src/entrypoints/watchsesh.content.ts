@@ -1,5 +1,14 @@
 import { defineContentScript } from 'wxt/utils/define-content-script';
-import { BRIDGE_MARK, BRIDGE_SOURCES, siteCommandSchema, type SiteAnswer } from '@watchsesh/shared';
+import {
+  gatewayUnavailable,
+  isSeshCode,
+  railwayHost,
+  WAKE_DELAYS,
+  BRIDGE_MARK,
+  BRIDGE_SOURCES,
+  siteCommandSchema,
+  type SiteAnswer,
+} from '@watchsesh/shared';
 import type { ContentScriptContext } from 'wxt/utils/content-script-context';
 import { loadHost, pairingItem } from '../storage/host';
 import { sendMessage } from '../messaging';
@@ -21,6 +30,7 @@ export default defineContentScript({
       );
       const ready = await sendMessage('site:command', { do: 'status' }).catch(() => null);
       if (!ready?.ok || ctx.isInvalid) return;
+      recoverInvite(ctx);
     }
     ctx.addEventListener(window, 'message', async (event: MessageEvent) => {
       if (event.source !== window || event.origin !== origin) return;
@@ -55,4 +65,44 @@ function markPage(ctx: ContentScriptContext): void {
   });
   watch.observe(document, { childList: true });
   ctx.onInvalidated(() => watch.disconnect());
+}
+
+/** A gateway can return an error instead of the site, before the page can retry.
+ * Only an already-paired host can run this script. Save a count, never an invite. */
+function recoverInvite(ctx: ContentScriptContext): void {
+  if (
+    !railwayHost(location.host) ||
+    !/^\/join\/?$/.test(location.pathname) ||
+    !isSeshCode(new URLSearchParams(location.hash.slice(1)).get('room') ?? '')
+  )
+    return;
+  const nav = performance.getEntriesByType('navigation')[0] as
+    | PerformanceNavigationTiming
+    | undefined;
+  const key = 'watchsesh:opening-retries';
+  try {
+    if (!nav || !gatewayUnavailable(nav.responseStatus)) {
+      sessionStorage.removeItem(key);
+      return;
+    }
+    const attempt = nav.type === 'reload' ? Number(sessionStorage.getItem(key) ?? 0) : 0;
+    const delay = WAKE_DELAYS[attempt];
+    if (delay === undefined) return;
+    const original = location.href;
+    let left = false;
+    ctx.addEventListener(window, 'pagehide', () => {
+      left = true;
+    });
+    ctx.setTimeout(() => {
+      if (left || ctx.isInvalid || location.href !== original) return;
+      try {
+        sessionStorage.setItem(key, String(attempt + 1));
+        location.reload();
+      } catch {
+        /* No storage means we cannot safely bound more reloads. */
+      }
+    }, delay);
+  } catch {
+    /* A denied sessionStorage should not interrupt ordinary pairing. */
+  }
 }

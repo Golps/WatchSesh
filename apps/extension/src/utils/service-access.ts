@@ -1,4 +1,4 @@
-import { accessStatusSchema, WatchSeshError } from '@watchsesh/shared';
+import { readBeforeJoin, accessStatusSchema, WatchSeshError } from '@watchsesh/shared';
 import { hostOrigin, loadHost, refreshHostCalls } from '../storage/host';
 
 export async function requireServiceAccess(refreshCapabilities = false): Promise<void> {
@@ -6,12 +6,7 @@ export async function requireServiceAccess(refreshCapabilities = false): Promise
   const origin = hostOrigin();
   let response: Response;
   try {
-    response = await fetch(`${origin}/api/access`, {
-      redirect: 'error',
-      credentials: 'omit',
-      cache: 'no-store',
-      signal: AbortSignal.timeout(8_000),
-    });
+    response = await readBeforeJoin(origin, '/api/access', () => hostOrigin() === origin);
   } catch {
     // Network/permission failures must not escape as an unexplained S01.
     throw new WatchSeshError('N01');

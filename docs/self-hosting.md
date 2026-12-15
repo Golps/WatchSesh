@@ -1,18 +1,24 @@
 # Run WatchSesh for your group
 
-Only the person setting up the site needs a Cloudflare account. Share the full invite from your own site so your friends reach the right room.
-
-- **WatchSesh.com** offers extension downloads and host setup. Its own guest links open the desktop extension or guide guests through installation. A phone can copy the invite for a computer. The dashboard there belongs to the site operator.
-- **A new site from [Copy AI setup prompt](https://watchsesh.com/host)** uses the [published 1.4.0 source](https://github.com/Golps/WatchSesh/tree/35d43e0590462fcea7e6c804f169a437d06ddf5c). Its own address supports phone and desktop browser chat, short codes and extension playback.
-- **An existing self-hosted 1.4.0 site** keeps those same options. Your rooms, invitations and dashboard stay on your server. No upgrade is needed for the WatchSesh.com change.
+**Joining someone?** [Install the extension](#install-the-extension) on a computer and open the full invite your host sent. No hosting account is needed. A short code works only on the server where the room was created.
 
 ## Guided setup
 
-Choose **Host your own → Copy AI setup prompt**. Paste it into a trusted agent with access to your computer and private sign-in and password entry. You need a free Cloudflare account. The agent downloads [v1.4.0](https://github.com/Golps/WatchSesh/releases/tag/v1.4.0) without a GitHub login and checks its source and build before sign-in. You approve the account and the new site. [Already set up? Continue to your first room.](#finish-your-first-room)
+- **New hosts** will use their own Railway account. The Railway template is still in testing. [Railway Free](https://docs.railway.com/pricing/free-plan) includes $5 of shared monthly usage. Services stop at the limit until it resets or you upgrade. Free sites may sleep. New accounts start with a separate trial allowance. [Template status and verification](railway.md)
+- **Already have a site?** Open `/install#host` on that exact HTTPS address, then [finish your first room](#finish-your-first-room). An existing Cloudflare server keeps its dashboard, room storage, invitations, browser chat, extension pairing and optional calling configuration. No migration is needed.
+- **WatchSesh.com** offers downloads and hosting information. Official guest invitations open the desktop extension or guide guests through installation. Phones can copy the full invite for a computer. The dashboard there belongs to the site operator.
 
-**Where setup runs.** The copied prompt uses a Mac or Linux workspace with a POSIX shell, Git, Node.js 24.22.1 and pnpm 11.25.0. This is where the agent builds WatchSesh. It verifies the source commit and tree and deploys one new, uniquely named Worker to your own workers.dev address. No WatchSesh installer service handles your credentials. Updates are separate. If the agent lacks a private input channel or cannot verify the account and permission, stop before creating anything.
+### Finish your first room
 
-**Watching on Windows.** Once your site is ready, Cloudflare runs it even when the setup computer is off. On Windows, open your own dashboard or a friend’s invite in a [supported desktop browser](support-matrix.md) and [connect the extension](#install-the-extension) to watch. Guests never run setup. The setup commands are written for a POSIX shell. We haven’t verified guided setup or the optional helper in native PowerShell or Windows Subsystem for Linux (WSL).
+Connect from your own site on the computer you use for video. If needed, [install the extension](#install-the-extension). Check the site shown in the popup before granting access. Reopen that same setup link if you declined permission, switched hosts or reinstalled the extension.
+
+Open **Host dashboard** on that site. Enter your owner key and choose **Create first room** or **Create a room**. Choose a video and connect it before sending invitations, so you get host controls. Choose **Copy invite link**. Share a room password separately. Independent 1.4.0 sites also support chat from a phone browser.
+
+## Existing Cloudflare sites and developer tools
+
+The following sections cover Cloudflare-specific tools and recovery. You never need a deployment command to join or pair with a running site. The older **Copy AI setup prompt** installed the [1.4.0 source](https://github.com/Golps/WatchSesh/tree/35d43e0590462fcea7e6c804f169a437d06ddf5c). For an interrupted session, see [agent-assisted setup](#agent-assisted-setup).
+
+The old setup prompt used a Mac or Linux workspace with a POSIX shell, Git, Node.js 24.22.1 and pnpm 11.25.0. We haven’t verified those setup commands in native PowerShell or WSL. Once the site exists, Windows users can watch in a [supported desktop browser](support-matrix.md). Cloudflare runs the server even when the setup computer is off.
 
 ### Optional local helper for developers
 
@@ -26,12 +32,6 @@ The local helper is experimental. A build check does not verify that a new site 
 4. Confirm the exact account, plan and proposed address. Save a new random dashboard password of 32–256 letters and digits in your password manager. Enter it twice at the local masked prompt. Use a separate password from your Cloudflare login.
 5. The helper reserves a new Worker called `watchsesh`. It checks the Worker ID and ownership tag, uploads the assets and deploys the first version with your password as an encrypted Worker secret. Three SQLite Durable Object classes and three rate limit bindings support playback and chat. Calls stay off. An existing site blocks creation. Only the confirmed account receives deployment requests.
 6. Wait for matching site, access policy, build, dashboard, invitation, setup and download checks. Bookmark your HTTPS link ending in `/install#host`. Reopen that link for another device without deploying again.
-
-### Finish your first room
-
-Open your setup link on the computer you use for video. Add the extension for your browser, or go straight to **Connect** if installed. Confirm the exact site in the WatchSesh popup and grant access only there. A responding extension skips installation. If access is denied or an add-on expires, open the same setup link to reconnect.
-
-On your own site, open **Host dashboard**, unlock with your saved password and choose **Create first room**. Connect your video before copying the invitation so you get the host controls. Guests can join with your link, use a code on your site, or chat in a phone browser. Guests never need a hosting account. A code on another site can identify an entirely different room.
 
 ### Interrupted setup
 
@@ -47,7 +47,7 @@ If your account has no workers.dev address, use **Workers & Pages → Account de
 
 ## Developer setup using a connected repository
 
-For repository-backed updates, expand **Other ways to host on Cloudflare** in the [README](../README.md#for-developers). Check the default branch and permissions before using the deploy button.
+The [Cloudflare developer shortcut](https://deploy.workers.cloudflare.com/?url=https%3A%2F%2Fgithub.com%2FGolps%2FWatchSesh) copies the default branch. It is unverified end to end. Review the source, selected account and requested permissions before continuing.
 
 This developer route can request broad permissions. Stop if the intended account and source are unclear, if any unrelated site would be affected or if a new token would be created automatically.
 
@@ -60,7 +60,7 @@ Cloudflare provisions the room storage using the template’s SQLite Durable Obj
 
 ### If the dashboard won't unlock
 
-Check that you are on your own Worker’s `/owner` page. If the password is lost or outside the 32–256 character range, generate a replacement in your password manager. In Cloudflare, open **Workers & Pages**, select your Worker, and go to **Settings → Variables and Secrets**. Edit `SERVICE_ADMIN_KEY` as a **Secret**, save it, and select **Deploy**. Return to your existing site and unlock it with the new password. You can keep the same Worker and address. [Cloudflare’s secret settings](https://developers.cloudflare.com/workers/configuration/secrets/)
+For a Cloudflare site, check that you are on your own Worker’s `/owner` page. If the password is lost or outside the 32–256 character range, generate a replacement in your password manager. In Cloudflare, open **Workers & Pages**, select your Worker, and go to **Settings → Variables and Secrets**. Edit `SERVICE_ADMIN_KEY` as a **Secret**, save it, and select **Deploy**. Return to your existing site and unlock it with the new password. You can keep the same Worker and address. [Cloudflare’s secret settings](https://developers.cloudflare.com/workers/configuration/secrets/)
 
 ## Install the extension
 
@@ -83,6 +83,7 @@ For permanent installation from your own website, package WatchSesh as a macOS a
 ### If an invitation won’t open
 
 - **On a phone** at WatchSesh.com, choose **Copy invite link** and send it privately to your computer. If copying is unavailable, select the full link shown and copy it manually. Keep the part starting with `#room=`.
+- **Site waking up.** If an idle host shows a gateway error before the page loads, wait a moment and reopen the same full invitation. The page cannot retry until it loads.
 - **No response or cancelled permission.** Reopen the same invite. Open WatchSesh in the toolbar, verify the address and try **Connect to host** again. Use **Check connection** or reload the invite after granting access. You don’t need to deploy again.
 - **Already watching on another site.** Keep the new invitation open and leave the first room. In WatchSesh, check the new address. If the extension still shows the old one, choose **Change host** and paste the new full link. If you pasted the link into **Invite link or code**, choose **Connect to this host**. A short code alone cannot identify a different host.
 - **Wrong password, invalid or expired link.** Get the room password privately from the host. Never use the owner key. If the room ended or the link is incomplete, ask for a fresh full invite.
@@ -115,7 +116,7 @@ Start with playback and chat. To enable calls later, configure the host’s Real
 
 ## Publishing a template or store package
 
-Point `WATCHSESH_TEMPLATE_URL` at the reviewed public GitHub or GitLab source repository when building the website, or set the public repository URL as the root package homepage. That URL supplies the source link outside the hosting page. A fork needs its own reviewed release pin and source in the setup prompt before offering a fork-specific installation. Keep the README deployment button pointed at the intended template. For absolute social preview URLs on a custom domain, set the optional website build variable `WATCHSESH_PUBLIC_SITE_URL` to that HTTPS origin. Enter store listing URLs only after those listings exist. The browser code, images, and scripts are packaged with the extension. The connected server supplies room data.
+Point `WATCHSESH_TEMPLATE_URL` at the reviewed public GitHub or GitLab source repository when building the website, or set the public repository URL as the root package homepage. That URL supplies the source link outside the hosting page. This source URL does not configure a Railway template. A fork must review and verify its own deployment target before linking it. For absolute social preview URLs on a custom domain, set the optional website build variable `WATCHSESH_PUBLIC_SITE_URL` to that HTTPS origin. Enter store listing URLs only after those listings exist. The browser code, images, and scripts are packaged with the extension. The connected server supplies room data.
 
 To prepare a separate public website, run `pnpm build` and then `pnpm build:site`. Serve only `dist/site/` with static asset headers and 404 responses for missing paths. This build has no dashboard, pairing API, room WebSocket or installer service. It preserves the demo, downloads, source link and the legacy extension build metadata alias. Never switch an active room server to this build until it has drained.
 

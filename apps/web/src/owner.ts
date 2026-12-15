@@ -1,4 +1,4 @@
-import { readSeshCode, servicePolicySchema } from '@watchsesh/shared';
+import { readBeforeJoin, readSeshCode, servicePolicySchema } from '@watchsesh/shared';
 
 export type IssueRoom = () => Promise<{ code: string; proof: string }>;
 
@@ -48,28 +48,33 @@ export function initOwner(start: (issueRoom: IssueRoom) => void, startOnUnlock: 
   async function request(body?: object) {
     let response: Response;
     try {
-      response = await fetch('/api/admin/access', {
-        method: body ? 'POST' : 'GET',
-        mode: 'same-origin',
-        credentials: 'omit',
-        redirect: 'error',
-        // WebKit sends an opaque Origin on same-origin POST with no-referrer.
-        // Only the origin is shared with this same-origin endpoint.
-        referrerPolicy: 'origin',
-        cache: 'no-store',
-        signal: AbortSignal.timeout(8000),
-        headers: {
-          Authorization: 'Bearer ' + key,
-          ...(body && { 'Content-Type': 'application/json' }),
-        },
-        ...(body && { body: JSON.stringify(body) }),
-      });
+      const epoch = generation;
+      response = !body
+        ? await readBeforeJoin(location.origin, { ownerKey: key }, () => epoch === generation)
+        : await fetch('/api/admin/access', {
+            method: 'POST',
+            mode: 'same-origin',
+            credentials: 'omit',
+            redirect: 'error',
+            // WebKit sends an opaque Origin on same-origin POST with no-referrer.
+            // Only the origin is shared with this same-origin endpoint.
+            referrerPolicy: 'origin',
+            cache: 'no-store',
+            signal: AbortSignal.timeout(8000),
+            headers: {
+              Authorization: 'Bearer ' + key,
+              'Content-Type': 'application/json',
+            },
+            body: JSON.stringify(body),
+          });
     } catch {
       throw new Error('Couldn’t reach this server. Check your connection and try again.');
     }
     if (response.status === 401)
       throw new Error(
-        'Check your owner key. To reset it, edit the SERVICE_ADMIN_KEY secret in your Worker’s settings and deploy.',
+        __RAILWAY__
+          ? 'Check SERVICE_ADMIN_KEY in your WatchSesh service’s Variables on Railway.'
+          : 'Check your owner key. To reset it, edit the SERVICE_ADMIN_KEY secret in your Worker’s settings and deploy.',
       );
     if (response.status === 409)
       throw new Error('Settings changed while saving. Check the current setting.');
@@ -78,14 +83,15 @@ export function initOwner(start: (issueRoom: IssueRoom) => void, startOnUnlock: 
   }
   function displayCalls(info: { policy?: unknown; callProviderReady?: boolean }) {
     const policy = servicePolicySchema.safeParse(info.policy);
-    const ready = info.callProviderReady === true;
+    const ready = !__RAILWAY__ && info.callProviderReady === true;
     callsEnabled = policy.success && policy.data.callsEnabled;
     canChangeCalls = ready && policy.success && policy.data.mode === 'private';
     callToggle.disabled = !canChangeCalls;
     callToggle.hidden = !ready;
     callToggle.textContent = callsEnabled ? 'Disable calls' : 'Enable calls';
-    callHelp.textContent =
-      policy.success && policy.data.mode === 'maintenance'
+    callHelp.textContent = __RAILWAY__
+      ? 'Voice and video calls are unavailable on this Railway site. Playback and text chat work on their own.'
+      : policy.success && policy.data.mode === 'maintenance'
         ? 'Calling settings are paused while this server is in maintenance.'
         : !ready
           ? 'To add calls, configure Cloudflare Realtime, TURN, and usage reporting in your Worker. Playback and text chat work on their own.'
@@ -120,7 +126,9 @@ export function initOwner(start: (issueRoom: IssueRoom) => void, startOnUnlock: 
       try {
         if (key.length < 32 || key.length > 256)
           throw new Error(
-            'Use the 32–256 character password you saved for SERVICE_ADMIN_KEY in Cloudflare.',
+            __RAILWAY__
+              ? 'Use SERVICE_ADMIN_KEY from your WatchSesh service’s Variables on Railway.'
+              : 'Use the 32–256 character password you saved for SERVICE_ADMIN_KEY in Cloudflare.',
           );
         await refresh(current);
       } catch (error) {

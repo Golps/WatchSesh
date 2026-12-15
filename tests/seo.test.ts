@@ -103,7 +103,7 @@ test('static pages remove the dashboard and keep full invite entry without affec
   const host = renderSeo(markup, '/owner', false, '');
   assert.match(host, /id="owner-key"/);
 });
-test('only the hosting page offers a pinned, private agent setup, independent of template settings', async () => {
+test('the public hosting page never links to a speculative template or offers broad account permissions', async () => {
   const markup = readFileSync(new URL('../apps/web/index.html', import.meta.url), 'utf8');
   for (const source of [
     'https://github.com/Golps/WatchSesh',
@@ -121,69 +121,99 @@ test('only the hosting page offers a pinned, private agent setup, independent of
       /href="https:\/\/(?:github|gitlab)|deploy\.workers\.cloudflare\.com|data-deploy|id="deploy-host"/i,
     );
     assert.match(page, /id="start-host"/);
-    const prompt = page.match(/<textarea\s+id="host-prompt"[^>]*>([\s\S]*?)<\/textarea>/)?.[1];
-    assert.ok(prompt);
-    assert.ok(!result.includes('The build can read it'));
-    assert.doesNotMatch(page, /direct-command|Other hosting options|Host Your Own Review Setup/);
+    if (source) assert.ok(result.includes('href="' + source + '"'));
     assert.match(page, /id="guest-join"[^>]*href="\/join"/);
     assert.match(page, /id="guest-install"[^>]*href="\/install"/);
-    assert.match(page, /free Cloudflare account and an AI agent/);
-    assert.doesNotMatch(page, /New setup is paused|See host setup|private GitHub repository/);
-    const raw = readFileSync(new URL('../apps/web/host-setup.txt', import.meta.url), 'utf8').trim();
-    assert.equal(
-      prompt,
-      raw.replaceAll('&', '&amp;').replaceAll('"', '&quot;').replaceAll('<', '&lt;'),
-    );
+    assert.match(page, /Railway setup is in testing/);
+    assert.match(page, /On Cloudflare, the key/);
+    assert.doesNotMatch(page, /runs in its host’s Railway account|data-railway|data-standard/);
+    assert.match(page, /Railway account/);
+    assert.match(page, /\$5/);
+    assert.match(page, /https:\/\/docs\.railway\.com\/pricing\/free-plan/);
     assert.doesNotMatch(
-      raw,
-      /wrangler secret put|pnpm run deploy --name|deploy\.workers\.cloudflare|Cloudflare Builds/i,
+      page,
+      /id="host-prompt"|copy-host-prompt|free Cloudflare account|Workers Scripts Edit|railway\.com\/(?:deploy|new\/template)\//i,
     );
-    if (source) assert.ok(result.includes('href="' + source + '"'));
-    for (const part of [
-      'v1.4.0',
-      '35d43e0590462fcea7e6c804f169a437d06ddf5c',
-      'c71900b6784f20160ce328c67a6d8f3f97082172',
-      'https://github.com/Golps/WatchSesh.git',
-      'Cloudflare Free',
-      'https://dash.cloudflare.com/?to=/:account/workers-and-pages',
-      'Account details → Subdomain',
-      'Never register or change an account address for me',
-      'Repeat the read-only checks on the same account',
-      'account-owned token',
-      'Workers Scripts Edit',
-      'edit ALL Workers',
-      'Never ask for secrets in chat',
-      'revoke only the new token',
-      'SERVICE_ADMIN_KEY',
-      'reconcile',
-      '/api/instance',
-      '/downloads/build.json',
-      '/owner#first-room',
-      '/install#host',
-      'full invite',
-      'rejoins the same room',
-    ])
-      assert.ok(raw.includes(part), part);
     const dev = await transform(markup, {
       path: '/index.html',
       originalUrl: '/host?test=never-include-this',
       filename: 'index.html',
     });
     assert.ok(
-      typeof dev === 'string' && dev.includes(prompt) && !dev.includes('never-include-this'),
+      typeof dev === 'string' &&
+        dev.includes('Railway account') &&
+        !dev.includes('never-include-this'),
     );
   }
+});
+
+test('the built Railway variant is a host, with both entry points and no provisioning UI', async () => {
+  const markup = readFileSync(new URL('../apps/web/index.html', import.meta.url), 'utf8');
+  assert.throws(() => seoPlugin('', '', true, '1234567'));
+  assert.throws(() => seoPlugin('https://watchsesh.com', '', false, '1234567'));
+  assert.throws(() => seoPlugin('', '', false, 'not-a-revision'));
+  const plugin = seoPlugin('', '', false, 'a1b2c3d');
+  const transform = plugin.transformIndexHtml;
+  assert.ok(typeof transform === 'function');
+  const built = await transform(markup, { path: '/index.html', filename: 'index.html' });
+  assert.ok(typeof built === 'string');
+  assert.match(built, /This site runs in its host’s Railway account/);
+  assert.match(built, /Voice and video calling are unavailable here/);
+  assert.doesNotMatch(built, /Cloudflare|command-line helper|data-standard|data-railway/);
+  const host = renderSeo(built, '/host', false, '').match(
+    /<section id="host"[\s\S]*?<\/section>/,
+  )?.[0];
+  assert.ok(host);
+  assert.match(host, /id="railway-instance" data-revision="a1b2c3d"/);
+  assert.match(host, /id="continue-host"[^>]*href="\/install#host"\s*>/);
+  assert.match(host, /id="guest-install"[^>]*href="\/install"/);
+  assert.match(host, /id="guest-join"[^>]*href="\/join"/);
+  assert.doesNotMatch(
+    host,
+    /direct-guide|start-host|host-prompt|<textarea|Cloudflare|railway\.com\/deploy/,
+  );
+});
+
+test('the legacy Cloudflare release and account-scope warnings stay pinned for existing hosts', () => {
+  const raw = readFileSync(new URL('../apps/web/host-setup.txt', import.meta.url), 'utf8').trim();
+  assert.doesNotMatch(
+    raw,
+    /wrangler secret put|pnpm run deploy --name|deploy\.workers\.cloudflare|Cloudflare Builds/i,
+  );
+  for (const part of [
+    'v1.4.0',
+    '35d43e0590462fcea7e6c804f169a437d06ddf5c',
+    'c71900b6784f20160ce328c67a6d8f3f97082172',
+    'https://github.com/Golps/WatchSesh.git',
+    'Cloudflare Free',
+    'https://dash.cloudflare.com/?to=/:account/workers-and-pages',
+    'Account details → Subdomain',
+    'Never register or change an account address for me',
+    'Repeat the read-only checks on the same account',
+    'account-owned token',
+    'Workers Scripts Edit',
+    'edit ALL Workers',
+    'Never ask for secrets in chat',
+    'revoke only the new token',
+    'SERVICE_ADMIN_KEY',
+    'reconcile',
+    '/api/instance',
+    '/downloads/build.json',
+    '/owner#first-room',
+    '/install#host',
+    'full invite',
+    'rejoins the same room',
+  ])
+    assert.ok(raw.includes(part), part);
+
   const readme = readFileSync(new URL('../README.md', import.meta.url), 'utf8');
   const guide = readFileSync(new URL('../docs/self-hosting.md', import.meta.url), 'utf8');
-  assert.match(
-    readme,
-    /deploy\.workers\.cloudflare\.com\/\?url=https%3A%2F%2Fgithub\.com%2FGolps%2FWatchSesh/,
-  );
   for (const doc of [readme, guide]) {
-    assert.match(doc, /Copy AI setup prompt/);
+    assert.match(doc, /Railway/);
+    assert.match(doc, /Cloudflare/);
     assert.doesNotMatch(
       doc,
-      /Set up my site|published guided command|copies the same pinned command/,
+      /choose \*\*Copy AI setup prompt\*\*|railway\.com\/(?:deploy|new\/template)\//i,
     );
   }
   assert.match(guide, /every Worker in that account/);

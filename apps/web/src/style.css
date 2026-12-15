@@ -1280,16 +1280,13 @@ body:is([data-view='install'], [data-view='setup'][data-setup-mode='join'], [dat
   padding-top: clamp(44px, 6vw, 84px);
 }
 .demo-heading,
-.demo-tools,
-.demo-actions,
-.experiments {
+.demo-actions {
   display: flex;
   align-items: center;
   gap: 16px;
   flex-wrap: wrap;
 }
-.demo-heading,
-.demo-tools {
+.demo-heading {
   justify-content: space-between;
   margin-bottom: 24px;
 }
@@ -1489,18 +1486,8 @@ body:is([data-view='install'], [data-view='setup'][data-setup-mode='join'], [dat
   height: 1px;
   visibility: hidden;
 }
-.demo-tools {
-  margin: 28px 0 0;
-}
-.experiments [aria-pressed='true'] {
-  background: var(--marigold);
-  color: var(--ink);
-  translate: 2px 3px;
-  box-shadow: none;
-}
-.demo-event {
+.demo-event:not(:empty) {
   margin: 12px 0 0;
-  min-height: 1.6em;
 }
 .demo-event,
 .showcase figcaption {
@@ -1518,8 +1505,10 @@ body:is([data-view='install'], [data-view='setup'][data-setup-mode='join'], [dat
   text-align: center;
   margin-top: 16px;
 }
-.demo-actions .button,
-.experiments .button {
+.showcase figcaption .text-link {
+  margin-left: 0.5em;
+}
+.demo-actions .button {
   min-height: 44px;
 }
 .demo-actions svg,
@@ -1527,8 +1516,7 @@ body:is([data-view='install'], [data-view='setup'][data-setup-mode='join'], [dat
 .demo-motion:not(.is-frozen) .resume-mark {
   display: none;
 }
-/* The desktop experiments need their own row. On smaller screens keep the
-   movie and the live extension in one frame, with only the page scrolling. */
+/* Keep the movie and live extension in one frame, with only the page scrolling. */
 @media (max-width: 959px), (max-height: 480px) {
   #inside {
     scroll-margin-top: calc(42px + env(safe-area-inset-top));
@@ -1547,9 +1535,7 @@ body:is([data-view='install'], [data-view='setup'][data-setup-mode='join'], [dat
     font-size: 15px;
     text-wrap: balance;
   }
-  .demo-heading p span,
-  .demo-tools,
-  .demo-event:empty {
+  .showcase figcaption .text-link {
     display: none;
   }
   .demo-actions {
@@ -3576,7 +3562,7 @@ body[data-view='host']
   gap: 4px 20px;
   margin-top: 18px;
 }
-#copy-host-prompt {
+.host-actions .button {
   max-width: 100%;
   white-space: normal;
   text-align: center;
@@ -3586,8 +3572,7 @@ body[data-view='host']
   color: var(--text);
   text-underline-offset: 3px;
 }
-#guest-join,
-#start-host {
+#guest-join {
   color: var(--text);
   font-weight: 750;
   font-size: 16px;
@@ -3629,25 +3614,14 @@ body[data-view='host']
 #direct-guide li::marker {
   font-weight: 800;
 }
-#direct-guide summary {
-  cursor: pointer;
-  font-weight: 700;
-  padding-block: 10px;
+#direct-guide p {
+  margin-block: 12px;
+}
+#direct-guide a {
+  display: inline-flex;
+  align-items: center;
   min-height: 44px;
-}
-#host-prompt {
-  display: block;
-  width: 100%;
-  margin-top: 12px;
-  padding: 12px;
-  font: inherit;
-  resize: vertical;
-  max-height: 38dvh;
-  overscroll-behavior: contain;
-}
-#host-copy-status {
-  color: var(--muted);
-  text-wrap: pretty;
+  white-space: normal;
 }
 #direct-actions {
   display: flex;
@@ -3698,12 +3672,9 @@ body[data-view='host']
   .host-actions {
     column-gap: 12px;
   }
-  #copy-host-prompt {
+  .host-actions .button {
     padding-inline: 12px;
     font-size: 16px;
-  }
-  #start-host {
-    font-size: 15px;
   }
 }
 @media (max-width: 300px) {
@@ -3714,7 +3685,7 @@ body[data-view='host']
     grid-template-columns: minmax(0, 1fr);
     overflow-wrap: anywhere;
   }
-  #copy-host-prompt,
+  .host-actions .button,
   #direct-actions button {
     padding-inline: 8px;
   }

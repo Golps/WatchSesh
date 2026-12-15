@@ -1,0 +1,47 @@
+{
+  "status": "review-only",
+  "description": "Settings to enter in the Railway template composer. This file is not a deployable template.",
+  "source": {
+    "type": "public Docker image by reviewed digest",
+    "image": null,
+    "platform": "linux/amd64",
+    "requireAnonymousPull": true
+  },
+  "service": {
+    "name": "watchsesh",
+    "count": 1,
+    "replicas": 1,
+    "regions": 1,
+    "environment": "one dedicated service, no other peers, no private ingress, no TCP proxy",
+    "networking": {
+      "domain": "one generated *.up.railway.app hostname",
+      "port": 8080,
+      "healthcheck": "/_railway/ready",
+      "timeoutSeconds": 45
+    },
+    "sleep": true,
+    "volume": {
+      "mountPath": "/data",
+      "sizeGB": 0.5
+    },
+    "variables": {
+      "PORT": "8080",
+      "SERVICE_ADMIN_KEY": "${{secret(64, \"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789\")}}",
+      "WATCHSESH_EDGE_REVIEW": null
+    },
+    "blocked": "No verified public template or registry image. Keep activation closed until managed ingress is proven. The template must generate a new private password for each host.",
+    "drainSeconds": 30,
+    "overlapSeconds": 0,
+    "restartPolicy": "ON_FAILURE",
+    "maxRetries": 2,
+    "requiredMountPath": "/data",
+    "activationChecks": [
+      "private managed Free deployment",
+      "verified trusted ingress and single service",
+      "fresh install and private owner handoff",
+      "room survives restart",
+      "sleep and wake with no polling",
+      "usage and clean deployment verified"
+    ]
+  }
+}
