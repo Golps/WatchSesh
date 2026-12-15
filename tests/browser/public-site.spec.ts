@@ -156,14 +156,14 @@ test('phone and two-pane visitors see both choices before scrolling and join wit
       await expect(page.locator('main h1:visible')).toHaveCount(1);
       await expect(page.locator('#guest-description')).toContainText('chat here');
       await expect(page.locator('#guest-description')).toContainText('computer');
-      for (const action of ['#copy-host-prompt', '#start-host', '#guest-join']) {
+      for (const action of ['#start-ai', '#start-host', '#guest-join']) {
         const link = page.locator(action);
         await expect(link).toBeInViewport({ ratio: 1 });
         expect((await link.boundingBox())?.height).toBeGreaterThanOrEqual(44);
       }
       await expect(page.locator('#guest-install')).toHaveCount(0);
       await expect(page.locator('#host-description')).toContainText('free Cloudflare account');
-      await expect(page.locator('#host-description')).toContainText('AI agent');
+      await expect(page.locator('#host-description')).not.toContainText('AI agent');
       await expect(page.locator('.guest-start')).not.toContainText(
         /agent|Cloudflare|GitHub|Railway/,
       );
@@ -178,6 +178,7 @@ test('phone and two-pane visitors see both choices before scrolling and join wit
           },
         });
       });
+      await page.locator('#start-ai').tap();
       await page.locator('#copy-host-prompt').tap();
       await expect(page.locator('#host-copy-status')).toContainText('Prompt copied');
       expect(await page.evaluate(() => document.documentElement.dataset['copied'])).toBe(

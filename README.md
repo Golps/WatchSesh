@@ -35,17 +35,15 @@ The demo uses the extension’s chat and call controls with fictional participan
 
 **On a phone**, choose **Copy invite link** on a WatchSesh.com invitation and send it to your computer. Guests join and chat on WatchSesh.com through the desktop extension.
 
-**On a friend’s independent site**, follow the link to their address. Existing 1.4.0 servers and new sites created with **Copy AI setup prompt** still offer browser chat, including on phones, and accept short codes on the host’s own site. Use the extension for synced video. [What changes for guests](docs/release-notes.md)
+**On a friend’s independent site**, follow the link to their address. Existing 1.4.0 servers and sites set up from the same release still offer browser chat, including on phones, and accept short codes on the host’s own site. Use the extension for synced video. [What changes for guests](docs/release-notes.md)
 
 ### Set up your own site
 
-You’ll need a **free Cloudflare account** and a **trusted AI agent** that can run the [setup](docs/self-hosting.md#guided-setup) and let you enter passwords privately. The agent builds the [v1.4.0 source](https://github.com/Golps/WatchSesh/releases/tag/v1.4.0) without a GitHub login. Cloudflare hosts your site, so you can turn off the setup computer.
+On [Host your own](https://watchsesh.com/host), choose **Get help from AI** or **Set it up yourself**. Both use the same [v1.4.0 source](https://github.com/Golps/WatchSesh/releases/tag/v1.4.0). You need a free Cloudflare account and a Mac or Linux computer for the [one-time setup](docs/self-hosting.md#guided-setup). No GitHub login or AI subscription is required.
 
-> **Before you approve access**, verify that the temporary token grants only **Workers Scripts Edit** in the chosen account for at most one hour. It can edit **every Worker in that account**. Confirm that the agent revokes it even if setup stops. [Permissions and recovery](docs/self-hosting.md#agent-assisted-setup)
-
-1. On [Host your own](https://watchsesh.com/host), choose **Copy AI setup prompt**. Paste the prompt into your agent.
-2. Sign in to Cloudflare yourself. Confirm the account and choose a `workers.dev` address if needed. Save a separate dashboard password in your password manager. Keep secrets out of chat.
-3. Bookmark the verified setup link ending in `/install#host`. Open it on your computer and [connect the extension](#connect-the-extension). Reopen it to reconnect without deploying again.
+1. For a walkthrough, choose **Copy AI setup prompt** and paste it into an ordinary AI chat. If you prefer the on-page steps, start with **Set it up yourself**.
+2. Run the commands yourself. The experimental helper can check the build without signing in. Before deploying, review [Wrangler’s permissions](docs/self-hosting.md#cloudflare-permissions). Sign in yourself and enter the dashboard password privately.
+3. After the site passes its checks, bookmark the link ending in `/install#host`. Open it on your computer and [connect the extension](#connect-the-extension). You can return to this link without setting up again.
 
 ### Create your first room
 
@@ -56,7 +54,7 @@ Use **Host dashboard** at `/owner` on **your own site**. Enter your saved passwo
 3. Choose **Copy invite link**. Share any room password separately. Never share your dashboard password.
 
 <p align="center">
-  <a href="https://watchsesh.com/host"><img src="docs/screenshots/host-or-join.webp" width="36%" alt="WatchSesh.com on a phone with separate choices to copy the host setup prompt or get the extension"></a>
+  <a href="https://watchsesh.com/host"><img src="docs/screenshots/host-or-join.webp" width="36%" alt="WatchSesh.com on a phone with Get help from AI, Set it up yourself and a separate guest extension link"></a>
   <a href="#join-a-friend"><img src="docs/screenshots/join-invite.webp" width="36%" alt="A WatchSesh.com invitation on a phone offers Copy invite link to continue on a computer"></a>
 </p>
 
@@ -98,7 +96,7 @@ Availability varies by region and plan. The [support matrix](docs/support-matrix
 <details>
 <summary>Other ways to host on Cloudflare</summary>
 
-The [local Wrangler helper](docs/self-hosting.md#optional-local-helper-for-developers) is experimental. A local build check alone doesn’t confirm a working deployment.
+The guided paths use the [local Wrangler helper](docs/self-hosting.md#guided-setup). You can also [build and run the project locally](docs/self-hosting.md#manual-deployment-and-local-development).
 
 The [Deploy to Cloudflare button](docs/self-hosting.md#developer-setup-using-a-connected-repository) below copies the default branch into your GitHub or GitLab account. This path still needs end-to-end verification. Review the source and permissions. Stop if the wizard would create a token automatically or request access outside your chosen account. Set `SERVICE_ADMIN_KEY` to a new random dashboard password of 32–256 letters and digits.
 

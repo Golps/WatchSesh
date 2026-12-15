@@ -103,7 +103,7 @@ test('static pages remove the dashboard and keep full invite entry without affec
   const host = renderSeo(markup, '/owner', false, '');
   assert.match(host, /id="owner-key"/);
 });
-test('only the hosting page offers a pinned, private agent setup, independent of template settings', async () => {
+test('only the hosting page provides chat and self-setup from the same pinned source', async () => {
   const markup = readFileSync(new URL('../apps/web/index.html', import.meta.url), 'utf8');
   for (const source of [
     'https://github.com/Golps/WatchSesh',
@@ -123,15 +123,17 @@ test('only the hosting page offers a pinned, private agent setup, independent of
     assert.match(page, /id="start-host"/);
     const prompt = page.match(/<textarea\s+id="host-prompt"[^>]*>([\s\S]*?)<\/textarea>/)?.[1];
     assert.ok(prompt);
-    assert.ok(!result.includes('The build can read it'));
+    assert.match(page, /id="start-ai"/);
+    assert.doesNotMatch(result, /id="host-prompt"|id="direct-preview"|scripts\/setup\.mjs/);
+
     assert.doesNotMatch(page, /direct-command|Other hosting options|Host Your Own Review Setup/);
     assert.match(page, /id="guest-join"[^>]*href="\/join"/);
     assert.match(page, /id="guest-install"[^>]*href="\/install"/);
-    assert.match(page, /free Cloudflare account and an AI agent/);
+    assert.match(page, /free Cloudflare account/);
     assert.doesNotMatch(page, /New setup is paused|See host setup|private GitHub repository/);
     const raw = readFileSync(new URL('../apps/web/host-setup.txt', import.meta.url), 'utf8').trim();
     assert.equal(
-      prompt,
+      prompt.trim(),
       raw.replaceAll('&', '&amp;').replaceAll('"', '&quot;').replaceAll('<', '&lt;'),
     );
     assert.doesNotMatch(
@@ -144,26 +146,41 @@ test('only the hosting page offers a pinned, private agent setup, independent of
       '35d43e0590462fcea7e6c804f169a437d06ddf5c',
       'c71900b6784f20160ce328c67a6d8f3f97082172',
       'https://github.com/Golps/WatchSesh.git',
-      'Cloudflare Free',
+      'Normal chat is enough',
+      'one step at a time',
+      'Never request passwords, tokens, device codes',
+      'Don’t create accounts or tokens',
+      'Only if I ask and your tools allow',
+      'free Cloudflare account',
+      'Mac or Linux',
+      'Node.js 24.x and pnpm 11.25.0',
+      'No GitHub login',
       'https://dash.cloudflare.com/?to=/:account/workers-and-pages',
       'Account details → Subdomain',
-      'Never register or change an account address for me',
-      'Repeat the read-only checks on the same account',
-      'account-owned token',
-      'Workers Scripts Edit',
-      'edit ALL Workers',
-      'Never ask for secrets in chat',
-      'revoke only the new token',
-      'SERVICE_ADMIN_KEY',
-      'reconcile',
-      '/api/instance',
-      '/downloads/build.json',
-      '/owner#first-room',
+      'CHECK',
+      'FREE',
+      'create, edit and delete Workers',
+      'offline access',
+      'every Worker in the account',
+      'Selecting an account later in Terminal doesn’t narrow that access',
+      'cancel if I can’t limit it',
+      'original folder',
+      'Your site passed its checks',
       '/install#host',
+      'Connect to host',
       'full invite',
-      'rejoins the same room',
     ])
       assert.ok(raw.includes(part), part);
+    const commands = [...raw.matchAll(/^```sh\n([\s\S]*?)\n```$/gm)].map((match) => match[1]);
+    assert.equal(commands.length, 2);
+    assert.match(commands[0], /git rev-parse 'HEAD\^\{tree\}'/);
+    assert.equal(commands[1], 'node scripts/setup.mjs 35d43e0590462fcea7e6c804f169a437d06ddf5c');
+    assert.ok(raw.indexOf('create, edit and delete Workers') < raw.indexOf(commands[1]));
+    assert.ok(page.includes(commands[1] + ' --check'));
+    assert.doesNotMatch(
+      raw,
+      /SERVICE_ADMIN_KEY|Workers Scripts Edit|account-owned token|\.gitignore|process\.env/,
+    );
     const dev = await transform(markup, {
       path: '/index.html',
       originalUrl: '/host?test=never-include-this',
@@ -181,6 +198,9 @@ test('only the hosting page offers a pinned, private agent setup, independent of
   );
   for (const doc of [readme, guide]) {
     assert.match(doc, /Copy AI setup prompt/);
+    assert.match(doc, /Get help from AI/);
+    assert.match(doc, /Set it up yourself/);
+    assert.doesNotMatch(doc, /trusted AI agent|agent revokes|approve a temporary.*API token/i);
     assert.doesNotMatch(
       doc,
       /Set up my site|published guided command|copies the same pinned command/,

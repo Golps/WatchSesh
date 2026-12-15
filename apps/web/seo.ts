@@ -30,7 +30,8 @@ const PAGES = {
   '/host': {
     view: 'host',
     title: 'Host your own — WatchSesh',
-    description: 'Check what you need to host a movie night or join a friend with an invite link.',
+    description:
+      'Set up WatchSesh yourself or get step-by-step help from AI. Joining a friend? Use the extension and their invite link.',
   },
   '/owner': {
     view: 'owner',
@@ -141,8 +142,8 @@ export function renderSeo(
     result = result
       .replace(/<a data-source\b[^>]*>[^<]*<\/a>/, '')
       .replace(
-        /(<textarea\s+id="host-prompt"[^>]*>)[\s\S]*?<\/textarea>/,
-        (_, tag) => tag + escape(SETUP_PROMPT) + '</textarea>',
+        '<div id="host-guides"></div>',
+        () => '<div id="host-guides">' + hostGuide + '</div>',
       );
   }
   return staticSite ? publicMarkup(result) : result;
@@ -171,8 +172,18 @@ function publicMarkup(html: string): string {
     );
 }
 
-// Embed a reviewed, self-contained prompt on /host only. Never interpolate the visitor's URL.
-const SETUP_PROMPT = readFileSync(new URL('./host-setup.txt', import.meta.url), 'utf8').trim();
+// Both choices use the exact commands in the public chat prompt. Only /host
+// receives this guide. No visitor URL, input or credentials enter the clipboard.
+const prompt = readFileSync(new URL('./host-setup.txt', import.meta.url), 'utf8').trim();
+const commands = [...prompt.matchAll(/^```sh\n([\s\S]*?)\n```$/gm)].map((match) => match[1]);
+if (commands.length !== 2 || !/^node scripts\/setup\.mjs [a-f0-9]{40}$/.test(commands[1]))
+  throw new Error('Expected the release download and pinned WatchSesh setup command');
+const [download, setup] = commands;
+const hostGuide = readFileSync(new URL('./host-guide.html', import.meta.url), 'utf8')
+  .replace('{{prompt}}', () => escape(prompt))
+  .replace('{{download}}', () => escape(download))
+  .replace('{{check}}', () => escape(setup + ' --check'))
+  .replace('{{setup}}', () => escape(setup));
 
 export function seoPlugin(origin: string, repository = '', staticSite = false): Plugin {
   const indexable = process.env.WATCHSESH_INDEXABLE !== 'false';

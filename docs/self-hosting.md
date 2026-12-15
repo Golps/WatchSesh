@@ -3,33 +3,55 @@
 Only the person setting up the site needs a Cloudflare account. Share the full invite from your own site so your friends reach the right room.
 
 - **WatchSesh.com** offers extension downloads and host setup. Its own guest links open the desktop extension or guide guests through installation. A phone can copy the invite for a computer. The dashboard there belongs to the site operator.
-- **A new site from [Copy AI setup prompt](https://watchsesh.com/host)** uses the [published 1.4.0 source](https://github.com/Golps/WatchSesh/tree/35d43e0590462fcea7e6c804f169a437d06ddf5c). Its own address supports phone and desktop browser chat, short codes and extension playback.
+- **A new site from either [host setup choice](https://watchsesh.com/host)** uses the [published 1.4.0 source](https://github.com/Golps/WatchSesh/tree/35d43e0590462fcea7e6c804f169a437d06ddf5c). Its own address supports phone and desktop browser chat, short codes and extension playback.
 - **An existing self-hosted 1.4.0 site** keeps those same options. Your rooms, invitations and dashboard stay on your server. No upgrade is needed for the WatchSesh.com change.
 
 ## Guided setup
 
-Choose **Host your own → Copy AI setup prompt**. Paste it into a trusted agent with access to your computer and private sign-in and password entry. You need a free Cloudflare account. The agent downloads [v1.4.0](https://github.com/Golps/WatchSesh/releases/tag/v1.4.0) without a GitHub login and checks its source and build before sign-in. You approve the account and the new site. [Already set up? Continue to your first room.](#finish-your-first-room)
+[Host your own](https://watchsesh.com/host) offers two ways to follow the same instructions. If you have a working site, [connect your extension and create a room](#finish-your-first-room). If setup was interrupted, [resume from your original folder](#interrupted-setup).
 
-**Where setup runs.** The copied prompt uses a Mac or Linux workspace with a POSIX shell, Git, Node.js 24.22.1 and pnpm 11.25.0. This is where the agent builds WatchSesh. It verifies the source commit and tree and deploys one new, uniquely named Worker to your own workers.dev address. No WatchSesh installer service handles your credentials. Updates are separate. If the agent lacks a private input channel or cannot verify the account and permission, stop before creating anything.
+- **Get help from AI** → **Copy AI setup prompt**. Paste it into any AI chat for one step at a time. A chat can explain what you see without controlling your computer. If you explicitly ask a capable tool to help, limit it to downloading the public source and checking the build locally.
+- **Set it up yourself** opens the steps and copyable commands on the page. No AI is required.
 
-**Watching on Windows.** Once your site is ready, Cloudflare runs it even when the setup computer is off. On Windows, open your own dashboard or a friend’s invite in a [supported desktop browser](support-matrix.md) and [connect the extension](#install-the-extension) to watch. Guests never run setup. The setup commands are written for a POSIX shell. We haven’t verified guided setup or the optional helper in native PowerShell or Windows Subsystem for Linux (WSL).
+Both choices use the experimental [local helper](https://github.com/Golps/WatchSesh/blob/35d43e0590462fcea7e6c804f169a437d06ddf5c/scripts/setup.mjs). You run it and sign in yourself. Keep passwords, tokens, device codes and private logs out of chat. There’s no WatchSesh installer service or GitHub sign-in.
 
-### Optional local helper for developers
+### What you need
 
-Use a Mac or Linux computer with [Git](https://git-scm.com/downloads), [Node.js 24](https://nodejs.org/en/download) and [pnpm 11.25.0](https://pnpm.io/installation). Keep one folder for the checkout. Git reads the public project anonymously. No Git hosting login, pasted Cloudflare token, WatchSesh installer service or running computer is needed after deployment.
+- A free Cloudflare account where you can create a new Worker called `watchsesh`. Check **Workers & Pages** first. Leave existing Workers and addresses alone.
+- A private terminal on Mac or Linux with [Git](https://git-scm.com/downloads), [the latest Node.js 24.x](https://nodejs.org/en/download) and [pnpm 11.25.0](https://pnpm.io/installation).
 
-The local helper is experimental. A build check does not verify that a new site can be deployed.
+Cloudflare runs WatchSesh once setup finishes. You can turn off the setup computer. On Windows, open your own dashboard or a friend’s invitation in a [supported desktop browser](support-matrix.md). Native PowerShell and Windows Subsystem for Linux (WSL) haven’t been verified for setup.
 
-1. Use a fresh checkout of the [published v1.4.0 release](https://github.com/Golps/WatchSesh/releases/tag/v1.4.0) at commit `35d43e0590462fcea7e6c804f169a437d06ddf5c`. Run `node scripts/setup.mjs 35d43e0590462fcea7e6c804f169a437d06ddf5c --check` to build locally without signing in. The following steps describe what the interactive helper does if run without `--check` in a private terminal. It first verifies the release and tag, then builds the Worker, site and browser downloads from the pinned source.
-2. [Wrangler](https://developers.cloudflare.com/workers/wrangler/commands/general/) opens Cloudflare device authorization. Review the account-read and Workers script permissions. They can reach multiple accounts. Approve only your own request. Never share the code. Select the intended account by name and ID. Verify **Workers Free** in your dashboard. This tool has no billing permission and cannot check your plan. Stop on a paid or unclear plan.
-3. If the address is missing, open [Workers & Pages](https://dash.cloudflare.com/?to=/:account/workers-and-pages) for the same account. Check **Account details → Subdomain** and wait for the address to settle. Set a first free `workers.dev` address only if prompted. Keep any existing one. The helper rechecks this value without changing it.
-4. Confirm the exact account, plan and proposed address. Save a new random dashboard password of 32–256 letters and digits in your password manager. Enter it twice at the local masked prompt. Use a separate password from your Cloudflare login.
-5. The helper reserves a new Worker called `watchsesh`. It checks the Worker ID and ownership tag, uploads the assets and deploys the first version with your password as an encrypted Worker secret. Three SQLite Durable Object classes and three rate limit bindings support playback and chat. Calls stay off. An existing site blocks creation. Only the confirmed account receives deployment requests.
-6. Wait for matching site, access policy, build, dashboard, invitation, setup and download checks. Bookmark your HTTPS link ending in `/install#host`. Reopen that link for another device without deploying again.
+### Download and check
+
+Use **Copy download command** in a new folder. It verifies the [v1.4.0 release](https://github.com/Golps/WatchSesh/releases/tag/v1.4.0) commit and tree before checking out the files. Continue in that window only after **WatchSesh 1.4.0 ready**. To check the package without Cloudflare access, run this in the release folder.
+
+```sh
+node scripts/setup.mjs 35d43e0590462fcea7e6c804f169a437d06ddf5c --check
+```
+
+**Checked release package** confirms a local build only. A fresh deployment with the published helper still needs end-to-end verification.
+
+### Cloudflare permissions
+
+**Before using Copy setup command**, decide whether the access is acceptable. The helper invokes [Wrangler device login](https://developers.cloudflare.com/workers/wrangler/commands/general/) with `account:read` and `workers_scripts:write`. Wrangler also requests offline access. The grant can create, edit and [delete](https://developers.cloudflare.com/api/workers/methods/delete/) Workers. It covers **every Worker in that account** and may extend to multiple accounts. Choosing an account later in Terminal limits where the helper sends writes. It cannot narrow the grant. Cancel if you can’t restrict consent to the intended account. You can still do the local check or connect to an existing site.
+
+- **New site.** [Creating a Worker](https://developers.cloudflare.com/api/workers/methods/create/) requires Workers product Admin or the legacy Workers Scripts Write permission. [Individual Worker roles](https://developers.cloudflare.com/changelog/post/2026-09-15-granular-worker-permissions/) cannot create one. [Wrangler login](https://developers.cloudflare.com/workers/authorization/) does not support granular Worker authorization.
+- **First deployment.** Three SQLite-backed [Durable Object classes](https://developers.cloudflare.com/workers/authorization/durable-objects/) inherit the Worker’s permissions. There is no separate Durable Object grant. The version API supports migrations, but [opening an asset upload session](https://developers.cloudflare.com/api/workers/assets/upload/methods/create-session/) still lists Workers Admin or Workers Scripts Write. Creating an empty Worker first does not establish that per-Worker access can finish this setup. The helper refuses an unrelated existing Worker.
+- **Later updates.** An [individual Worker Editor](https://developers.cloudflare.com/workers/authorization/workers/) can deploy [code versions](https://developers.cloudflare.com/api/workers/versions/methods/create/) to that existing Worker. This does not establish permission for new assets, a new account address or route changes. The helper is for first setup only.
+
+### Create a site
+
+1. Run `node scripts/setup.mjs 35d43e0590462fcea7e6c804f169a437d06ddf5c` in the same folder. Keep the terminal private and use the official Cloudflare sign-in. Never send a code to anyone.
+2. Select your account by name and ID. Verify **Workers Free** in the dashboard. The helper cannot check your plan. Stop on a paid or unclear plan.
+3. If prompted for a first address, open [Workers & Pages](https://dash.cloudflare.com/?to=/:account/workers-and-pages) on that account. Choose **Account details → Subdomain**. After the first free `workers.dev` address appears, type `CHECK` in Terminal. Keep any existing address.
+4. Check the proposed site address and account before typing `FREE`. Save a separate random dashboard password of 32–256 letters and digits. Enter it twice at the hidden prompts.
+5. The helper reserves the name, checks ownership, uploads the site and sets the password as a Worker secret. The first deployment includes room storage, three rate limits, playback and text chat. Calls stay off.
+6. Wait for **Your site passed its checks** and bookmark the HTTPS link ending in `/install#host`. Check for any logout warning. If setup stops, [check what was created before retrying](#interrupted-setup).
 
 ### Finish your first room
 
-Open your setup link on the computer you use for video. Add the extension for your browser, or go straight to **Connect** if installed. Confirm the exact site in the WatchSesh popup and grant access only there. A responding extension skips installation. If access is denied or an add-on expires, open the same setup link to reconnect.
+Open the saved setup link on the computer you use for video. Install the extension or choose **Installed? Connect to host**. Confirm the exact site in the WatchSesh popup, grant access only there and choose **Check connection** on your site. A responding extension skips installation. If access is denied or an add-on expires, open the same setup link to reconnect.
 
 On your own site, open **Host dashboard**, unlock with your saved password and choose **Create first room**. Connect your video before copying the invitation so you get the host controls. Guests can join with your link, use a code on your site, or chat in a phone browser. Guests never need a hosting account. A code on another site can identify an entirely different room.
 
@@ -39,17 +61,11 @@ Retry from the same checkout with `node scripts/setup.mjs "$(git rev-parse HEAD)
 
 Wrangler requests offline access and stores credentials in a temporary private folder for this setup. The helper requests logout for that session and removes the folder on exit. Your usual Wrangler profile is separate. Forced termination may leave credentials in a `watchsesh-login-` folder under your system temporary directory. Check the authorization in Cloudflare and remove only that setup folder after a crash. A cancelled command cannot undo an accepted write. Rerunning setup cannot upgrade or roll back a site. Review the site’s existing configuration, storage, rate limit namespaces and migrations separately before an upgrade.
 
-## Agent-assisted setup
-
-Only approve a temporary [account API token](https://developers.cloudflare.com/fundamentals/api/get-started/account-owned-tokens/) for **Workers Scripts Edit** on the exact account you chose. This permission can edit **every Worker in that account**. You need authority to create and revoke the token. Check the account name, ID, Free plan and saved permission with your agent. The token must expire within an hour. The agent must revoke it after deployment checks, including on failure. Check that it is gone if the session is interrupted.
-
-If your account has no workers.dev address, use **Workers & Pages → Account details → Subdomain** to choose one before continuing. Save a separate random dashboard password of 32–256 letters and digits in a password manager. Use protected entry only. Never send passwords or tokens in chat. Your agent should give you a verified setup link ending in `/install#host`. Bookmark it. A partial setup can leave a Worker reserved. Keep the private receipt and use read-only recovery before taking further action. Never repeat deployment to fix pairing.
-
 ## Developer setup using a connected repository
 
 For repository-backed updates, expand **Other ways to host on Cloudflare** in the [README](../README.md#for-developers). Check the default branch and permissions before using the deploy button.
 
-This developer route can request broad permissions. Stop if the intended account and source are unclear, if any unrelated site would be affected or if a new token would be created automatically.
+This optional path copies the default branch to GitHub or GitLab and may create an ongoing Workers Builds credential. The complete deployment flow is unverified. Stop if the intended account and source are unclear, if any unrelated site would be affected or if a new token would be created automatically.
 
 1. From the published template, choose **Deploy to Cloudflare**. Sign in to Cloudflare and connect the GitHub or GitLab account where you want the project copy. Use the repository root as the project directory.
 2. Choose a name for your copy. In the same Cloudflare setup form, **SERVICE_ADMIN_KEY** is a new password you choose for your WatchSesh dashboard. Generate and save 32–256 random letters and numbers in your password manager, paste the password into that field, and confirm deployment. Cloudflare runs the template’s build and deploy commands for you.

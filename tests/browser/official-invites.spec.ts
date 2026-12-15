@@ -100,6 +100,14 @@ test('official entry offers hosting and download, with no standalone guest form'
   await expect(page.locator('#hero-secondary')).toHaveAttribute('href', '/install');
   await expect(page.locator('#extension-answer')).toContainText('computer');
   await page.locator('.hero-links .host-own').click();
+  await expect(page.locator('#guest-description')).toContainText(
+    'full invite link. No account needed.',
+  );
+  await page.locator('#start-host').press('Enter');
+  await page.locator('#prepare-host .guide-link').press('Enter');
+  await expect(page.locator('#finish-host')).toBeVisible();
+  await expect(page.locator('#continue-host')).toBeHidden();
+  await page.keyboard.press('Escape');
   await expect(page.locator('#guest-join')).toHaveAccessibleName('Get the extension');
   await page.locator('#guest-join').press('Enter');
   await expect(page).toHaveURL(official + '/install');
