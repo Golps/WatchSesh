@@ -103,7 +103,7 @@ test('static pages remove the dashboard and keep full invite entry without affec
   const host = renderSeo(markup, '/owner', false, '');
   assert.match(host, /id="owner-key"/);
 });
-test('only the hosting page provides chat and self-setup from the same pinned source', async () => {
+test('host guidance can only copy the pinned credential-free local check', async () => {
   const markup = readFileSync(new URL('../apps/web/index.html', import.meta.url), 'utf8');
   for (const source of [
     'https://github.com/Golps/WatchSesh',
@@ -129,8 +129,13 @@ test('only the hosting page provides chat and self-setup from the same pinned so
     assert.doesNotMatch(page, /direct-command|Other hosting options|Host Your Own Review Setup/);
     assert.match(page, /id="guest-join"[^>]*href="\/join"/);
     assert.match(page, /id="guest-install"[^>]*href="\/install"/);
-    assert.match(page, /free Cloudflare account/);
-    assert.doesNotMatch(page, /New setup is paused|See host setup|private GitHub repository/);
+    assert.match(page, /New site setup is paused/);
+    assert.match(page, /Connect my site/);
+    assert.match(page, /Check the software locally/);
+    assert.doesNotMatch(
+      page,
+      /copy-create|host-create|free Cloudflare account|Sign in to Cloudflare|Choose your first workers\.dev|Create your site|dash\.cloudflare\.com/,
+    );
     const raw = readFileSync(new URL('../apps/web/host-setup.txt', import.meta.url), 'utf8').trim();
     assert.equal(
       prompt.trim(),
@@ -151,21 +156,13 @@ test('only the hosting page provides chat and self-setup from the same pinned so
       'Never request passwords, tokens, device codes',
       'Don’t create accounts or tokens',
       'Only if I ask and your tools allow',
-      'free Cloudflare account',
+      'New site setup is paused',
+      'Don’t try to publish a site',
       'Mac or Linux',
       'Node.js 24.x and pnpm 11.25.0',
-      'No GitHub login',
-      'https://dash.cloudflare.com/?to=/:account/workers-and-pages',
-      'Account details → Subdomain',
-      'CHECK',
-      'FREE',
-      'create, edit and delete Workers',
-      'offline access',
-      'every Worker in the account',
-      'Selecting an account later in Terminal doesn’t narrow that access',
-      'cancel if I can’t limit it',
-      'original folder',
-      'Your site passed its checks',
+      'No GitHub login or Cloudflare account',
+      'Keep both CI=true and --check',
+      'Checked release package',
       '/install#host',
       'Connect to host',
       'full invite',
@@ -174,12 +171,16 @@ test('only the hosting page provides chat and self-setup from the same pinned so
     const commands = [...raw.matchAll(/^```sh\n([\s\S]*?)\n```$/gm)].map((match) => match[1]);
     assert.equal(commands.length, 2);
     assert.match(commands[0], /git rev-parse 'HEAD\^\{tree\}'/);
-    assert.equal(commands[1], 'node scripts/setup.mjs 35d43e0590462fcea7e6c804f169a437d06ddf5c');
-    assert.ok(raw.indexOf('create, edit and delete Workers') < raw.indexOf(commands[1]));
-    assert.ok(page.includes(commands[1] + ' --check'));
+    const check = 'CI=true node scripts/setup.mjs 35d43e0590462fcea7e6c804f169a437d06ddf5c --check';
+    assert.equal(commands[1], check);
+    assert.ok(page.includes(check));
+    assert.deepEqual(
+      raw.split('\n').filter((line) => line.includes('scripts/setup.mjs')),
+      [check],
+    );
     assert.doesNotMatch(
       raw,
-      /SERVICE_ADMIN_KEY|Workers Scripts Edit|account-owned token|\.gitignore|process\.env/,
+      /SERVICE_ADMIN_KEY|workers_scripts|offline access|account-owned token|\.gitignore|process\.env|dash\.cloudflare|wrangler login|workers\.dev|pnpm deploy|Copy setup command/i,
     );
     const dev = await transform(markup, {
       path: '/index.html',
@@ -192,21 +193,22 @@ test('only the hosting page provides chat and self-setup from the same pinned so
   }
   const readme = readFileSync(new URL('../README.md', import.meta.url), 'utf8');
   const guide = readFileSync(new URL('../docs/self-hosting.md', import.meta.url), 'utf8');
-  assert.match(
-    readme,
-    /deploy\.workers\.cloudflare\.com\/\?url=https%3A%2F%2Fgithub\.com%2FGolps%2FWatchSesh/,
-  );
   for (const doc of [readme, guide]) {
-    assert.match(doc, /Copy AI setup prompt/);
-    assert.match(doc, /Get help from AI/);
-    assert.match(doc, /Set it up yourself/);
-    assert.doesNotMatch(doc, /trusted AI agent|agent revokes|approve a temporary.*API token/i);
+    assert.match(doc, /Copy AI prompt/);
+    assert.match(doc, /New site setup is paused/);
+    assert.match(doc, /Connect my site/);
+    assert.match(doc, /Check the software locally/);
     assert.doesNotMatch(
       doc,
-      /Set up my site|published guided command|copies the same pinned command/,
+      /deploy\.workers\.cloudflare\.com|trusted AI agent|Copy setup command|Set it up yourself/,
     );
+    for (const line of doc
+      .split('\n')
+      .filter((value) => value.includes('node scripts/setup.mjs'))) {
+      assert.match(line, /CI=true node scripts\/setup\.mjs [^\n]+ --check/);
+    }
   }
-  assert.match(guide, /every Worker in that account/);
+  assert.match(guide, /every Worker in the account/);
   assert.match(guide, /GitHub or GitLab/);
   assert.match(guide, /## Manual deployment and local development/);
 });

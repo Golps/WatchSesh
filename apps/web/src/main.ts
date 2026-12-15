@@ -1051,7 +1051,7 @@ function initInstallGuide(): void {
       ? 'Open WatchSesh in your browser toolbar. If the address is blank, copy this link and paste it into the extension.'
       : 'Open WatchSesh in your browser toolbar. If the address is blank, paste your invite or copy this link.';
     element('pair-instructions').textContent = host
-      ? 'Check that the address matches your new site. Choose Connect to host and allow access to this site.'
+      ? 'Check that the address matches your site. Choose Connect to host and allow access to this site.'
       : room
         ? 'Check the address against your invitation. Choose Connect to host and allow access to this site.'
         : 'If your friend sent a different site, open their invitation first. Otherwise choose Connect to host and allow access to this site.';
@@ -1643,7 +1643,7 @@ if (extensionGuests) {
 
 if (/^\/host\/?$/.test(location.pathname)) {
   show('host', false);
-  document.title = 'Host your own — WatchSesh';
+  document.title = 'Host or join — WatchSesh';
   if (mobile && !extensionGuests) {
     element('guest-description').textContent =
       'Open your invite to chat here. For synced video, use the extension on a computer. No account needed.';

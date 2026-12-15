@@ -10,9 +10,11 @@ The address in your invite identifies the host. Your browser connects to that ad
 
 The owner key unlocks the host dashboard. Enter it only at /owner on the address you deployed. The dashboard keeps the entered key in the page’s memory and sends it over HTTPS to that same server to verify owner actions. Locking the dashboard or leaving the page clears its copy. Friends only need their room invite and any room password.
 
-Cloudflare stores the key as an encrypted Worker secret and hides its saved value in the Cloudflare dashboard. Your Worker can read it to check requests. Choosing **Copy AI setup prompt** puts the instructions on your clipboard. You choose whether to paste them into a chat. Your chat provider can see anything you share there. Sign in yourself and keep passwords and codes private.
+Cloudflare stores the dashboard key as a Worker secret. Your Worker can read it to check requests. Invite links never include it. Anyone you authorize to deploy different code to your Worker can change how it handles secrets.
 
-Both setup paths use the same local helper on your computer. Cloudflare’s Wrangler tool requests account read and offline access to create, edit and delete Workers. This may include every Worker across multiple accounts. Wrangler stores temporary sign-in credentials in a private folder on your device. The helper requests logout and removes that folder on exit. A crash may leave a folder or authorization behind. Your checkout keeps the site address, account and Worker identifiers, release and progress for safe retries. The helper sends your dashboard password to Cloudflare as a Worker secret. No WatchSesh setup service receives your password or credentials. Invite links never include it. Anyone you authorize to deploy different code to your Worker can change how it handles secrets.
+The local check downloads public code and dependencies. It runs without a Cloudflare sign-in or deployment. Choosing Copy AI prompt copies fixed instructions. Your chat provider can see anything you choose to share there. Keep passwords, codes and invites private.
+
+The site address you enter to find your setup link stays in this tab. WatchSesh does not save it or contact the destination until you open the link. Check that the address is yours before allowing the extension to connect.
 
 ## Playback and profiles
 

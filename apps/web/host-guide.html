@@ -5,16 +5,61 @@
     </button>
   </form>
 </dialog>
+
+<div id="finish-host" class="host-guide">
+  <h2 id="finish-title" tabindex="-1">Connect your site</h2>
+  <p>
+    Open your saved setup link on a computer. It’s your own WatchSesh address followed by
+    <strong>/install#host</strong>.
+  </p>
+  <a id="continue-host" class="button button-accent" href="/install#host" hidden
+    >Continue on this site</a
+  >
+  <form id="host-address" hidden novalidate autocomplete="off">
+    <label for="host-url">Your site address</label>
+    <input
+      type="url"
+      id="host-url"
+      class="input"
+      inputmode="url"
+      autocapitalize="none"
+      autocomplete="off"
+      spellcheck="false"
+      placeholder="https://movie-night.example"
+      aria-describedby="host-url-error"
+    />
+    <div class="field-error" id="host-url-error" role="alert"></div>
+    <button type="submit" class="button button-accent">Show my setup link</button>
+    <a class="text-link" id="host-link" rel="noreferrer" hidden></a>
+  </form>
+  <details id="host-next-steps">
+    <summary>What happens next?</summary>
+    <ol>
+      <li>
+        Install or open WatchSesh. If needed, choose <strong>Connect to host</strong> in the
+        extension and allow only your site.
+      </li>
+      <li>
+        Choose <strong>Check connection</strong> if prompted. Open
+        <strong>Host dashboard</strong> on your site and create a room.
+      </li>
+      <li>
+        Connect your video first. Choose <strong>Copy invite link</strong> to share it with friends.
+      </li>
+    </ol>
+  </details>
+</div>
+
 <div id="ai-guide" class="host-guide">
   <h2 id="ai-title" tabindex="-1">Get help from AI</h2>
-  <p>Copy this prompt into any AI chat. It’ll walk you through setup one step at a time.</p>
   <p>
-    You run the commands on a Mac or Linux computer and sign in yourself. Your AI doesn’t need
-    computer access.
+    Paste this prompt into any AI chat. It can walk you through connecting your site or checking the
+    software on your computer.
   </p>
+  <p>No computer access needed. The prompt won’t create a new site.</p>
   <div class="host-copy">
     <button type="button" id="copy-host-prompt" class="button button-accent" hidden>
-      Copy AI setup prompt
+      Copy AI prompt
     </button>
     <span id="host-copy-status" role="status"></span>
     <details id="host-instructions">
@@ -23,7 +68,7 @@
         id="host-prompt"
         class="input"
         rows="7"
-        aria-label="AI setup prompt"
+        aria-label="AI prompt"
         readonly
         spellcheck="false"
         aria-describedby="host-copy-status"
@@ -31,43 +76,31 @@
 {{prompt}}</textarea>
     </details>
   </div>
-  <a class="text-link guide-link" href="#direct-guide">See the setup steps</a>
+  <a class="text-link guide-link" href="#direct-guide">See the local check steps</a>
 </div>
+
 <div id="direct-guide" class="host-guide">
   <p id="host-progress" hidden></p>
   <div class="host-step" id="prepare-host" data-next="Get WatchSesh">
-    <h2 id="direct-title" tabindex="-1">Before you start</h2>
+    <h2 id="direct-title" tabindex="-1">Check the release locally</h2>
     <p>
-      Use Terminal on a Mac or Linux computer for setup. After that, Cloudflare runs WatchSesh even
-      when your computer is off.
+      Test WatchSesh on your computer without signing in. This won’t create a site or an invite.
     </p>
-    <ul>
-      <li>
-        In
-        <a
-          href="https://dash.cloudflare.com/?to=/:account/workers-and-pages"
-          target="_blank"
-          rel="noreferrer"
-          >Workers &amp; Pages</a
-        >, check you can create a new Worker named <strong>watchsesh</strong> on the Free plan.
-      </li>
-      <li>
-        Install <a href="https://git-scm.com/downloads" target="_blank" rel="noreferrer">Git</a>,
-        <a href="https://nodejs.org/en/download" target="_blank" rel="noreferrer"
-          >the latest Node.js 24.x</a
-        >
-        and
-        <a href="https://pnpm.io/installation" target="_blank" rel="noreferrer">pnpm 11.25.0</a> if
-        needed. You don’t need a GitHub account.
-      </li>
-    </ul>
-    <a class="text-link guide-link" href="#finish-host">Already set up? Connect the extension</a>
+    <p>
+      Use Terminal on a Mac or Linux computer with
+      <a href="https://git-scm.com/downloads" target="_blank" rel="noreferrer">Git</a>,
+      <a href="https://nodejs.org/en/download" target="_blank" rel="noreferrer"
+        >the latest Node.js 24.x</a
+      >
+      and <a href="https://pnpm.io/installation" target="_blank" rel="noreferrer">pnpm 11.25.0</a>.
+    </p>
+    <p>Just want to see how it works? <a href="/#inside">Try the demo</a>.</p>
   </div>
-  <div class="host-step" id="download-host" data-next="Review sign-in">
+  <div class="host-step" id="download-host" data-next="Check the build">
     <h2 id="download-title" tabindex="-1">Get WatchSesh</h2>
     <p>
-      Open Terminal in a new folder. Paste the command and press Enter to get version 1.4.0. Keep
-      that window open.
+      Open Terminal in a new folder. Paste the command and press Enter to download version 1.4.0.
+      Keep that window open.
     </p>
     <div class="host-copy">
       <button type="button" id="copy-download" class="button button-paper" hidden>
@@ -75,7 +108,7 @@
       </button>
       <span id="download-status" role="status"></span>
       <details>
-        <summary>View command</summary>
+        <summary>View download command</summary>
         <textarea
           id="host-download"
           class="input"
@@ -89,15 +122,23 @@
       </details>
     </div>
     <p>
-      Look for <strong>WatchSesh 1.4.0 ready</strong>. Stop if it’s missing or if Git asks you to
-      sign in.
+      Look for <strong>WatchSesh 1.4.0 ready</strong>. Stop if it’s missing or Git asks you to sign
+      in.
     </p>
-    <details>
-      <summary>Try a local check first</summary>
-      <p>
-        This builds the site without signing in to Cloudflare. Look for “Checked release package”.
-      </p>
-      <div class="host-copy">
+  </div>
+  <div class="host-step" id="check-host">
+    <h2 id="check-title" tabindex="-1">Check the build</h2>
+    <p>
+      Paste this whole command into the same Terminal window. Press Enter. Cancel if anything asks
+      you to sign in.
+    </p>
+    <div class="host-copy">
+      <button type="button" id="copy-check" class="button button-paper" hidden>
+        Copy check command
+      </button>
+      <span id="check-status" role="status"></span>
+      <details>
+        <summary>View check command</summary>
         <textarea
           id="host-check"
           class="input"
@@ -108,99 +149,12 @@
           aria-describedby="check-status"
         >
 {{check}}</textarea>
-        <button type="button" id="copy-check" class="button button-paper" hidden>
-          Copy check command
-        </button>
-        <span id="check-status" role="status"></span>
-      </div>
-    </details>
-  </div>
-  <div class="host-step" id="create-host" data-next="Confirm site details">
-    <h2 id="create-title" tabindex="-1">Sign in to Cloudflare</h2>
-    <p>
-      Run this in the same Terminal window. The experimental setup builds your site, then opens
-      Cloudflare sign-in.
-    </p>
-    <p id="direct-access">
-      Wrangler requests account details and offline access. It can create, edit and delete Workers
-      across the whole account. Cancel unless access is limited to your chosen account.
-    </p>
-    <div class="host-copy">
-      <button type="button" id="copy-create" class="button button-paper" hidden>
-        Copy setup command
-      </button>
-      <span id="create-status" role="status"></span>
-      <details>
-        <summary>View command</summary>
-        <textarea
-          id="host-create"
-          class="input"
-          rows="3"
-          aria-label="Setup command"
-          readonly
-          spellcheck="false"
-          aria-describedby="create-status"
-        >
-{{setup}}</textarea>
       </details>
     </div>
-    <p>Prefer to stop here? The local check in the previous step needs no Cloudflare access.</p>
-  </div>
-  <div class="host-step" id="confirm-host" data-next="Connect and invite">
-    <h2 id="confirm-title" tabindex="-1">Create your site</h2>
-    <ol>
-      <li>
-        In Terminal, select your account. Check its name, ID, address and Free plan before typing
-        <strong>FREE</strong>.
-      </li>
-      <li>
-        Save a new dashboard password with 32–256 random letters and digits. Enter it twice. Nothing
-        shows as you type.
-      </li>
-    </ol>
-    <p>Wait for <strong>“Your site passed its checks”</strong> before continuing.</p>
-    <details>
-      <summary>Need an address or stuck?</summary>
-      <p>
-        If asked, open
-        <a
-          href="https://dash.cloudflare.com/?to=/:account/workers-and-pages"
-          target="_blank"
-          rel="noreferrer"
-          >Workers &amp; Pages</a
-        >
-        → Account details → Subdomain. Choose your first workers.dev address, then type
-        <strong>CHECK</strong> in Terminal. Keep an existing address.
-      </p>
-      <p>
-        If setup stops, check for an existing site. Keep the same folder for recovery. If logout
-        fails, review Wrangler access in Cloudflare.
-      </p>
-    </details>
-  </div>
-  <div class="host-step" id="finish-host">
-    <h2 id="finish-title" tabindex="-1">Connect and invite</h2>
     <p>
-      Open the link from Terminal on your computer and bookmark it. It’s your own site’s address
-      followed by <strong>/install#host</strong>.
+      Stop when you see <strong>Checked release package</strong>. The software built successfully on
+      this computer. No site was published.
     </p>
-    <ol>
-      <li>
-        Install or open WatchSesh. In the extension, check your address, choose
-        <strong>Connect to host</strong> and allow your site.
-      </li>
-      <li>
-        On your site, choose <strong>Check connection</strong> if prompted. Unlock
-        <strong>Host dashboard</strong> and create your first room.
-      </li>
-      <li>
-        Connect your video first. Choose <strong>Copy invite link</strong> and send it to your
-        friends.
-      </li>
-    </ol>
-    <a id="continue-host" class="text-link" href="/install#host" hidden
-      >Finish setup on this site</a
-    >
   </div>
   <div class="guide-controls" hidden>
     <button type="button" id="host-back" class="text-link">Back</button>

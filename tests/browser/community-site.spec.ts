@@ -27,7 +27,7 @@ for (const width of [390, 1280]) {
       await page.locator('.host-own').click();
       await expect(page.getByRole('heading', { name: 'Host or join?' })).toBeVisible();
       await expect(page.locator('#host-description')).toHaveText(
-        'Set up once with a free Cloudflare account. Use your own site for every movie night.',
+        'Use a WatchSesh site you already run. New site setup is paused.',
       );
       await expect(page.locator('#guest-description')).toHaveText(
         'Install the WatchSesh extension, then open your host’s full invite link. No account needed.',
@@ -36,7 +36,8 @@ for (const width of [390, 1280]) {
       await expect(page.locator('#guest-install')).toHaveAttribute('href', '/install');
       await expect(page.locator('#host')).not.toContainText('Other hosting options');
       await expect(page.locator('#start-ai')).toHaveAccessibleName('Get help from AI');
-      await expect(page.locator('#start-host')).toHaveAccessibleName('Set it up yourself');
+      await expect(page.locator('#start-host')).toHaveAccessibleName('Connect my site');
+      await expect(page.locator('#start-check')).toHaveAccessibleName('Check the software locally');
       await expect(page.locator('#direct-guide')).toBeHidden();
       await expect(
         page.locator(
@@ -94,7 +95,7 @@ for (const width of [390, 1280]) {
   );
 }
 
-test('chat and self-setup use the same release and keep keyboard focus and the invite', async ({
+test('chat and local checks use the same release and keep keyboard focus and the invite', async ({
   page,
   context,
 }) => {
@@ -104,7 +105,7 @@ test('chat and self-setup use the same release and keep keyboard focus and the i
   await page.evaluate(() => document.fonts.ready);
   const dialog = page.locator('#direct-preview');
   const ai = page.locator('#start-ai');
-  const direct = page.locator('#start-host');
+  const direct = page.locator('#start-check');
   const next = page.locator('#host-next');
   const prompt = page.locator('#host-prompt');
   const content = readFileSync(
@@ -129,7 +130,7 @@ test('chat and self-setup use the same release and keep keyboard focus and the i
     const art = page.locator('.host-art');
     const before = await art.boundingBox();
     expect(before?.width).toBeGreaterThan(0);
-    for (const link of [ai, direct, page.locator('#guest-join')]) {
+    for (const link of [page.locator('#start-host'), ai, direct, page.locator('#guest-join')]) {
       await expect(link).toBeInViewport({ ratio: 1 });
       expect((await link.boundingBox())?.height).toBeGreaterThanOrEqual(44);
     }
@@ -145,9 +146,9 @@ test('chat and self-setup use the same release and keep keyboard focus and the i
     await page.locator('#host-instructions summary').press('Enter');
     await expect(prompt).toBeVisible();
     await page.locator('#ai-guide .guide-link').press('Enter');
-    await expect(dialog).toHaveAccessibleName('Before you start');
+    await expect(dialog).toHaveAccessibleName('Check the release locally');
     await expect(dialog.getByRole('heading')).toBeFocused();
-    await expect(page.locator('#host-progress')).toHaveText('Step 1 of 5');
+    await expect(page.locator('#host-progress')).toHaveText('Step 1 of 3');
     await page.locator('#host-back').press('Enter');
     await expect(dialog).toHaveAccessibleName('Get help from AI');
     await page.keyboard.press('Escape');
@@ -156,16 +157,14 @@ test('chat and self-setup use the same release and keep keyboard focus and the i
     await direct.press('Enter');
     await expect(page.locator('#host-back')).toBeHidden();
     for (const [index, title] of [
-      'Before you start',
+      'Check the release locally',
       'Get WatchSesh',
-      'Sign in to Cloudflare',
-      'Create your site',
-      'Connect and invite',
+      'Check the build',
     ].entries()) {
       await expect(dialog).toHaveAccessibleName(title);
       await expect(dialog.getByRole('heading')).toBeFocused();
       await expect(dialog.locator('.host-step:visible')).toHaveCount(1);
-      await expect(page.locator('#host-progress')).toHaveText('Step ' + (index + 1) + ' of 5');
+      await expect(page.locator('#host-progress')).toHaveText('Step ' + (index + 1) + ' of 3');
       expect(await dialog.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
       if (index === 1) {
         await page.locator('#copy-download').press('Enter');
@@ -173,35 +172,18 @@ test('chat and self-setup use the same release and keep keyboard focus and the i
         const download = await clipboard();
         expect(download).toMatch(/^GIT_TERMINAL_PROMPT=0 git /);
         expect(content).toContain(download);
-        await page.locator('#download-host > details > summary').press('Enter');
-        await page.locator('#copy-check').press('Enter');
-        await expect(page.locator('#check-status')).toContainText('Command copied');
-        expect(await clipboard()).toBe(
-          'node scripts/setup.mjs 35d43e0590462fcea7e6c804f169a437d06ddf5c --check',
-        );
       }
       if (index === 2) {
-        await expect(page.locator('#direct-access')).toBeVisible();
-        await expect(page.locator('#direct-access')).toContainText(
-          'create, edit and delete Workers',
+        await page.locator('#copy-check').press('Enter');
+        await expect(page.locator('#check-status')).toContainText('Command copied');
+        const check = await clipboard();
+        expect(check).toBe(
+          'CI=true node scripts/setup.mjs 35d43e0590462fcea7e6c804f169a437d06ddf5c --check',
         );
-        await expect(page.locator('#direct-access')).toContainText('across the whole account');
-        await page.locator('#copy-create').press('Enter');
-        await expect(page.locator('#create-status')).toContainText('Command copied');
-        const command = await clipboard();
-        expect(command).toBe('node scripts/setup.mjs 35d43e0590462fcea7e6c804f169a437d06ddf5c');
-        expect(content).toContain(command);
-      }
-      if (index === 3) {
-        await page.locator('#confirm-host summary').press('Enter');
-        await expect(page.locator('#confirm-host details')).toContainText(
-          'Account details → Subdomain',
-        );
-        await expect(page.locator('#confirm-host details')).toContainText('CHECK');
-      }
-      if (index === 4) {
-        await expect(page.locator('#continue-host')).toHaveAttribute('href', '/install#host');
-        await expect(page.locator('#finish-host')).toContainText('Copy invite link');
+        expect(content).toContain(check);
+        await expect(dialog).toContainText('No site was published');
+        await expect(next).toHaveText('Done');
+        await expect(dialog.locator('#copy-create, #host-create')).toHaveCount(0);
       }
       await next.press('Enter');
     }
@@ -214,12 +196,12 @@ test('chat and self-setup use the same release and keep keyboard focus and the i
       width + 1,
     );
   }
-  await direct.press('Enter');
-  await page.locator('#prepare-host .guide-link').press('Enter');
-  await expect(dialog).toHaveAccessibleName('Connect and invite');
-  await page.locator('#host-back').press('Enter');
-  await expect(dialog).toHaveAccessibleName('Before you start');
-  await page.locator('#prepare-host .guide-link').click();
+  await page.locator('#start-host').press('Enter');
+  await expect(dialog).toHaveAccessibleName('Connect your site');
+  await expect(page.locator('#host-address')).toBeHidden();
+  await expect(page.locator('#continue-host')).toHaveAttribute('href', '/install#host');
+  await page.locator('#host-next-steps summary').press('Enter');
+  await expect(page.locator('#finish-host')).toContainText('Copy invite link');
   await page.locator('#continue-host').click();
   await expect(page).toHaveURL(base.origin + '/install#host');
   await expect(page.locator('#install-title')).toContainText('first room');
@@ -244,7 +226,7 @@ test('clipboard denial selects the read-only prompt and commands for manual copy
   for (const [button, id] of [
     ['copy-host-prompt', 'host-prompt'],
     ['copy-download', 'host-download'],
-    ['copy-create', 'host-create'],
+    ['copy-check', 'host-check'],
   ]) {
     await page.locator('#' + button).press('Enter');
     const field = page.locator('#' + id);
@@ -256,7 +238,7 @@ test('clipboard denial selects the read-only prompt and commands for manual copy
       dialog.getByRole('status').filter({ hasText: 'Copy the selected text' }).first(),
     ).toBeVisible();
     if (id === 'host-prompt') await page.locator('#ai-guide .guide-link').press('Enter');
-    if (id !== 'host-create') await page.locator('#host-next').press('Enter');
+    if (id !== 'host-check') await page.locator('#host-next').press('Enter');
   }
   await dialog.getByRole('button', { name: 'Close' }).press('Enter');
   await expect(dialog).toBeHidden();
@@ -281,12 +263,14 @@ test('host steps remain available inline at 320px without JavaScript', async ({ 
     await expect(host.locator('#host-prompt')).toBeVisible();
     await expect(host.locator('#host-prompt')).toHaveValue(/Normal chat is enough/);
     await host.locator('#start-host').press('Enter');
-    await expect(host.locator('.host-step:visible')).toHaveCount(5);
-    await host.locator('#create-host summary').press('Enter');
-    await expect(host.locator('#host-create')).toHaveValue(
-      /^node scripts\/setup\.mjs [a-f0-9]{40}$/,
+    await expect(host.locator('#finish-host')).toContainText('/install#host');
+    await host.locator('#start-check').press('Enter');
+    await expect(host.locator('.host-step:visible')).toHaveCount(3);
+    await host.locator('#check-host summary').press('Enter');
+    await expect(host.locator('#host-check')).toHaveValue(
+      /^CI=true node scripts\/setup\.mjs [a-f0-9]{40} --check$/,
     );
-    await expect(host.locator('#direct-access')).toContainText('create, edit and delete Workers');
+    await expect(host.locator('#host-create, #copy-create')).toHaveCount(0);
     await expect(host.locator('#guest-join')).toHaveAttribute('href', '/join');
     expect(await host.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
   } finally {

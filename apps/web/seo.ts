@@ -19,7 +19,7 @@ const PAGES = {
     view: 'home',
     title: 'WatchSesh — Movie night. From anywhere.',
     description:
-      'Watch in sync with up to nine friends. Host your own watch party on Cloudflare, or join a friend’s room to chat and watch together.',
+      'Watch in sync with up to nine friends. Connect your WatchSesh site or open a friend’s invite to chat and watch together.',
   },
   '/install': {
     view: 'install',
@@ -29,9 +29,9 @@ const PAGES = {
   },
   '/host': {
     view: 'host',
-    title: 'Host your own — WatchSesh',
+    title: 'Host or join — WatchSesh',
     description:
-      'Set up WatchSesh yourself or get step-by-step help from AI. Joining a friend? Use the extension and their invite link.',
+      'Connect your existing WatchSesh site or get help with a local check. Joining a friend? Use the extension and their invite link.',
   },
   '/owner': {
     view: 'owner',
@@ -172,18 +172,20 @@ function publicMarkup(html: string): string {
     );
 }
 
-// Both choices use the exact commands in the public chat prompt. Only /host
+// The local check and chat prompt share the same pinned commands. Only /host
 // receives this guide. No visitor URL, input or credentials enter the clipboard.
 const prompt = readFileSync(new URL('./host-setup.txt', import.meta.url), 'utf8').trim();
 const commands = [...prompt.matchAll(/^```sh\n([\s\S]*?)\n```$/gm)].map((match) => match[1]);
-if (commands.length !== 2 || !/^node scripts\/setup\.mjs [a-f0-9]{40}$/.test(commands[1]))
-  throw new Error('Expected the release download and pinned WatchSesh setup command');
-const [download, setup] = commands;
+if (
+  commands.length !== 2 ||
+  !/^CI=true node scripts\/setup\.mjs [a-f0-9]{40} --check$/.test(commands[1])
+)
+  throw new Error('The only supported check command is the pinned local build with --check');
+const [download, check] = commands;
 const hostGuide = readFileSync(new URL('./host-guide.html', import.meta.url), 'utf8')
   .replace('{{prompt}}', () => escape(prompt))
   .replace('{{download}}', () => escape(download))
-  .replace('{{check}}', () => escape(setup + ' --check'))
-  .replace('{{setup}}', () => escape(setup));
+  .replace('{{check}}', () => escape(check));
 
 export function seoPlugin(origin: string, repository = '', staticSite = false): Plugin {
   const indexable = process.env.WATCHSESH_INDEXABLE !== 'false';

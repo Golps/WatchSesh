@@ -3582,6 +3582,12 @@ body[data-view='host']
   gap: 12px;
   font-size: 18px;
 }
+.host-actions .guide-link {
+  font-weight: 700;
+  color: var(--text);
+  justify-self: start;
+  margin-block: -8px;
+}
 .host-actions .button span {
   margin-left: auto;
   font-size: 22px;
@@ -3615,7 +3621,7 @@ body[data-view='host']
 #guest-join .guest-label {
   text-decoration: underline;
 }
-#host :is(a, button, summary, textarea):focus-visible {
+#host :is(a, button, summary, textarea, input):focus-visible {
   outline: 3px solid var(--danger);
   outline-offset: 4px;
 }
@@ -3625,7 +3631,7 @@ body[data-view='host']
   padding: clamp(20px, 4vw, 34px);
   overscroll-behavior: contain;
 }
-#direct-preview form {
+#direct-preview > form[method='dialog'] {
   position: absolute;
   top: 10px;
   right: 10px;
@@ -3668,7 +3674,8 @@ body[data-view='host']
   letter-spacing: -0.025em;
   text-wrap: balance;
 }
-#ai-title {
+#ai-title,
+#finish-title {
   padding-right: 32px;
 }
 .host-guide p {
@@ -3699,11 +3706,31 @@ body[data-view='host']
 #continue-host {
   margin-top: 14px;
 }
-#direct-access {
-  padding: 12px 15px;
-  border-left: 4px solid var(--marigold);
-  background: var(--sunk);
-  font-size: 15px;
+#host-address {
+  display: block;
+  margin-top: 18px;
+}
+#host-address label {
+  font-weight: 720;
+}
+#host-address .input {
+  margin-block: 6px 12px;
+}
+#host-address .field-error:not(:empty) {
+  margin-bottom: 12px;
+  color: var(--danger);
+}
+#host-link {
+  display: block;
+  overflow-wrap: anywhere;
+  font-weight: 700;
+  padding-block: 12px;
+}
+#host-next-steps {
+  margin-top: 12px;
+}
+#host-next-steps ol {
+  margin-top: 4px;
 }
 .host-copy {
   margin-block: 20px 8px;
@@ -3797,6 +3824,9 @@ body[data-view='host']
   .host-actions {
     margin-top: 12px;
     gap: 11px;
+  }
+  .host-actions .guide-link {
+    margin-block: -6px;
   }
   .host-actions .button {
     min-height: 46px;
