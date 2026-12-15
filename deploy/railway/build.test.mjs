@@ -66,8 +66,9 @@ test('health probes get only readiness and missing public ingress headers fail c
   assert.equal(route({ ...probe, headersDistinct: { host: [host] } }, host, upstream), null);
 });
 
+const spec = JSON.parse(readFileSync(new URL('./template-spec.json', import.meta.url), 'utf8'));
+
 test('the template review stays closed and carries the one-service Free constraints', () => {
-  const spec = JSON.parse(readFileSync(new URL('./template-spec.json', import.meta.url), 'utf8'));
   const { source, service } = spec;
   assert.equal(spec.status, 'review-only');
   assert.equal(source.image, null);
@@ -78,15 +79,21 @@ test('the template review stays closed and carries the one-service Free constrai
   assert.equal(service.regions, 1);
   assert.deepEqual(service.volume, { mountPath: '/data', sizeGB: 0.5 });
   assert.equal(service.sleep, true);
-  assert.equal(service.overlapSeconds, 0);
-  assert.ok(service.drainSeconds * 1000 > shutdownLimitMs);
   assert.equal(service.networking.healthcheck, '/_railway/ready');
+  assert.equal(service.networking.livenessChecks, false);
   assert.equal(service.variables.PORT, String(service.networking.port));
   assert.equal(service.variables.WATCHSESH_EDGE_REVIEW, null);
   assert.equal(
     service.variables.SERVICE_ADMIN_KEY,
     '${{secret(64, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789")}}',
   );
+});
+
+test('Railway service variables allow graceful shutdown with no deployment overlap', () => {
+  const { variables } = spec.service;
+  assert.equal(variables.RAILWAY_DEPLOYMENT_DRAINING_SECONDS, '30');
+  assert.equal(variables.RAILWAY_DEPLOYMENT_OVERLAP_SECONDS, '0');
+  assert.ok(Number(variables.RAILWAY_DEPLOYMENT_DRAINING_SECONDS) * 1000 > shutdownLimitMs);
 });
 
 test('ingress preserves separate client buckets and drops caller forwarding headers', () => {

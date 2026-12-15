@@ -17,7 +17,8 @@
       "domain": "one generated *.up.railway.app hostname",
       "port": 8080,
       "healthcheck": "/_railway/ready",
-      "timeoutSeconds": 45
+      "timeoutSeconds": 45,
+      "livenessChecks": false
     },
     "sleep": true,
     "volume": {
@@ -26,12 +27,12 @@
     },
     "variables": {
       "PORT": "8080",
+      "RAILWAY_DEPLOYMENT_DRAINING_SECONDS": "30",
+      "RAILWAY_DEPLOYMENT_OVERLAP_SECONDS": "0",
       "SERVICE_ADMIN_KEY": "${{secret(64, \"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789\")}}",
       "WATCHSESH_EDGE_REVIEW": null
     },
     "blocked": "No verified public template or registry image. Keep activation closed until managed ingress is proven. The template must generate a new private password for each host.",
-    "drainSeconds": 30,
-    "overlapSeconds": 0,
     "restartPolicy": "ON_FAILURE",
     "maxRetries": 2,
     "requiredMountPath": "/data",
@@ -39,8 +40,9 @@
       "private managed Free deployment",
       "verified trusted ingress and single service",
       "fresh install and private owner handoff",
-      "room survives restart",
-      "sleep and wake with no polling",
+      "template-created service has 30 seconds of draining and zero overlap",
+      "clean shutdown, persistent room and owner key, original invite reconnects",
+      "Free sleep and wake with Liveness Checks off and no polling",
       "usage and clean deployment verified"
     ]
   }
