@@ -18,11 +18,13 @@ import { digest } from '../scripts/setup/release.mjs';
 const result = (value: unknown, extra = {}) =>
   Response.json({ success: true, result: value, ...extra });
 
-// Execute the actual copied deployment module with a closed transport. No Cloudflare
-// access, live authorization, credentials, subprocesses or provider downloads.
-test('the copied setup deploys once, reconciles by reads and rejects uncertain ownership', async (t) => {
-  const prompt = readFileSync(new URL('../apps/web/host-setup.txt', import.meta.url), 'utf8');
-  const module = prompt.split('```js\n')[1].split('\n```')[0];
+// Exercise the 1.4.0 website’s previous runner against the same local fixtures.
+// Keep this contract out of the new chat prompt and all distributed assets.
+test('the previous agent adapter deploys once, reconciles by reads and rejects uncertain ownership', async (t) => {
+  const module = readFileSync(
+    new URL('./fixtures/legacy-agent-runner.txt', import.meta.url),
+    'utf8',
+  );
   const worker = 'watchsesh-123456abcdef';
   const pin = '35d43e0590462fcea7e6c804f169a437d06ddf5c';
   const data = JSON.stringify({

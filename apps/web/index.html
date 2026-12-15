@@ -6,7 +6,7 @@
     <meta name="theme-color" content="#faf3e6" />
     <meta
       name="description"
-      content="Watch in sync with up to nine friends. Host your own watch party on Cloudflare, or join a friend’s room to chat and watch together."
+      content="Watch in sync with up to nine friends. Connect your WatchSesh site or open a friend’s invite to chat and watch together."
     />
     <script src="/theme.js"></script>
     <link rel="stylesheet" href="/src/style.css" />
@@ -98,7 +98,7 @@
             </p>
             <div class="hero-links">
               <a class="button button-accent host-own" href="/host"
-                >Host your own <span aria-hidden="true">↗</span></a
+                >Host or join <span aria-hidden="true">↗</span></a
               >
               <a id="hero-secondary" class="button button-paper" href="#inside">
                 <svg class="icon-fill" viewBox="0 0 24 24" aria-hidden="true">
@@ -803,13 +803,28 @@
           <article class="host-start" aria-labelledby="host-start-title">
             <h2 id="host-start-title">Host a movie night</h2>
             <p id="host-description">
-              You’ll need a free Cloudflare account and an AI agent that can use your computer.
+              Use a WatchSesh site you already run. New site setup is paused.
             </p>
             <div class="host-actions">
-              <button type="button" id="copy-host-prompt" class="button button-accent" hidden>
-                Copy AI setup prompt
-              </button>
-              <a id="start-host" class="text-link" href="#direct-guide">Setup details</a>
+              <a id="start-host" class="button button-accent" href="#finish-host">
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                  <path
+                    d="M9 15l6-6m-5.5 0 3-3a4.25 4.25 0 0 1 6 6l-3 3M14.5 15l-3 3a4.25 4.25 0 0 1-6-6l3-3"
+                  />
+                </svg>
+                Connect my site <span aria-hidden="true">→</span>
+              </a>
+              <a id="start-ai" class="button button-paper" href="#ai-guide">
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                  <path
+                    d="M7 17H6a3 3 0 0 1-3-3V6a3 3 0 0 1 3-3h12a3 3 0 0 1 3 3v8a3 3 0 0 1-3 3h-6l-5 4zM8 8h8m-8 4h5"
+                  />
+                </svg>
+                Get help from AI <span aria-hidden="true">→</span>
+              </a>
+              <a id="start-check" class="text-link guide-link" href="#direct-guide"
+                >Check the software locally</a
+              >
             </div>
           </article>
           <article class="guest-start" aria-labelledby="guest-start-title">
@@ -825,45 +840,8 @@
           </article>
           <div class="host-art" aria-hidden="true"></div>
         </div>
-        <dialog id="direct-preview" class="guest-dialog" aria-labelledby="direct-title"></dialog>
-        <div id="direct-guide">
-          <h2 id="direct-title" tabindex="-1">Host setup</h2>
-          <p id="host-copy-status" role="status">Paste the prompt into your AI agent.</p>
-          <p>Your site runs on Cloudflare, even when your computer is off.</p>
-          <ol>
-            <li>
-              Sign in to Cloudflare yourself and approve temporary access for your chosen account.
-            </li>
-            <li>Your agent sets up WatchSesh and checks your personal link.</li>
-            <li>
-              Open your link on a computer, connect the extension, then create a room and share the
-              invite.
-            </li>
-          </ol>
-          <p id="direct-access">
-            This access can edit all Workers in the account. Check that it’s removed, even if setup
-            stops. Keep passwords and codes out of chat.
-          </p>
-          <a id="continue-host" class="text-link" href="/install#host" hidden
-            >Finish setup on this site</a
-          >
-          <details id="host-instructions">
-            <summary>Setup requirements and AI prompt</summary>
-            <p>Use an agent that can run the setup and let you enter passwords privately.</p>
-            <label for="host-prompt">Setup prompt for your agent</label>
-            <textarea
-              id="host-prompt"
-              class="input"
-              rows="7"
-              readonly
-              spellcheck="false"
-              aria-describedby="host-copy-status"
-            ></textarea>
-          </details>
-          <form id="direct-actions" method="dialog" hidden>
-            <button class="button button-paper" value="close">Close</button>
-          </form>
-        </div>
+
+        <div id="host-guides"></div>
       </section>
 
       <section id="owner" class="view container owner-panel" aria-labelledby="owner-title" hidden>
@@ -1853,25 +1831,20 @@
             page clears its copy. Friends only need their room invite and any room password.
           </p>
           <p>
-            Cloudflare stores the key as an encrypted Worker secret and hides its saved value in the
-            Cloudflare dashboard. Your Worker can read it to check requests. If you choose the AI
-            setup prompt, your agent runs the setup on your computer. You authorize temporary access
-            to edit Workers in the chosen account. Use private input for secrets and check that the
-            agent revokes its temporary token, including after an interruption. Your agent keeps a
-            private setup receipt with the site address, resource identifiers and progress. Review
-            your agent’s privacy settings before starting.
+            Cloudflare stores the dashboard key as a Worker secret. Your Worker can read it to check
+            requests. Invite links never include it. Anyone you authorize to deploy different code
+            to your Worker can change how it handles secrets.
           </p>
           <p>
-            The optional command-line helper runs on your computer. Cloudflare’s Wrangler tool
-            requests account read and Workers script access, which may cover more than one account.
-            Wrangler stores temporary sign-in credentials in a private folder on your device. The
-            helper requests logout and removes that folder on exit. A crash may leave a folder or
-            authorization behind. Your checkout keeps the site address, account and Worker
-            identifiers, release and progress for safe retries. The helper sends your dashboard
-            password to Cloudflare as a Worker secret. No WatchSesh setup service receives your
-            password or credentials. Keep the password private. Invite links never include it.
-            Anyone you authorize to deploy different code to your Worker can change how it handles
-            secrets.
+            The local check downloads public code and dependencies. It runs without a Cloudflare
+            sign-in or deployment. Choosing Copy AI prompt copies fixed instructions. Your chat
+            provider can see anything you choose to share there. Keep passwords, codes and invites
+            private.
+          </p>
+          <p>
+            The site address you enter to find your setup link stays in this tab. WatchSesh does not
+            save it or contact the destination until you open the link. Check that the address is
+            yours before allowing the extension to connect.
           </p>
           <h2>Playback and profiles</h2>
           <p>
@@ -1936,7 +1909,7 @@
         <a href="/THIRD-PARTY-LICENSES.txt">Software licenses</a>
         <a href="/install">Extension setup</a>
         <a href="/owner">Host dashboard</a>
-        <a href="/host">Host your own</a>
+        <a href="/host">Host or join</a>
         <a data-source hidden rel="noreferrer">Source code</a>
       </nav>
     </footer>

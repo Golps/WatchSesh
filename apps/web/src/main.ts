@@ -22,6 +22,7 @@ import { extensionCommand, extensionPresent, onBridgeReady } from './bridge';
 import { fadeOut, placeTabIndicator, pop, shake, watchTabIndicator } from './motion';
 import { RoomClient, type NewSesh } from './room-client';
 import { initThemeToggle } from './theme';
+import { initHostGuide } from './host-guide';
 import { initFaq } from './faq';
 import {
   extensionGuests,
@@ -1050,7 +1051,7 @@ function initInstallGuide(): void {
       ? 'Open WatchSesh in your browser toolbar. If the address is blank, copy this link and paste it into the extension.'
       : 'Open WatchSesh in your browser toolbar. If the address is blank, paste your invite or copy this link.';
     element('pair-instructions').textContent = host
-      ? 'Check that the address matches your new site. Choose Connect to host and allow access to this site.'
+      ? 'Check that the address matches your site. Choose Connect to host and allow access to this site.'
       : room
         ? 'Check the address against your invitation. Choose Connect to host and allow access to this site.'
         : 'If your friend sent a different site, open their invitation first. Otherwise choose Connect to host and allow access to this site.';
@@ -1642,7 +1643,7 @@ if (extensionGuests) {
 
 if (/^\/host\/?$/.test(location.pathname)) {
   show('host', false);
-  document.title = 'Host your own — WatchSesh';
+  document.title = 'Host or join — WatchSesh';
   if (mobile && !extensionGuests) {
     element('guest-description').textContent =
       'Open your invite to chat here. For synced video, use the extension on a computer. No account needed.';
@@ -1650,50 +1651,7 @@ if (/^\/host\/?$/.test(location.pathname)) {
   if (!__STATIC_SITE__ && !['watchsesh.com', 'www.watchsesh.com'].includes(location.hostname)) {
     element('continue-host').hidden = false;
   }
-  const guide = element<HTMLDialogElement>('direct-preview');
-  const start = element<HTMLAnchorElement>('start-host');
-  const prompt = element<HTMLTextAreaElement>('host-prompt');
-  const copy = element<HTMLButtonElement>('copy-host-prompt');
-  const status = element('host-copy-status');
-  const instructions = element<HTMLDetailsElement>('host-instructions');
-  const help = status.textContent;
-  const modal = typeof guide.showModal === 'function';
-  const present = (message: string, manual = false) => {
-    instructions.open = manual;
-    status.textContent = message;
-    if (modal) {
-      guide.showModal();
-      guide.scrollTop = 0;
-    }
-    if (manual) {
-      prompt.focus();
-      prompt.select();
-    } else {
-      element('direct-title').focus({ preventScroll: modal });
-    }
-  };
-  if (modal) {
-    guide.append(element('direct-guide'));
-    element('direct-actions').hidden = false;
-    start.setAttribute('aria-haspopup', 'dialog');
-    copy.setAttribute('aria-haspopup', 'dialog');
-    start.addEventListener('click', (event) => {
-      event.preventDefault();
-      present(help);
-    });
-  }
-  if (prompt.defaultValue) {
-    copy.hidden = false;
-    copy.addEventListener('click', async () => {
-      try {
-        await navigator.clipboard.writeText(prompt.defaultValue);
-      } catch {
-        present('Copy the selected text and paste it into your agent.', true);
-        return;
-      }
-      present('Prompt copied. Paste it into your AI agent.');
-    });
-  }
+  initHostGuide();
 } else if (!__STATIC_SITE__ && /^\/owner\/?$/.test(location.pathname)) {
   show('owner', false);
   document.title = 'Host dashboard — WatchSesh';

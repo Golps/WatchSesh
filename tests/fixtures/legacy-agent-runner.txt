@@ -1,0 +1,111 @@
+import { readFileSync } from 'node:fs'
+import { setTimeout as wait } from 'node:timers/promises'
+import { digest, pinned } from './watchsesh/scripts/setup/release.mjs'
+import { journal } from './watchsesh/scripts/setup/flow.mjs'
+const check = ok => { if (!ok) throw Error('Stop and verify this step privately') }
+export async function setup(options) {
+  const file = journal('receipt.json')
+  const unlock = file.lock()
+  try {
+    check(!file.read())
+    return await deploy(options, file.save)
+  } finally { unlock() }
+}
+async function deploy({account, address, worker, bundleHash, adapterHash, token, tokenID,
+  expires, policyChecked, confirm, passwordPair, send=fetch},receipt) {
+  const data = readFileSync('verified.json')
+  check(digest(data)===bundleHash && digest(readFileSync('instance.mjs'))===adapterHash)
+  const release = pinned(JSON.parse(data),'35d43e0590462fcea7e6c804f169a437d06ddf5c')
+  const {connection,target,prepare,install,reconcile} = await import('./instance.mjs')
+  check(typeof confirm==='function' && typeof passwordPair==='function')
+  check(policyChecked===true && !!token && /^[a-f0-9]{32}$/.test(tokenID))
+  const api = connection(async (url,opts)=>{
+    const prefix = 'https://api.cloudflare.com/client/v4/accounts/'+account.id
+    check((url===prefix || url.startsWith(prefix+'/')) && new URL(url).href===url)
+    const res = await send(url,opts)
+    if (res.ok && url.endsWith('?per_page=100')) {
+      const {result,result_info:i} = await res.clone().json()
+      check(Array.isArray(result) && i?.page===1 && result.length===i.total_count)
+    }
+    return res
+  },account.id,token)
+  const read = path => api(AbortSignal.timeout(20000),path)
+  const scope = async () => {
+    const v = await read('/tokens/verify')
+    const left = expires - Date.now()
+    check(v.status==='active' && v.id===tokenID && Date.parse(v.expires_on)===expires &&
+      left>300000 && left<=3600000)
+    const dest = await target(api,AbortSignal.timeout(60000),account)
+    check(!!address && dest.current===address)
+  }
+  await scope()
+  const plan = {...prepare(address),account:account.id}
+  check(/^watchsesh-[a-f0-9]{12}$/.test(worker) && plan.host===worker+'.'+address+'.workers.dev')
+  const ids = [plan.namespace,plan.namespace+1,plan.namespace+2]
+  const base = '/workers/workers'
+  const old = await read('/workers/durable_objects/namespaces?per_page=100')
+  const list = await read(base+'?per_page=100')
+  check(Array.isArray(old) && old.every(x=>x.id && x.script!==worker &&
+    !x.name.startsWith(worker+'_')))
+  check(Array.isArray(list))
+  for (const x of list) {
+    check(x.name!==worker && x.id && /^[a-z0-9_-]+$/.test(x.name))
+    check(x.deployed_on===null || Number.isFinite(Date.parse(x.deployed_on)))
+    if (x.deployed_on) {
+      const s = await read('/workers/scripts/'+x.name+'/settings')
+      check(s.bindings.every(b=>b.type!=='ratelimit' ||
+        (/^[0-9]+$/.test(b.namespace_id) && !ids.includes(+b.namespace_id))))
+    }
+  }
+  check(await confirm({account,worker,host:plan.host,ids})===true)
+  const [first,second] = await passwordPair()
+  check(typeof first==='string' && /^[a-zA-Z0-9]{32,256}$/.test(first) && first===second)
+  plan.password = first
+  const priorDB = old.map(x=>x.id)
+  const save = () => {
+    const {account,subdomain,host,namespace,tag,id,reserving,submitted} = plan
+    receipt({account,subdomain,host,namespace,tag,id,reserving,submitted,worker,bundleHash,adapterHash,priorDB})
+  }
+  await scope()
+  save()
+  try {
+    await install(api,AbortSignal.timeout(150000),plan,release,()=>{},save)
+  } catch {
+    check(await reconcile(api,AbortSignal.timeout(40000),plan,save,wait))
+  } finally { delete plan.password }
+  return checkLive({read,plan,worker,priorDB,release,send})
+}
+
+export async function checkLive({read,plan,worker,priorDB,release,send=fetch}) {
+  const base = '/workers/workers', script = '/workers/scripts/'+worker
+  check(/^[0-9a-f]{32}$/.test(plan.id) && plan.host===worker+'.'+plan.subdomain+'.workers.dev')
+  const ids = [plan.namespace,plan.namespace+1,plan.namespace+2]
+  const current = await read(base+'/'+plan.id)
+  check(current.id===plan.id && current.name===worker && current.tags.includes(plan.tag) &&
+    current.deployed_on && current.subdomain.url==='https://'+plan.host &&
+    !current.references?.domains?.length && !current.tail_consumers?.length)
+  for (const route of [current.subdomain,await read(script+'/subdomain')])
+    check(route.enabled===true && route.previews_enabled===false)
+  const versions = await read(base+'/'+plan.id+'/versions?per_page=2')
+  check(versions.length===1 && !!versions[0].id && versions[0].annotations['workers/tag']===plan.tag)
+  const {deployments} = await read(script+'/deployments')
+  check(deployments.length===1 && deployments[0].versions.length===1)
+  const live = deployments[0].versions[0]
+  check(live.version_id===versions[0].id && live.percentage===100)
+  const {bindings:b} = await read(script+'/settings')
+  check(b.length===8 && b.some(x=>x.type==='secret_text' && x.name==='SERVICE_ADMIN_KEY') &&
+    b.some(x=>x.type==='assets' && x.name==='ASSETS'))
+  const db = b.filter(x=>x.type==='durable_object_namespace')
+  check(db.length===3 && new Set(db.map(x=>x.namespace_id)).size===3 &&
+    db.every(x=>x.namespace_id && !priorDB.includes(x.namespace_id) &&
+    (!x.script_name || x.script_name===worker)))
+  const now = await read('/workers/durable_objects/namespaces?per_page=100')
+  for (const [n,c] of Object.entries({rooms:'SeshRoom',SERVICE_ACCESS:'ServiceAccess',REALTIME_BUDGET:'RealtimeBudget'}))
+    check(now.some(x=>x.id===db.find(y=>y.name===n)?.namespace_id && x.script===worker &&
+      x.class===c && x.use_sqlite===true))
+  for (const [i,n] of ['ACCESS_LIMITER','CONNECTION_LIMITER','CALL_LIMITER'].entries())
+    check(b.some(x=>x.name===n && x.type==='ratelimit' && +x.namespace_id===ids[i] &&
+      x.simple.period===60 && x.simple.limit===(i===1?20:300)))
+  const {ready} = await import('./instance.mjs')
+  return ready(send,AbortSignal.timeout(90000),plan,release,wait)
+}

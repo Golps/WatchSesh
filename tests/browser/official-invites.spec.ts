@@ -100,6 +100,17 @@ test('official entry offers hosting and download, with no standalone guest form'
   await expect(page.locator('#hero-secondary')).toHaveAttribute('href', '/install');
   await expect(page.locator('#extension-answer')).toContainText('computer');
   await page.locator('.hero-links .host-own').click();
+  await expect(page.locator('#guest-description')).toContainText(
+    'full invite link. No account needed.',
+  );
+  await page.locator('#start-host').press('Enter');
+  await expect(page.locator('#host-address')).toBeVisible();
+  await expect(page.locator('#finish-host')).toBeVisible();
+  await expect(page.locator('#continue-host')).toBeHidden();
+  await page.keyboard.press('Escape');
+  await page.locator('#start-check').press('Enter');
+  await expect(page.locator('#direct-title')).toHaveText('Check the release locally');
+  await page.keyboard.press('Escape');
   await expect(page.locator('#guest-join')).toHaveAccessibleName('Get the extension');
   await page.locator('#guest-join').press('Enter');
   await expect(page).toHaveURL(official + '/install');
@@ -109,6 +120,64 @@ test('official entry offers hosting and download, with no standalone guest form'
   await expect(page.locator('#invite-code')).toBeHidden();
   await expect(page.locator('#install-chat')).toBeHidden();
   await expect(page.locator('#member-name')).toBeHidden();
+});
+
+test('the host opens only a reviewed setup link on their own site', async ({ page, context }) => {
+  const site = 'https://movie-night.example:9443';
+  const expected = site + '/install#host';
+  const visits: string[] = [];
+  const requests: string[] = [];
+  const local = new URL(process.env['TEST_URL']!);
+  await context.route(site + '/**', async (route) => {
+    const url = new URL(route.request().url());
+    requests.push(url.pathname);
+    if (route.request().isNavigationRequest()) visits.push(url.pathname + url.search);
+    const response = await context.request.get(local.origin + url.pathname, { maxRedirects: 0 });
+    await route.fulfill({ response });
+  });
+  await page.goto(official + '/');
+  await page.locator('.host-own').click();
+  await page.locator('#start-host').click();
+  const address = page.locator('#host-url');
+  const link = page.locator('#host-link');
+  for (const input of [
+    official,
+    invite,
+    'http://movie-night.example',
+    site + '/owner',
+    site + '/?room=ABC234DEFG',
+    site + '/join#room=ABC234DEFG',
+  ]) {
+    await address.fill(input);
+    await address.press('Enter');
+    await expect(address).toHaveAttribute('aria-invalid', 'true');
+    await expect(link).not.toHaveAttribute('href', /.+/);
+    await expect(link).toBeHidden();
+  }
+  for (const input of [expected, site + '/']) {
+    await address.fill(input);
+    await expect(link).toBeHidden();
+    await address.press('Enter');
+    await expect(link).toBeFocused();
+    await expect(link).toHaveAttribute('href', expected);
+    await expect(link).toContainText(expected);
+    await expect(page).toHaveURL(official + '/host');
+  }
+  await page.keyboard.press('Escape');
+  await page.locator('#start-host').click();
+  await expect(address).toHaveValue('');
+  await expect(link).toBeHidden();
+  await address.fill(site);
+  await page.locator('#host-address button').click();
+  expect(requests).toEqual([]);
+  await link.press('Enter');
+  await expect(page).toHaveURL(expected);
+  await expect(page.locator('#install-title')).toContainText('first room');
+  await expect(page.locator('#install-resume')).toBeVisible();
+  await page.reload();
+  await expect(page).toHaveURL(expected);
+  await expect(page.locator('#install-title')).toContainText('first room');
+  expect(visits).toEqual(['/install', '/install']);
 });
 
 test('a desktop download, reload and unanswered connection preserve the invite until a late bridge arrives', async ({

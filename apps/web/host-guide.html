@@ -1,0 +1,163 @@
+<dialog id="direct-preview" class="guest-dialog">
+  <form method="dialog">
+    <button type="submit" aria-label="Close" class="host-close">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M6 18 18 6" /></svg>
+    </button>
+  </form>
+</dialog>
+
+<div id="finish-host" class="host-guide">
+  <h2 id="finish-title" tabindex="-1">Connect your site</h2>
+  <p>
+    Open your saved setup link on a computer. It’s your own WatchSesh address followed by
+    <strong>/install#host</strong>.
+  </p>
+  <a id="continue-host" class="button button-accent" href="/install#host" hidden
+    >Continue on this site</a
+  >
+  <form id="host-address" hidden novalidate autocomplete="off">
+    <label for="host-url">Your site address</label>
+    <input
+      type="url"
+      id="host-url"
+      class="input"
+      inputmode="url"
+      autocapitalize="none"
+      autocomplete="off"
+      spellcheck="false"
+      placeholder="https://movie-night.example"
+      aria-describedby="host-url-error"
+    />
+    <div class="field-error" id="host-url-error" role="alert"></div>
+    <button type="submit" class="button button-accent">Show my setup link</button>
+    <a class="text-link" id="host-link" rel="noreferrer" hidden></a>
+  </form>
+  <details id="host-next-steps">
+    <summary>What happens next?</summary>
+    <ol>
+      <li>
+        Install or open WatchSesh. If needed, choose <strong>Connect to host</strong> in the
+        extension and allow only your site.
+      </li>
+      <li>
+        Choose <strong>Check connection</strong> if prompted. Open
+        <strong>Host dashboard</strong> on your site and create a room.
+      </li>
+      <li>
+        Connect your video first. Choose <strong>Copy invite link</strong> to share it with friends.
+      </li>
+    </ol>
+  </details>
+</div>
+
+<div id="ai-guide" class="host-guide">
+  <h2 id="ai-title" tabindex="-1">Get help from AI</h2>
+  <p>
+    Paste this prompt into any AI chat. It can walk you through connecting your site or checking the
+    software on your computer.
+  </p>
+  <p>No computer access needed. The prompt won’t create a new site.</p>
+  <div class="host-copy">
+    <button type="button" id="copy-host-prompt" class="button button-accent" hidden>
+      Copy AI prompt
+    </button>
+    <span id="host-copy-status" role="status"></span>
+    <details id="host-instructions">
+      <summary>Read the prompt</summary>
+      <textarea
+        id="host-prompt"
+        class="input"
+        rows="7"
+        aria-label="AI prompt"
+        readonly
+        spellcheck="false"
+        aria-describedby="host-copy-status"
+      >
+{{prompt}}</textarea>
+    </details>
+  </div>
+  <a class="text-link guide-link" href="#direct-guide">See the local check steps</a>
+</div>
+
+<div id="direct-guide" class="host-guide">
+  <p id="host-progress" hidden></p>
+  <div class="host-step" id="prepare-host" data-next="Get WatchSesh">
+    <h2 id="direct-title" tabindex="-1">Check the release locally</h2>
+    <p>
+      Test WatchSesh on your computer without signing in. This won’t create a site or an invite.
+    </p>
+    <p>
+      Use Terminal on a Mac or Linux computer with
+      <a href="https://git-scm.com/downloads" target="_blank" rel="noreferrer">Git</a>,
+      <a href="https://nodejs.org/en/download" target="_blank" rel="noreferrer"
+        >the latest Node.js 24.x</a
+      >
+      and <a href="https://pnpm.io/installation" target="_blank" rel="noreferrer">pnpm 11.25.0</a>.
+    </p>
+    <p>Just want to see how it works? <a href="/#inside">Try the demo</a>.</p>
+  </div>
+  <div class="host-step" id="download-host" data-next="Check the build">
+    <h2 id="download-title" tabindex="-1">Get WatchSesh</h2>
+    <p>
+      Open Terminal in a new folder. Paste the command and press Enter to download version 1.4.0.
+      Keep that window open.
+    </p>
+    <div class="host-copy">
+      <button type="button" id="copy-download" class="button button-paper" hidden>
+        Copy download command
+      </button>
+      <span id="download-status" role="status"></span>
+      <details>
+        <summary>View download command</summary>
+        <textarea
+          id="host-download"
+          class="input"
+          rows="6"
+          aria-label="Download command"
+          readonly
+          spellcheck="false"
+          aria-describedby="download-status"
+        >
+{{download}}</textarea>
+      </details>
+    </div>
+    <p>
+      Look for <strong>WatchSesh 1.4.0 ready</strong>. Stop if it’s missing or Git asks you to sign
+      in.
+    </p>
+  </div>
+  <div class="host-step" id="check-host">
+    <h2 id="check-title" tabindex="-1">Check the build</h2>
+    <p>
+      Paste this whole command into the same Terminal window. Press Enter. Cancel if anything asks
+      you to sign in.
+    </p>
+    <div class="host-copy">
+      <button type="button" id="copy-check" class="button button-paper" hidden>
+        Copy check command
+      </button>
+      <span id="check-status" role="status"></span>
+      <details>
+        <summary>View check command</summary>
+        <textarea
+          id="host-check"
+          class="input"
+          rows="3"
+          aria-label="Local check command"
+          readonly
+          spellcheck="false"
+          aria-describedby="check-status"
+        >
+{{check}}</textarea>
+      </details>
+    </div>
+    <p>
+      Stop when you see <strong>Checked release package</strong>. The software built successfully on
+      this computer. No site was published.
+    </p>
+  </div>
+  <div class="guide-controls" hidden>
+    <button type="button" id="host-back" class="text-link">Back</button>
+    <button type="button" id="host-next" class="button button-accent">Next</button>
+  </div>
+</div>

@@ -4,14 +4,14 @@
 
 <p align="center">
   <strong>Watch in sync with up to nine friends.</strong><br>
-  Host your own watch party. Pause, rewind and chat while each person streams the same title.
+  Pause, rewind and chat while each person streams the same title.
 </p>
 
 <p align="center">
   <a href="https://watchsesh.com/#inside">Try the demo</a> ·
   <a href="https://watchsesh.com/install">Get the extension</a><br>
   <a href="#join-a-friend">Join a friend</a> ·
-  <a href="https://watchsesh.com/host">Host your own</a>
+  <a href="https://watchsesh.com/host">Host or join</a>
 </p>
 
 <a href="https://watchsesh.com/#inside">
@@ -27,7 +27,7 @@ The demo uses the extension’s chat and call controls with fictional participan
 
 ### Join a friend
 
-[WatchSesh.com](https://watchsesh.com/) is where you get the extension or set up your own site. **Start with the full invite link your friend sent you.** It identifies both the server and the room. Guests don’t need a WatchSesh, Cloudflare or GitHub account. Each viewer needs access to the video.
+[WatchSesh.com](https://watchsesh.com/) is where you get the extension or connect a site you already run. **Start with the full invite link your friend sent you.** It identifies both the server and the room. Guests don’t need a WatchSesh, Cloudflare or GitHub account. Each viewer needs access to the video.
 
 1. Open the invite on a computer. Already connected to that host? WatchSesh opens the video or asks for the room password.
 2. Otherwise, keep the invite open while you [install and connect the extension](#connect-the-extension). Check that the address matches the invite before allowing access.
@@ -35,17 +35,14 @@ The demo uses the extension’s chat and call controls with fictional participan
 
 **On a phone**, choose **Copy invite link** on a WatchSesh.com invitation and send it to your computer. Guests join and chat on WatchSesh.com through the desktop extension.
 
-**On a friend’s independent site**, follow the link to their address. Existing 1.4.0 servers and new sites created with **Copy AI setup prompt** still offer browser chat, including on phones, and accept short codes on the host’s own site. Use the extension for synced video. [What changes for guests](docs/release-notes.md)
+**On a friend’s independent site**, follow the link to their address. Existing 1.4.0 servers and sites set up from the same release still offer browser chat, including on phones, and accept short codes on the host’s own site. Use the extension for synced video. [What changes for guests](docs/release-notes.md)
 
-### Set up your own site
+### Connect your existing site
 
-You’ll need a **free Cloudflare account** and a **trusted AI agent** that can run the [setup](docs/self-hosting.md#guided-setup) and let you enter passwords privately. The agent builds the [v1.4.0 source](https://github.com/Golps/WatchSesh/releases/tag/v1.4.0) without a GitHub login. Cloudflare hosts your site, so you can turn off the setup computer.
+**New site setup is paused.** On [Host or join](https://watchsesh.com/host), choose **Connect my site** and use your own WatchSesh address. Open the link ending in `/install#host` on your computer and [connect the extension](#connect-the-extension). Save that link to reconnect later.
 
-> **Before you approve access**, verify that the temporary token grants only **Workers Scripts Edit** in the chosen account for at most one hour. It can edit **every Worker in that account**. Confirm that the agent revokes it even if setup stops. [Permissions and recovery](docs/self-hosting.md#agent-assisted-setup)
-
-1. On [Host your own](https://watchsesh.com/host), choose **Copy AI setup prompt**. Paste the prompt into your agent.
-2. Sign in to Cloudflare yourself. Confirm the account and choose a `workers.dev` address if needed. Save a separate dashboard password in your password manager. Keep secrets out of chat.
-3. Bookmark the verified setup link ending in `/install#host`. Open it on your computer and [connect the extension](#connect-the-extension). Reopen it to reconnect without deploying again.
+- **Get help from AI** → **Copy AI prompt** gives you a walkthrough in an ordinary chat. You stay in control of your site and extension.
+- **Check the software locally** lets you [check v1.4.0](docs/self-hosting.md#download-and-check) without a cloud account. It does not create a site, room or invite.
 
 ### Create your first room
 
@@ -56,7 +53,7 @@ Use **Host dashboard** at `/owner` on **your own site**. Enter your saved passwo
 3. Choose **Copy invite link**. Share any room password separately. Never share your dashboard password.
 
 <p align="center">
-  <a href="https://watchsesh.com/host"><img src="docs/screenshots/host-or-join.webp" width="36%" alt="WatchSesh.com on a phone with separate choices to copy the host setup prompt or get the extension"></a>
+  <a href="https://watchsesh.com/host"><img src="docs/screenshots/host-or-join.webp" width="36%" alt="Host or join on a phone with Connect my site, AI help, a local check and a separate guest extension link"></a>
   <a href="#join-a-friend"><img src="docs/screenshots/join-invite.webp" width="36%" alt="A WatchSesh.com invitation on a phone offers Copy invite link to continue on a computer"></a>
 </p>
 
@@ -95,16 +92,7 @@ Availability varies by region and plan. The [support matrix](docs/support-matrix
 
 ## For developers
 
-<details>
-<summary>Other ways to host on Cloudflare</summary>
-
-The [local Wrangler helper](docs/self-hosting.md#optional-local-helper-for-developers) is experimental. A local build check alone doesn’t confirm a working deployment.
-
-The [Deploy to Cloudflare button](docs/self-hosting.md#developer-setup-using-a-connected-repository) below copies the default branch into your GitHub or GitLab account. This path still needs end-to-end verification. Review the source and permissions. Stop if the wizard would create a token automatically or request access outside your chosen account. Set `SERVICE_ADMIN_KEY` to a new random dashboard password of 32–256 letters and digits.
-
-[![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https%3A%2F%2Fgithub.com%2FGolps%2FWatchSesh)
-
-</details>
+See [hosting permissions and limitations](docs/self-hosting.md#cloudflare-permissions) and [local development](docs/self-hosting.md#manual-deployment-and-local-development). The website and AI prompt only offer a local build check for people without an existing site.
 
 ### How playback stays together
 
