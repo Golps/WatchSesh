@@ -1,0 +1,1 @@
+import{c as e}from"./src-CjBpH-sm.js";function t(t,n,r){let i=t.trim();if(!i)return n;if(!r)return i;let a=RegExp(`\\s*[-|–—]\\s*${e[r].name}$`,`i`);return i.replace(a,``)||i}function n(e){let t=Math.max(0,Math.floor(e)),n=Math.floor(t/3600),r=Math.floor(t/60)%60,i=String(t%60).padStart(2,`0`);return n?`${n}:${String(r).padStart(2,`0`)}:${i}`:`${r}:${i}`}export{t as n,n as t};

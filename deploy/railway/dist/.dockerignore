@@ -1,0 +1,8 @@
+**
+!Dockerfile
+!LICENSE
+!payload-lock.json
+!payload/
+!payload/**
+!runtime/
+!runtime/**
