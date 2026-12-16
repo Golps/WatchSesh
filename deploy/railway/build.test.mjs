@@ -71,9 +71,15 @@ const spec = JSON.parse(readFileSync(new URL('./template-spec.json', import.meta
 test('the template review stays closed and carries the one-service Free constraints', () => {
   const { source, service } = spec;
   assert.equal(spec.status, 'review-only');
-  assert.equal(source.image, null);
-  assert.equal(source.requireAnonymousPull, true);
+  assert.equal(source.repository, 'https://github.com/Golps/WatchSesh');
+  assert.equal(source.branch, null);
+  assert.equal(source.rootDirectory, '/deploy/railway/dist');
+  assert.equal(source.applicationCommit, null);
+  assert.equal(source.contextTree, null);
+  assert.equal(source.payloadLockSha256, null);
+  assert.equal(source.requireAnonymousCheckout, true);
   assert.equal(source.platform, 'linux/amd64');
+  assert.equal(service.name, 'WatchSesh');
   assert.equal(service.count, 1);
   assert.equal(service.replicas, 1);
   assert.equal(service.regions, 1);
@@ -81,6 +87,11 @@ test('the template review stays closed and carries the one-service Free constrai
   assert.equal(service.sleep, true);
   assert.equal(service.networking.healthcheck, '/_railway/ready');
   assert.equal(service.networking.livenessChecks, false);
+  assert.equal(service.variables.RAILWAY_HEALTHCHECK_TIMEOUT_SEC, '45');
+  assert.equal(
+    service.variables.RAILWAY_HEALTHCHECK_TIMEOUT_SEC,
+    String(service.networking.timeoutSeconds),
+  );
   assert.equal(service.variables.PORT, String(service.networking.port));
   assert.equal(service.variables.WATCHSESH_EDGE_REVIEW, null);
   assert.equal(

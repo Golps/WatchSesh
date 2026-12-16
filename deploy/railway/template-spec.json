@@ -2,13 +2,18 @@
   "status": "review-only",
   "description": "Settings to enter in the Railway template composer. This file is not a deployable template.",
   "source": {
-    "type": "public Docker image by reviewed digest",
-    "image": null,
+    "type": "versioned public GitHub branch with the reviewed build context",
+    "repository": "https://github.com/Golps/WatchSesh",
+    "branch": null,
+    "rootDirectory": "/deploy/railway/dist",
+    "applicationCommit": null,
+    "contextTree": null,
+    "payloadLockSha256": null,
     "platform": "linux/amd64",
-    "requireAnonymousPull": true
+    "requireAnonymousCheckout": true
   },
   "service": {
-    "name": "watchsesh",
+    "name": "WatchSesh",
     "count": 1,
     "replicas": 1,
     "regions": 1,
@@ -30,9 +35,10 @@
       "RAILWAY_DEPLOYMENT_DRAINING_SECONDS": "30",
       "RAILWAY_DEPLOYMENT_OVERLAP_SECONDS": "0",
       "SERVICE_ADMIN_KEY": "${{secret(64, \"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789\")}}",
-      "WATCHSESH_EDGE_REVIEW": null
+      "WATCHSESH_EDGE_REVIEW": null,
+      "RAILWAY_HEALTHCHECK_TIMEOUT_SEC": "45"
     },
-    "blocked": "No verified public template or registry image. Keep activation closed until managed ingress is proven. The template must generate a new private password for each host.",
+    "blocked": "Only set the reviewed source and ingress fields after verification. The template must generate a separate private password for each host.",
     "restartPolicy": "ON_FAILURE",
     "maxRetries": 2,
     "requiredMountPath": "/data",

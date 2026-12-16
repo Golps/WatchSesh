@@ -39,7 +39,7 @@ The demo uses the extension’s chat and call controls with fictional participan
 
 ### Set up your own site
 
-**New hosts.** Railway is the preferred setup in development. The one-click template is still in testing. Only the host will need a Railway account. [Railway Free](https://docs.railway.com/pricing/free-plan) includes $5 of shared usage per month. Idle sites can sleep. Services stop at the limit until it resets or you upgrade. A new account’s 30-day trial has a separate, one-time $5 allowance. [Hosting status and verification](docs/railway.md)
+**New hosts.** Railway is the preferred setup in development. The one-click template is still in testing. Only the host will need a Railway account. [Railway Free](https://docs.railway.com/pricing/free-plan) includes $5 of shared usage per month. Idle sites can sleep. Services stop at the limit until it resets or you upgrade. When the 30-day trial or its one-time $5 ends, switch to Free and redeploy the same service. [Hosting status and verification](docs/railway.md)
 
 **Already hosting?** Keep your site and its invitations. On your own address open `/install#host` to [connect the extension](#connect-the-extension), then open **Host dashboard**. You don’t need another account or a new deployment. [Existing Cloudflare sites](docs/self-hosting.md#guided-setup)
 
@@ -60,7 +60,7 @@ _WatchSesh.com on a phone. The hosting page is on the left. A guest’s full inv
 
 ## Connect the extension
 
-Download the **1.4.0 ZIP** for your browser from the [install page](https://watchsesh.com/install). GitHub’s source archives are for building the project. If you’re already connected to the right host, go straight to your invite.
+Download the **latest ZIP** for your browser from the [install page](https://watchsesh.com/install). GitHub’s source archives are for building the project. If you’re already connected to the right host, go straight to your invite.
 
 - **Chrome or Edge 120+** — Unzip the Chrome download. On `chrome://extensions` or `edge://extensions`, turn on **Developer mode**, choose **Load unpacked** and select the folder containing `manifest.json`. Keep the folder in place.
 - **Firefox 128+** — Open `about:debugging`, choose **This Firefox → Load Temporary Add-on** and select the Firefox ZIP. Repeat after restarting Firefox.

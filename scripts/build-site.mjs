@@ -4,7 +4,12 @@ import { execFileSync } from 'node:child_process';
 import { appendFileSync, copyFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { unzipSync } from 'fflate';
 import { buildStamp } from './build-stamp.mjs';
-import { version } from './setup/release.mjs';
+
+// The legacy Cloudflare setup helper tracks its own historical published tag.
+const { version } = JSON.parse(
+  readFileSync(new URL('../apps/extension/package.json', import.meta.url), 'utf8'),
+);
+if (!/^\d+\.\d+\.\d+$/.test(version)) throw new Error('Missing extension version.');
 
 const downloads = 'apps/web/public/downloads/';
 const stamp = JSON.parse(readFileSync(downloads + 'build.json', 'utf8'));

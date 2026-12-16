@@ -23,6 +23,7 @@ import { fadeOut, placeTabIndicator, pop, shake, watchTabIndicator } from './mot
 import { RoomClient, type NewSesh } from './room-client';
 import { initThemeToggle } from './theme';
 import { initFaq } from './faq';
+import { enableHosting } from './railway-setup';
 import {
   extensionGuests,
   guestCopyPath,
@@ -1662,16 +1663,23 @@ if (/^\/host\/?$/.test(location.pathname)) {
   } else if (!__RAILWAY__) {
     const guide = element<HTMLDialogElement>('direct-preview');
     const start = element<HTMLAnchorElement>('start-host');
+    const deploy = extensionGuests ? enableHosting(element('host'), mobile) : undefined;
     if (typeof guide.showModal === 'function') {
       guide.append(element('direct-guide'));
       element('direct-actions').hidden = false;
       start.setAttribute('aria-haspopup', 'dialog');
-      start.addEventListener('click', (event) => {
-        event.preventDefault();
+      const openGuide = () => {
+        if (guide.open) return;
         guide.showModal();
         guide.scrollTop = 0;
         element('direct-title').focus({ preventScroll: true });
+      };
+      start.addEventListener('click', (event) => {
+        event.preventDefault();
+        openGuide();
       });
+      // Let the native link open Railway. Keep the handoff here, with no assumed success.
+      deploy?.addEventListener('click', openGuide);
     }
   }
 } else if (!__STATIC_SITE__ && /^\/owner\/?$/.test(location.pathname)) {
