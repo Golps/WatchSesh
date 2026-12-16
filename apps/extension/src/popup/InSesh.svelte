@@ -159,7 +159,7 @@
     <HostSettings control={room.control} passwordProtected={room.passwordProtected} />
   </dialog>
 {/if}
-{#if viewedMember}<ProfileCard code={room?.code} memberId={viewedMember.id} onremove={room?.hostId === me && viewedMember.id !== me ? () => sendMessage('sesh:remove', { memberId: viewedMember!.id }) : undefined} name={viewedMember.name} avatar={viewedMember.avatar ?? null} color={viewedMember.avatarColor ?? null} status={viewedMember.dropped ? 'Away from the sesh' : 'Watching with you'} host={viewedMember.id === room?.hostId} inCall={!!viewedMember.call} muted={viewedMember.call?.muted ?? false} video={!!viewedMember.call?.video} onclose={() => viewingProfile = null} />{/if}
+{#if viewedMember}<ProfileCard onremove={room?.hostId === me && viewedMember.id !== me ? () => sendMessage('sesh:remove', { memberId: viewedMember!.id }) : undefined} name={viewedMember.name} avatar={viewedMember.avatar ?? null} color={viewedMember.avatarColor ?? null} status={viewedMember.dropped ? 'Away from the sesh' : 'Watching with you'} host={viewedMember.id === room?.hostId} onclose={() => viewingProfile = null} />{/if}
 {#if editingProfile && profile}<ProfileEditor name={profile.name} avatar={profile.avatar ?? null} color={profile.avatarColor ?? null} onclose={() => editingProfile = false} />{/if}
 
 <style>

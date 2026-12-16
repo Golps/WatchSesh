@@ -42,18 +42,13 @@ export async function startShowcase(
   const restart = find<HTMLButtonElement>('.demo-restart');
   const reveal = find<HTMLButtonElement>('.demo-open');
   const controls = find('.demo-controls');
-  // Pair the in-memory browser with a chat-only site before loading the extension’s
-  // room state. No connection is made, and Invite shares only the demo.
+  // This local browser must exist before extension storage is imported.
   const browser = installHost(handleMessage);
-  const { pairingItem } = await import('../../../extension/src/storage/host');
-  await pairingItem.setValue({ origin: 'https://demo.invalid', calls: false });
-  const [{ updateSesh, emptySesh }, chatLog, { describeRoomChange }, { savedName }] =
-    await Promise.all([
-      import('../../../extension/src/sesh/state'),
-      import('../../../extension/src/sesh/chat-log'),
-      import('../../../extension/src/sesh/room-activity'),
-      import('../../../extension/src/storage/settings'),
-    ]);
+  const [{ updateSesh, emptySesh }, chatLog, { describeRoomChange }] = await Promise.all([
+    import('../../../extension/src/sesh/state'),
+    import('../../../extension/src/sesh/chat-log'),
+    import('../../../extension/src/sesh/room-activity'),
+  ]);
   const scenarios = new DemoScenarios();
   let room: RoomView;
   let lineId = 0;
@@ -314,8 +309,7 @@ export async function startShowcase(
         by: ME,
       },
     };
-    await browser.storage.local.set({ 'watchsesh-chat-open': true });
-    await savedName.setValue(NAMES.pip);
+    await browser.storage.local.set({ 'watchsesh-chat-open': true, name: NAMES.pip });
     await chatLog.clearChatLog();
     await chatLog.startChatLog(CODE);
     await updateSesh(() => ({

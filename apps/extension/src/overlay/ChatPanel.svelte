@@ -12,9 +12,7 @@
     Minus,
     Moon,
     Sun,
-    Phone,
     Play,
-    Video,
     X,
   } from '@lucide/svelte';
   import ProfileAvatar from '../components/ProfileAvatar.svelte';
@@ -23,11 +21,10 @@
   import PeopleList from '../components/PeopleList.svelte';
   import ProfileEditor from '../components/ProfileEditor.svelte';
   import ErrorCodeTag from '../components/ErrorCode.svelte';
-  import { hasHost, hostOrigin, hostCalls } from '../storage/host';
+  import { hasHost, hostOrigin } from '../storage/host';
   import { initTheme, theme, toggleTheme } from '../styles/theme.svelte';
   import { sendMessage } from '../messaging';
   import { chatOpenItem } from '../storage/overlay';
-  import { callIntent } from '../storage/settings';
   import { sessionNotice, type SessionPeople } from '../utils/session-notices';
   import { NotificationSounds } from '../utils/notification-sounds';
   import {
@@ -35,16 +32,13 @@
     useChatOpen,
     useSesh,
     useNoticeSounds,
-    useCallIntent,
   } from '../storage/extension-state.svelte';
   import type { ChatEntry } from '../sesh/chat-log';
-  import { callFrameUrl, readCallFrameMessage } from '../call/frame-messages';
   import {
     FRAME_PADDING,
     postLayout,
     postGesture,
     readPageMessage,
-    type ChatLayout,
   } from './frame-messages';
   import { EXIT_MS, pop, prefersReducedMotion, rise, sink, slide } from '../utils/motion';
   import { showTitle } from '../utils/media-title';
@@ -52,10 +46,8 @@
   initTheme();
 
   let drag: { pointer: number; x: number; y: number; startX: number; startY: number; moved: boolean } | null = null;
-  let resizing = $state(false);
   function beginDrag(event: PointerEvent): void {
     if (event.button !== 0) return;
-    resizing = true;
     postGesture({ kind: 'resize', dx: event.clientX, dy: event.clientY, pointer: true, start: true, done: false });
     drag = { pointer: event.pointerId, x: event.clientX, y: event.clientY, startX: event.screenX, startY: event.screenY, moved: false };
     (event.currentTarget as HTMLElement).setPointerCapture(event.pointerId);
@@ -74,7 +66,6 @@
     // Even a click without movement must release the page's drag lock.
     postGesture({ kind: 'resize', ...(drag.moved && event.type === 'pointerup' ? { dx: event.clientX, dy: event.clientY, pointer: true } : { dx: 0, dy: 0 }), done: true });
     drag = null;
-    resizing = false;
   }
 
   const MAX_MESSAGE_LENGTH = 500;
@@ -93,7 +84,6 @@
   const chatLog = useChatLog();
   const chatOpen = useChatOpen();
   const soundPreferences = useNoticeSounds();
-  const savedCall = useCallIntent();
   const sounds = new NotificationSounds();
   let movieVolume = $state(100);
   onMount(() => {
@@ -152,54 +142,16 @@
     returning = false;
   }
 
-  // Chat is always on; voice and video are opt-in, and only while this tab is open.
-  // Only an explicit button click creates a URL with a one-use device choice.
-  let call = $state<string | null>(null);
-  $effect(() => { if (!call) callReady = false; });
-  let callFrame: HTMLIFrameElement | null = $state(null);
-  let callHeight = $state(180);
-  let callReady = $state(false);
-  let declinedCall = $state('');
-  let callDismissed = $state(false);
   let previousPeople: SessionPeople | null = null;
-  const callers = $derived(members.filter(member => member.id !== session?.memberId && member.call && !member.dropped));
-  const callerKey = $derived(callers.map(member => member.id).toSorted().join(','));
-  const incomingCall = $derived(hostCalls() && !call && callers.length > 0 && declinedCall !== callerKey);
-  // A call that empties out is over: when anyone starts the next one, ask again.
-  $effect(() => { if (callers.length === 0) declinedCall = ''; });
   $effect(() => {
     const next = session ? {
       code: session.code,
       members: members.filter(member => !member.dropped).map(member => member.id),
-      callers: callers.map(member => member.id),
     } : null;
-    const notice = sessionNotice(previousPeople, next, call !== null);
+    if (sessionNotice(previousPeople, next) === 'ping') sounds.ping();
     previousPeople = next;
-    if (notice === 'ring') sounds.ring();
-    else if (notice === 'ping') sounds.ping();
-    if (!next?.callers.length || call) sounds.stopRing();
   });
-  $effect(() => {
-    const saved = savedCall.current;
-    if (!savedCall.loaded || !session) return;
-    if (saved?.code === session.code && saved.memberId === session.memberId && call === null && !callDismissed)
-      call = callFrameUrl();
-  });
-  function joinCall(mode: 'voice' | 'video'): void {
-    if (!session || call || reconnecting) return;
-    callDismissed = false;
-    callReady = false;
-    call = callFrameUrl(mode);
-    void callIntent.setValue({ code: session.code, memberId: session.memberId });
-    sounds.stopRing();
-  }
-  function endCall(): void {
-    callDismissed = true;
-    // Hanging up is an answer: don't ask right away to rejoin the people still talking.
-    declinedCall = callerKey;
-    call = null;
-    void callIntent.setValue(null);
-  }
+
   function changeMovieVolume(value: number): void {
     movieVolume = value;
     window.parent.postMessage({ source: 'watchsesh-media-ui', volume: value / 100 }, '*');
@@ -212,24 +164,15 @@
   onMount(() => {
     const onMessage = (event: MessageEvent): void => {
       const page = readPageMessage(event);
-      if (page) {
-        controlled = page.controlled;
-        docked = page.docked;
-        watchPage = page.watchPage;
-        if (page.movieVolume !== undefined) movieVolume = Math.round(page.movieVolume * 100);
-        playRefused = page.playRefused;
-        reloadHint = page.reloadHint === true;
-        if (page.revealChat && page.controlled) setOpen(true);
-        if (page.revealStart && showStart && startPhase === 'idle') { focusComposer = true; startError = null; startPhase = 'choose'; }
-        return;
-      }
-      const message = readCallFrameMessage(event, callFrame);
-      if (message?.type === 'size') {
-        callHeight = Math.min(Math.max(message.height, 40), 480);
-        callReady = true;
-      }
-      else if (message?.type === 'ended') endCall();
-      else if (message?.type === 'profile' && me) { const person = members.find(member => member.id === message.memberId); if (person) openProfile(person.id, person.name); }
+      if (!page) return;
+      controlled = page.controlled;
+      docked = page.docked;
+      watchPage = page.watchPage;
+      if (page.movieVolume !== undefined) movieVolume = Math.round(page.movieVolume * 100);
+      playRefused = page.playRefused;
+      reloadHint = page.reloadHint === true;
+      if (page.revealChat && page.controlled) setOpen(true);
+      if (page.revealStart && showStart && startPhase === 'idle') { focusComposer = true; startError = null; startPhase = 'choose'; }
     };
     window.addEventListener('message', onMessage);
     return () => window.removeEventListener('message', onMessage);
@@ -294,19 +237,17 @@
   });
 
   $effect(() => {
-    const calling = call !== null;
-    const post = (layout: ChatLayout): void => postLayout({ ...layout, calling, incomingCall });
-    if (session && panelShown) post({ kind: 'panel', closing: !open });
+    if (session && panelShown) postLayout({ kind: 'panel', closing: !open });
     else if (session && away)
-      post({ kind: 'away', unread, width: compactWidth, height: compactHeight });
+      postLayout({ kind: 'away', unread, width: compactWidth, height: compactHeight });
     else if (session && playRefused)
-      post({ kind: 'hint', width: compactWidth, height: compactHeight });
-    else if (session) post({ kind: 'launcher', unread });
-    else if (toastShown) post({ kind: 'toast', width: compactWidth, height: compactHeight });
+      postLayout({ kind: 'hint', width: compactWidth, height: compactHeight });
+    else if (session) postLayout({ kind: 'launcher', unread });
+    else if (toastShown) postLayout({ kind: 'toast', width: compactWidth, height: compactHeight });
     else if (showStart) {
-      if (startPhase !== 'idle') post({ kind: 'panel', closing: false, minWidth: 332 });
-      else post({ kind: 'start' });
-    } else post({ kind: 'hidden' });
+      if (startPhase !== 'idle') postLayout({ kind: 'panel', closing: false, minWidth: 332 });
+      else postLayout({ kind: 'start' });
+    } else postLayout({ kind: 'hidden' });
   });
 
   let draft = $state('');
@@ -387,8 +328,6 @@
       endedMessage = null;
       return;
     }
-    // The call frame goes with the panel; never rejoin a later sesh on its own.
-    call = null;
     if (wasInSession && background.loaded) {
       wasInSession = false;
       const message = bg.ended;
@@ -421,7 +360,7 @@
     scrolledWhileOpen = true;
   });
 
-  // A call opening above the chat shrinks it; keep the newest messages in view.
+  // Keep the newest messages in view when the chat resizes.
   $effect(() => {
     const element = list;
     if (!element) return;
@@ -493,12 +432,8 @@
 </script>
 
 {#if session}
-  <!-- While a call runs, a hidden panel keeps the call frame (and its audio) alive. -->
-  {#if panelShown || call}
-    <section
-      class={['panel', docked && 'docked', !panelShown && 'stowed', resizing && 'resizing']}
-      aria-label="WatchSesh chat"
-    >
+  {#if panelShown}
+    <section class="panel" class:docked aria-label="WatchSesh chat">
       <button type="button" class="resize-handle" aria-label="Resize chat"
         onpointerdown={beginDrag} onpointermove={moveDrag} onpointerup={endDrag} onpointercancel={endDrag}
         onkeydown={(event) => { if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') { event.preventDefault(); postGesture({ kind: 'resize', dx: event.key === 'ArrowLeft' ? -20 : 20, dy: 0, done: true }); } }}></button>
@@ -506,44 +441,9 @@
         chatPing={soundPreferences.current.chat} {movieVolume} onvolume={changeMovieVolume}
         onpeople={() => peopleOpen = true} onprofile={openProfile} onhide={() => setOpen(false)} />
 
-      {#if incomingCall}
-        <section class="incoming-call" aria-label="Incoming call" aria-live="polite" transition:slide>
-          <p>{callers.length === 1 ? `${callers[0]!.name} is calling` : 'Your friends are in a call'}</p>
-          <button type="button" class="quiet" onclick={() => { declinedCall = callerKey; sounds.stopRing(); }}>Not now</button>
-        </section>
-      {/if}
-      {#if viewingProfile}<ProfileCard code={room?.code} memberId={viewedMember?.id} onremove={!reconnecting && viewedMember && room?.hostId === session?.memberId && viewedMember.id !== session?.memberId ? () => sendMessage('sesh:remove', { memberId: viewedMember!.id }) : undefined} name={viewedMember?.name ?? viewingProfile.name} avatar={viewedMember?.avatar ?? null} color={viewedMember?.avatarColor ?? null} status={!viewedMember ? viewingProfile.id === null ? 'Profile unavailable' : 'Left the sesh' : viewedMember.dropped ? 'Away from the sesh' : 'Watching with you'} host={!!viewedMember && viewedMember.id === room?.hostId} inCall={!!viewedMember?.call} muted={viewedMember?.call?.muted ?? false} video={!!viewedMember?.call?.video} onclose={() => viewingProfile = null} />{/if}
+      {#if viewingProfile}<ProfileCard onremove={!reconnecting && viewedMember && room?.hostId === session?.memberId && viewedMember.id !== session?.memberId ? () => sendMessage('sesh:remove', { memberId: viewedMember!.id }) : undefined} name={viewedMember?.name ?? viewingProfile.name} avatar={viewedMember?.avatar ?? null} color={viewedMember?.avatarColor ?? null} status={!viewedMember ? viewingProfile.id === null ? 'Profile unavailable' : 'Left the sesh' : viewedMember.dropped ? 'Away from the sesh' : 'Watching with you'} host={!!viewedMember && viewedMember.id === room?.hostId} onclose={() => viewingProfile = null} />{/if}
       {#if peopleOpen}<PeopleList {members} playerLimit={room?.playerLimit} me={session?.memberId} hostId={room?.hostId} onclose={() => peopleOpen = false} onopen={(id, name) => { peopleOpen = false; openProfile(id, name); }} />{/if}
       {#if editingProfile && me}<ProfileEditor {reconnecting} name={me.name} avatar={me.avatar ?? null} color={me.avatarColor ?? null} onclose={() => editingProfile = false} />{/if}
-
-      {#if call}
-        <section class="call-region" class:ready={callReady} aria-label="Call"
-          style:height={callReady ? `${callHeight}px` : '60px'}>
-          {#if !callReady}
-            <div class="joining" role="status">
-              Joining…
-              <button type="button" class="quiet" onclick={endCall}>Cancel</button>
-            </div>
-          {/if}
-          <!-- svelte-ignore a11y_missing_attribute (The frame has an accessible name without a hover tooltip.) -->
-          <iframe bind:this={callFrame} class="call" src={call}
-            aria-label="Sesh call" allow="microphone; camera; autoplay"
-            style:height={`${callHeight}px`}></iframe>
-        </section>
-      {:else if hostCalls()}
-        <div class="join-actions">
-          <button class="quiet" type="button" data-action="join-voice" disabled={reconnecting}
-            onclick={() => joinCall('voice')}>
-            <Phone size={16} aria-hidden="true" />Join voice
-          </button>
-          <button class="quiet" type="button" data-action="join-video" disabled={reconnecting}
-            onclick={() => joinCall('video')}>
-            <Video size={18} aria-hidden="true" />Join video
-          </button>
-        </div>
-      {:else}
-        <div class="chat-only"></div>
-      {/if}
 
       {#if controlled && reloadHint}
         <p class="banner" role="status" transition:slide>YouTube hasn’t confirmed the video yet. If the ad has finished, reload this tab to sync again.</p>
@@ -742,10 +642,6 @@
     border-radius: 0;
   }
 
-  .panel.stowed {
-    display: none;
-  }
-
   .resize-handle {
     position: absolute;
     z-index: 2;
@@ -819,58 +715,6 @@
   .theme-toggle {
     color: var(--marigold);
   }
-  .join-actions, .call-region, .chat-only {
-    flex: none;
-    min-width: 0;
-    border-bottom: 1px solid var(--line);
-  }
-  .chat-only { height: 14px; }
-  .join-actions {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 9px;
-    padding: 12px 16px 14px;
-  }
-  .join-actions button {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    gap: 8px;
-    min-height: 36px;
-    padding: 0 5px;
-    border: 1px solid var(--line);
-    border-radius: 12px;
-    background: var(--sunk);
-    font-weight: 700;
-    font-size: 13px;
-  }
-  .join-actions button:disabled { color: var(--muted); cursor: default; }
-  .incoming-call, .joining {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 8px;
-    padding: 8px 16px 0;
-    font-size: 13px;
-    font-weight: 650;
-  }
-  .incoming-call p { overflow-wrap: anywhere; }
-  .incoming-call button, .joining button {
-    flex: none;
-    padding: 6px 10px;
-    border-radius: 10px;
-  }
-  .joining {
-    position: absolute;
-    inset: 0;
-    z-index: 1;
-    background: var(--card);
-    padding-block: 0;
-  }
-  @container (max-width: 310px) {
-    .join-actions { padding-inline: 12px; gap: 6px; }
-    .join-actions button { gap: 5px; font-size: 12px; }
-  }
   .banner {
     padding: 10px 16px;
     border-top: 1px solid var(--line);
@@ -892,30 +736,6 @@
     font-weight: 700;
     --raise-x: 2px;
     --raise-y: 2px;
-  }
-
-  .call-region {
-    position: relative;
-    overflow: hidden;
-    box-sizing: content-box;
-    max-height: max(80px, 100dvh - 250px);
-    overflow-y: auto;
-    overscroll-behavior: contain;
-    transition: height 200ms var(--ease-out);
-  }
-  .call {
-    display: block;
-    width: 100%;
-    border: 0;
-    background: transparent;
-    /* Matches the call page's pinned scheme, so it gets no backdrop either. */
-    color-scheme: light;
-    opacity: 0;
-    transition: opacity var(--hover) var(--ease-out);
-  }
-  .panel.resizing .call-region { transition: none; }
-  .call-region.ready .call {
-    opacity: 1;
   }
 
   /* Messages: flat bubbles, yours warm and everyone else's plain. */
@@ -1264,9 +1084,7 @@
       animation: none;
     }
     .send,
-    .away-back,
-    .call-region,
-    .call {
+    .away-back {
       transition: none;
     }
   }

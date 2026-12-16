@@ -9,12 +9,14 @@ export const pairingItem = storage.defineItem<PairedHost | null>(
   { fallback: null },
 );
 
-// Older builds kept instance-wide tester credentials, optionally scoped to a
-// paired host. Remove their value and WXT metadata on upgrade, preserving rooms.
-export async function removeRetiredPasses(): Promise<void> {
+// Retire obsolete access passes and saved call joins, including WXT metadata,
+// without disturbing a host's pairing, membership, chat or preferences.
+export async function removeRetiredSettings(): Promise<void> {
   const area = browser.storage.local;
   const keys = area.getKeys ? await area.getKeys() : Object.keys(await area.get(null));
-  const retired = keys.filter((key) => /^(?:host:[^:]+:)?tester-pass\$?$/.test(key));
+  const retired = keys.filter((key) =>
+    /^(?:host:[^:]+:)?(?:tester-pass|watchsesh-call-intent)\$?$/.test(key),
+  );
   if (retired.length) await area.remove(retired);
 }
 
@@ -88,11 +90,11 @@ export function hostCalls(): boolean {
   return current?.calls ?? false;
 }
 
-/** Rebind the embedded chat/call document without disturbing its streaming tab. */
+/** Rebind the embedded chat document without disturbing its streaming tab. */
 export function refreshViewOnHostChange(): void {
   if (communityBuild)
     pairingItem.watch((next, previous) => {
-      if (next?.origin !== previous?.origin || next?.calls !== previous?.calls) location.reload();
+      if (next?.origin !== previous?.origin) location.reload();
     });
 }
 

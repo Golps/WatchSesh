@@ -1,15 +1,16 @@
 /**
  * The chat runs as an extension page in a frame on the watch page, so the
  * page's own scripts never see a key or click meant for the chat (Netflix
- * reads both for its player shortcuts). The frame says what it shows; the
- * watch page places the frame and tells it how it is placed. The parent can request that chat opens, but cannot send playback, room or call
- * commands. Look-alike page messages can only affect presentation on that page.
+ * reads both for its player shortcuts). The frame describes its layout and
+ * the watch page positions it. The parent can ask to open chat but cannot
+ * send playback or room commands. Look-alike page messages can only affect
+ * presentation on that page.
  */
 
 /** Space kept around the toast, hint and way back inside the frame for their shadow (matches --frame-padding). */
 export const FRAME_PADDING = 16;
 
-export type ChatLayout = (
+export type ChatLayout =
   | { kind: 'hidden' }
   // closing: the panel is on its way out; the page fades the frame, then the
   // chat button in the player takes over.
@@ -23,12 +24,7 @@ export type ChatLayout = (
   // the video that lets clicks through to it.
   | { kind: 'hint'; width: number; height: number }
   // Not in a sesh: the page shows the chat button that starts one.
-  | { kind: 'start' }
-) & {
-  /** A voice or video call runs in the frame, so reloading it would end the call. */
-  calling?: boolean;
-  incomingCall?: boolean;
-};
+  | { kind: 'start' };
 
 export interface PagePlacement {
   /** This tab is the one the sesh plays in; the chat shows only there. */

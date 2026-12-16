@@ -23,8 +23,15 @@ function upstream(req, instance) {
 
 const native = process.argv[2] === '--native-invites';
 const livePlayer = process.argv[2] === '--live-player';
+// The opt-in legacy check uses an older, locally built archive. Never ship a
+// call-enabled variant of the current build just to exercise this fixture.
+const legacyCalls = process.argv[2] === '--legacy-calls';
+if (legacyCalls && !process.argv[3])
+  throw new Error('Pass a trusted 1.5.1 Chrome ZIP after --legacy-calls.');
 const work = await mkdtemp(join(tmpdir(), 'watchsesh-browser-'));
-const archive = resolve('apps/web/dist/downloads/watchsesh-chrome.zip');
+const archive = resolve(
+  legacyCalls ? process.argv[3] : 'apps/web/dist/downloads/watchsesh-chrome.zip',
+);
 const { createTestHarness } = createRequire(
   new URL('../apps/server/package.json', import.meta.url),
 )('wrangler');
@@ -71,6 +78,7 @@ async function runBrowserChecks() {
   execFileSync('unzip', ['-q', archive, '-d', extension]);
   const manifestPath = join(extension, 'manifest.json');
   const manifest = JSON.parse(await readFile(manifestPath, 'utf8'));
+  if (legacyCalls) assert.equal(manifest.version, '1.5.1', 'Supply a local 1.5.1 archive.');
   assert.ok(manifest.optional_host_permissions.includes('https://*/*'));
   assert.ok(!manifest.host_permissions.includes('https://*/*'));
   // Browser chrome owns the permission dialog. Pre-grant only the synthetic
@@ -127,8 +135,8 @@ async function runBrowserChecks() {
     const owner = randomBytes(32).toString('base64url');
     const secrets = { SERVICE_ADMIN_KEY: owner };
     if (index === 1) {
-      // Advertise calling on the second test host. The media test answers every
-      // SFU/TURN request with a browser peer; no provider credentials are used.
+      // Even a host advertising calls must get text chat in current downloads.
+      // Only the legacy test uses a local browser peer to answer SFU/TURN requests.
       for (const suffix of [
         'ACCOUNT_ID',
         'ANALYTICS_TOKEN',
@@ -471,16 +479,18 @@ async function runBrowserChecks() {
       'exec',
       'playwright',
       'test',
-      ...(livePlayer
-        ? ['live-player.spec.ts']
-        : [
-            'installed-extension.spec.ts',
-            'player-overlay.spec.ts',
-            'call-audio.spec.ts',
-            'frame-transparency.spec.ts',
-            'popup-settings.spec.ts',
-          ]),
-      ...process.argv.slice(livePlayer ? 3 : 2),
+      ...(legacyCalls
+        ? ['call-audio.spec.ts']
+        : livePlayer
+          ? ['live-player.spec.ts']
+          : [
+              'installed-extension.spec.ts',
+              'player-overlay.spec.ts',
+              'chat-only.spec.ts',
+              'frame-transparency.spec.ts',
+              'popup-settings.spec.ts',
+            ]),
+      ...process.argv.slice(legacyCalls ? 4 : livePlayer ? 3 : 2),
       '--forbid-only',
       livePlayer
         ? '--output=.private/live-player-results'

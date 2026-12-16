@@ -87,17 +87,14 @@ export function initOwner(start: (issueRoom: IssueRoom) => void, startOnUnlock: 
     callsEnabled = policy.success && policy.data.callsEnabled;
     canChangeCalls = ready && policy.success && policy.data.mode === 'private';
     callToggle.disabled = !canChangeCalls;
-    callToggle.hidden = !ready;
+    // Owners with an existing provider must still be able to stop older
+    // clients from using it. Current extensions always use text chat.
+    byId('owner-legacy-calls').hidden = !ready;
     callToggle.textContent = callsEnabled ? 'Disable calls' : 'Enable calls';
-    callHelp.textContent = __RAILWAY__
-      ? 'Voice and video calls are unavailable on this Railway site. Playback and text chat work on their own.'
-      : policy.success && policy.data.mode === 'maintenance'
+    callHelp.textContent =
+      policy.success && policy.data.mode === 'maintenance'
         ? 'Calling settings are paused while this server is in maintenance.'
-        : !ready
-          ? 'To add calls, configure Cloudflare Realtime, TURN, and usage reporting in your Worker. Playback and text chat work on their own.'
-          : callsEnabled
-            ? 'Members can start voice and video calls in their rooms.'
-            : 'Calling is off. Enable it to let members start a call using your Cloudflare allowance.';
+        : 'This setting only affects older extensions with voice and video calling. The current extension uses text chat.';
   }
   async function refresh(current: () => boolean) {
     const info = await request();

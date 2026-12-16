@@ -580,7 +580,9 @@ test('returning guest opens an invitation without forwarding an old personal cre
   expect(accessRequests).toEqual([]);
 });
 
-test('owners see the current provider and calling policy before changing it', async ({ page }) => {
+test('only owners with a configured provider see the control for older extensions', async ({
+  page,
+}) => {
   // Exercise every owner UI state without requiring a paid provider or credentials.
   let ready = false;
   let mode = 'private';
@@ -608,11 +610,15 @@ test('owners see the current provider and calling policy before changing it', as
     await expect(page.locator('#owner-tools')).toBeVisible();
   }
   await unlock();
-  await expect(page.locator('#owner-calls-help')).toContainText('configure Cloudflare Realtime');
+  await expect(page.locator('#owner-legacy-calls')).toBeHidden();
   const toggle = page.locator('#owner-calls-toggle');
   await expect(toggle).toBeHidden();
   ready = true;
   await unlock();
+  await expect(page.getByRole('heading', { name: 'Calls on older extensions' })).toBeVisible();
+  await expect(page.locator('#owner-calls-help')).toContainText(
+    'The current extension uses text chat.',
+  );
   await expect(toggle).toHaveText('Enable calls');
   await toggle.click();
   await expect(toggle).toHaveText('Disable calls');

@@ -139,11 +139,15 @@ test('credentials and room state are bound to the host where their context start
 
 for (const supportsGetKeys of [true, false]) {
   test(
-    'upgrade clears every old instance pass and preserves memberships (getKeys=' +
+    'upgrade clears old access passes and saved calls but keeps rooms and preferences (getKeys=' +
       supportsGetKeys +
       ')',
     async () => {
       const old = [
+        'watchsesh-call-intent',
+        'watchsesh-call-intent$',
+        'host:https%3A%2F%2Ffirst.example:watchsesh-call-intent',
+        'host:https%3A%2F%2Fother.example:watchsesh-call-intent$',
         'tester-pass',
         'tester-pass$',
         'host:https%3A%2F%2Ffirst.example:tester-pass',
@@ -151,6 +155,10 @@ for (const supportsGetKeys of [true, false]) {
       ];
       const kept = [
         'watchsesh-paired-instance',
+        'watchsesh-notice-sounds',
+        'other-watchsesh-call-intent',
+        'host:https%3A%2F%2Ffirst.example:people-volumes',
+        'host:https%3A%2F%2Ffirst.example:chat-log',
         'host:https%3A%2F%2Ffirst.example:sesh',
         'sesh',
         'name',
@@ -169,8 +177,8 @@ for (const supportsGetKeys of [true, false]) {
         '@watchsesh/shared': { WatchSeshError },
         './host-policy': policy,
       });
-      await host.removeRetiredPasses();
-      await host.removeRetiredPasses();
+      await host.removeRetiredSettings();
+      await host.removeRetiredSettings();
       assert.deepEqual([...values.keys()], kept);
     },
   );

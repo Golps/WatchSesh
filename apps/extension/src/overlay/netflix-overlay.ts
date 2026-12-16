@@ -41,8 +41,8 @@ export function netflixControlSlot(scope: ParentNode = document): PlayerControlS
 
 export function netflixOverlay(): OverlayAdapter {
   return {
-    // Start inside the fullscreen player so even nested call frames keep their
-    // original document, microphone and keyboard focus through the transition.
+    // Start inside the fullscreen player to preserve the chat document and
+    // keyboard focus through the transition.
     host: () =>
       'showPopover' in HTMLElement.prototype
         ? (document.querySelector('.watch-video') ?? document.body)

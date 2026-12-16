@@ -19,7 +19,7 @@ test('Try the demo plays the film with local chat and no simulated call', async 
     const url = new URL(request.url());
     if (url.pathname.endsWith('.mp4')) clips.add(url.pathname);
     if (
-      url.hostname === 'demo.invalid' ||
+      url.pathname.startsWith('/api/instance') ||
       url.pathname.startsWith('/parties/') ||
       url.pathname === '/demo/call.html'
     )

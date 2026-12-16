@@ -150,7 +150,6 @@ function joining(access: () => Promise<unknown>, serverTime?: number) {
         savedName: value,
         savedAvatar: value,
         savedAvatarColor: value,
-        callIntent: value,
         recallWait: async () => null,
         rememberWait: noop,
       },

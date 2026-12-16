@@ -1,26 +1,23 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { sessionNotice, type SessionPeople } from '../apps/extension/src/utils/session-notices';
-const alone: SessionPeople = { code: 'ABCD2345EF', members: ['me', 'sam'], callers: [] };
-test('an incoming call rings without a preference; a third participant joins with a ping', () => {
-  const ringing = { ...alone, callers: ['sam'] };
-  assert.equal(sessionNotice(alone, ringing, false), 'ring');
-  assert.equal(sessionNotice(alone, ringing, true), 'ping');
-  const third = { ...ringing, members: ['me', 'sam', 'ana'], callers: ['sam', 'ana'] };
-  assert.equal(sessionNotice(ringing, third, true), 'ping');
-  assert.equal(sessionNotice(ringing, third, false), 'ping');
-  assert.equal(sessionNotice(third, ringing, true), 'ping');
+const group: SessionPeople = { code: 'ABCD2345EF', members: ['me', 'sam'] };
+test('a call starting or ending in older extensions makes no sound', () => {
+  const calling = { ...group, callers: ['sam'] };
+  assert.equal(sessionNotice(group, calling), null);
+  assert.equal(sessionNotice(calling, group), null);
 });
+
 test('initial state, a new session, reordered people and playback changes make no member sound', () => {
-  assert.equal(sessionNotice(null, alone, false), null);
-  assert.equal(sessionNotice(alone, null, false), null);
-  assert.equal(sessionNotice(alone, { ...alone, code: 'DIFFERENT' }, false), null);
-  assert.equal(sessionNotice(alone, { ...alone, members: ['sam', 'me'] }, false), null);
-  assert.equal(sessionNotice(alone, alone, false), null);
+  assert.equal(sessionNotice(null, group), null);
+  assert.equal(sessionNotice(group, null), null);
+  assert.equal(sessionNotice(group, { ...group, code: 'DIFFERENT' }), null);
+  assert.equal(sessionNotice(group, { ...group, members: ['sam', 'me'] }), null);
+  assert.equal(sessionNotice(group, group), null);
 });
-test('room and call departures ping once, including when both happen in the same snapshot', () => {
-  const active = { ...alone, callers: ['sam'] };
-  assert.equal(sessionNotice(active, alone, true), 'ping');
-  assert.equal(sessionNotice(active, { ...alone, members: ['me'] }, true), 'ping');
-  assert.equal(sessionNotice(alone, { ...alone, members: ['me'] }, false), 'ping');
+
+test('actual joins and departures still ping once', () => {
+  const third = { ...group, members: ['me', 'sam', 'ana'], callers: ['ana'] };
+  assert.equal(sessionNotice(group, third), 'ping');
+  assert.equal(sessionNotice(third, group), 'ping');
 });

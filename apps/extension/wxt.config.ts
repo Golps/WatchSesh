@@ -27,6 +27,13 @@ export default defineConfig({
   srcDir: 'src',
   modules: ['@wxt-dev/module-svelte'],
   hooks: {
+    // Keep the old call modules typechecked for compatibility work, but don't
+    // package their pages or device access in any browser or edition.
+    'entrypoints:resolved'(_wxt, entries) {
+      for (const entry of entries) {
+        if (entry.name === 'call' || entry.name === 'call-permission') entry.skipped = true;
+      }
+    },
     'build:done'(wxt, output) {
       const modules = output.steps.flatMap(({ chunks }) =>
         chunks.flatMap((chunk) => (chunk.type === 'chunk' ? chunk.moduleIds : [])),
@@ -94,12 +101,12 @@ export default defineConfig({
       content_security_policy: {
         extension_pages: `script-src 'self'; object-src 'self'; connect-src 'self' ${connect}`,
       },
-      // The watch page embeds the chat, and the chat embeds the call.
+      // Only the chat page needs to be embedded over the player.
       // Chrome takes only whole sites here, so Prime Video's amazon.com/gp/video/*
       // becomes amazon.com/*; content scripts still run only on the video pages.
       web_accessible_resources: [
         {
-          resources: ['chat.html', 'call.html'],
+          resources: ['chat.html'],
           matches: [
             ...new Set(SERVICE_PAGES.map((page) => page.replace(/^([^/]*\/\/[^/]+)\/.*$/, '$1/*'))),
           ],

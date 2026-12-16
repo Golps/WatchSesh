@@ -5,7 +5,7 @@
 ## Guided setup
 
 - **New hosts** can open [Host your own](https://watchsesh.com/host) and choose **Deploy on Railway**. Sign in to Railway and review one service and its volume before confirming **Deploy**. Save the generated `SERVICE_ADMIN_KEY` privately from **WatchSesh → Variables**. Open and bookmark the new site, then choose **Host your own → Connect this site**. The [Railway preview](railway.md) supports synced playback and text chat. [Free](https://docs.railway.com/pricing/free-plan) includes $5 of shared monthly usage and stops at the limit. Check the workspace has room for one project and one volume. Trial limits differ.
-- **Already have a site?** Open `/install#host` on that exact HTTPS address, then [finish your first room](#finish-your-first-room). An existing Cloudflare server keeps its dashboard, room storage, invitations, browser chat, extension pairing and optional calling configuration. No migration is needed.
+- **Already have a site?** Open `/install#host` on that exact HTTPS address, then [finish your first room](#finish-your-first-room). An existing Cloudflare server keeps its dashboard, room storage, invitations, browser chat, extension pairing and any existing call settings for older clients. No migration is needed.
 - **WatchSesh.com** offers downloads and guided setup. Official guest invitations open the desktop extension or guide guests through installation. Phones can copy the full invite for a computer. The dashboard there belongs to the site operator.
 
 ### Finish your first room
@@ -56,7 +56,7 @@ This developer route can request broad permissions. Stop if the intended account
 3. Bookmark the HTTPS address Cloudflare shows after deployment. The default address ends in `workers.dev`. On your site, open `/owner`, unlock it with your owner key and start a room. Keep this key in your password manager for future rooms.
 4. Send the room’s invite link to your friends. A friend already on your WatchSesh site can enter just the room code. If you set a room password, share it privately too. Guests choose a display name and join. Each invite belongs to one room on one host.
 
-Cloudflare provisions the room storage using the template’s SQLite Durable Object migrations. The default installation needs one owner-provided secret. Chat and playback use the host’s Workers allowance. Optional calling has separate provider configuration and usage. [Cloudflare deployment flow](https://developers.cloudflare.com/workers/platform/deploy-buttons/)
+Cloudflare provisions the room storage using the template’s SQLite Durable Object migrations. The default installation needs one owner-provided secret. Chat and playback use the host’s Workers allowance. No voice or video service is required. [Cloudflare deployment flow](https://developers.cloudflare.com/workers/platform/deploy-buttons/)
 
 ### If the dashboard won't unlock
 
@@ -71,6 +71,8 @@ Open the full invite on a computer. If WatchSesh already connects to this host, 
 ![The Connect step on a WatchSesh.com guest invitation, showing Copy link and Check connection](screenshots/desktop-invite.webp)
 
 _The Connect step shows the host address. Use the real WatchSesh button in your browser toolbar to grant access._
+
+A ZIP installation needs a manual update. Use the latest package from [WatchSesh.com](https://watchsesh.com/install) if your server still offers an older download. In Chrome or Edge, replace the files in the same unpacked folder and choose **Reload** on the extensions page. For a temporary Firefox or Safari installation, load the new package again. Reopen your original invite if the browser asks you to pair again.
 
 The install page offers a store link when the host configures a published listing. Choose the instructions for your desktop browser.
 
@@ -108,11 +110,17 @@ If you install multiple independent copies in one Cloudflare account, give each 
 
 Each room has ten playback seats including the host. The first person to connect a player becomes the room host. On self-hosted 1.4.0 sites, website chat has ten separate places. A disconnected viewer has up to a minute to reclaim their seat. Those sites can still accept a website chat guest when all playback seats are taken if chat has space.
 
-Upgrade the Worker and install the new extension on each viewer’s device to get the new capacity, call pages and room-specific playback controls. Older servers still admit four players. Downloading an extension does not upgrade a self-hosted server.
+Upgrade the Worker and install the new extension on each viewer’s device to get the new capacity and room-specific playback controls. Older servers still admit four players. Downloading an extension does not upgrade a self-hosted server.
 
 ## Optional voice and video
 
-Start with playback and chat. To enable calls later, configure the host’s Realtime SFU application ID and token, TURN key ID and token, Cloudflare account ID, and read-only Realtime analytics token as Worker secrets. The bindings are `REALTIME_SFU_APP_ID`, `REALTIME_SFU_APP_TOKEN`, `REALTIME_TURN_KEY_ID`, `REALTIME_TURN_KEY_TOKEN`, `REALTIME_ACCOUNT_ID`, and `REALTIME_ANALYTICS_TOKEN`. Then open the owner page and enable calls. The descriptor reports whether calls are enabled. The token reads aggregate call bandwidth from your account so WatchSesh can pause new media before you exhaust your allowance. You can leave all six secrets unset if you only want chat and playback. Cloudflare metering can lag behind actual usage.
+**Older extensions only.** Version 1.5.2 uses text chat on every host. No server setting can enable calls in this version. If a Cloudflare server already has a calling provider configured, the owner can manage older clients under **Calls on older extensions**. The Railway template has no calling provider.
+
+The legacy Cloudflare bindings are `REALTIME_SFU_APP_ID`, `REALTIME_SFU_APP_TOKEN`, `REALTIME_TURN_KEY_ID`, `REALTIME_TURN_KEY_TOKEN`, `REALTIME_ACCOUNT_ID`, and `REALTIME_ANALYTICS_TOKEN`. Leave all six unset for playback and chat. The legacy usage check reads aggregate bandwidth and can lag behind actual usage.
+
+In an older extension with more than four callers, the player requests the smaller video layer for at most four visible cameras. Audio stays connected across pages. The movie still comes from each viewer’s streaming service. If playback stalls, incoming call video can pause to protect playback.
+
+For planning, the server conservatively estimates a two-hour call with ten microphones and ten cameras at about 19.4 GB of outbound traffic if every track reaches every other viewer. The estimate allows for older clients. Actual usage varies with page selection, network conditions, retries and relays. Check [Cloudflare Realtime pricing](https://developers.cloudflare.com/realtime/sfu/platform/pricing/) and monitor the account’s combined SFU and TURN usage. WatchSesh applies a rolling 31-day allowance, cutting video first at 900 GB and voice at 950 GB. These checks cannot guarantee a zero bill.
 
 ## Publishing a template or store package
 
@@ -121,7 +129,3 @@ Point `WATCHSESH_TEMPLATE_URL` at the reviewed public GitHub or GitLab source re
 To prepare a separate public website, run `pnpm build` and then `pnpm build:site`. Serve only `dist/site/` with static asset headers and 404 responses for missing paths. This build has no dashboard, pairing API, room WebSocket or installer service. It preserves the demo, downloads, source link and the legacy extension build metadata alias. Never switch an active room server to this build until it has drained.
 
 The repository’s root Wrangler config is the installable template. Keep any existing hosted deployment, deployment credentials, Git history, operations notes, and private release workflow out of a new public source repository. Check the actual source and archives before publishing them.
-
-On a call with more than four people, the player requests the smaller video layer for at most four visible cameras. Audio stays connected across pages. The movie still comes from each viewer’s streaming service. If playback stalls, incoming call video can pause to protect playback.
-
-For planning, the server conservatively estimates a two-hour call with ten microphones and ten cameras at about 19.4 GB of outbound traffic if every track reaches every other viewer. The estimate allows for older clients. Actual usage varies with page selection, network conditions, retries and relays. Check [Cloudflare Realtime pricing](https://developers.cloudflare.com/realtime/sfu/platform/pricing/) and monitor the account’s combined SFU and TURN usage. WatchSesh applies a rolling 31-day allowance, cutting video first at 900 GB and voice at 950 GB. These checks cannot guarantee a zero bill.

@@ -35,7 +35,7 @@ export async function expectNoScenarios(page: Page) {
 
 export async function expectChatOnly(page: Page) {
   const chat = page.frameLocator('.demo-chat');
-  await expect(chat.locator('.chat-only')).toBeAttached();
+  await expect(chat.getByRole('textbox', { name: 'Message', exact: true })).toBeVisible();
   await expect(
     chat.locator('.join-actions, .incoming-call, .call-region, iframe, video, audio'),
   ).toHaveCount(0);

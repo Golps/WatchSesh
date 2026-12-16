@@ -56,7 +56,7 @@ interface Messages {
   'sync:follow'(follow: Follow): void;
   'sync:stop'(): void;
   'sync:read'(): PlayerState | null;
-  /** Prefer the service's SPA navigation so its existing call frame survives. */
+  /** Prefer the service's SPA navigation to preserve the current chat frame. */
   'sync:navigate'(request: { service: ServiceId; mediaId: string }): Promise<boolean>;
 
   // The popup and the chat.

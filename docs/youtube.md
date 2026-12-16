@@ -25,7 +25,7 @@ Current player DOM was inspected at a public Blender video in standard/theater/f
 
 Before promoting this build, verify on installed Safari and Chrome (Firefox after):
 
-1. Start/join from YouTube and from the website; link opens the correct service, browser check loads, profile/theme/chat/calls work.
+1. Start/join from YouTube and from the website; link opens the correct service, browser check loads, profile, theme and text chat work.
 2. Two actual viewers: play/pause, forward/back seek, different buffers, hidden tabs, reconnect and host-only permissions.
 3. Different ads: preroll/midroll, skipped/completed ad, post-ad content load, no ad clock or ad commands reaching the room.
 4. Native playback speed controls, normal/theater/fullscreen and resize/scroll, recommendations and next-video navigation. Native captions/settings/transport must remain visible beside the chat.

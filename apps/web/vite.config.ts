@@ -132,8 +132,7 @@ export default defineConfig({
     },
   ],
   define: {
-    // The embedded chat reads its capabilities from the in-memory paired host.
-    __SITE_ORIGIN__: JSON.stringify(''),
+    __SITE_ORIGIN__: 'location.origin',
     __PAIR_LOOPBACK__: 'false',
     __COMMUNITY__: JSON.stringify(community),
     __RAILWAY__: JSON.stringify(railway),

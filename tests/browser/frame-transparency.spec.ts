@@ -3,7 +3,7 @@ import sharp from 'sharp';
 import { saveSettings, withExtension } from './extension';
 import { FRAME_BASE, toCss } from '../../apps/extension/src/overlay/frame-style';
 
-// The chat and call pages are shown in frames over the player. A browser paints
+// Chat appears in a frame over the player. A browser paints
 // an opaque backdrop behind a frame whose color scheme differs from the frame
 // element's, which shows up as a square behind the in-player controls. These
 // tests look at the pixels, on host pages that declare schemes in every way a
@@ -48,45 +48,43 @@ for (const theme of ['light', 'dark'] as const) {
           const page = await context.newPage();
           await page.emulateMedia({ colorScheme: host.device });
           await page.goto('https://www.netflix.com/browse');
-          for (const [index, document] of ['chat.html', 'call.html'].entries()) {
-            const css = toCss({
-              ...FRAME_BASE,
-              top: '0',
-              left: `${index * SIZE}px`,
-              width: `${SIZE}px`,
-              height: `${SIZE}px`,
-            });
-            await page.evaluate(
-              ({ src, style }) =>
-                new Promise<void>((loaded) => {
-                  const frame = document.createElement('iframe');
-                  frame.addEventListener('load', () => loaded());
-                  frame.style.cssText = style;
-                  frame.src = src;
-                  document.body.append(frame);
-                }),
-              { src: `chrome-extension://${id}/${document}`, style: css },
-            );
-            const inside = page.frameLocator(`iframe[src$="${document}"]`).last();
-            await expect(inside.locator('html')).toHaveAttribute('data-theme', theme);
-            const { data, info } = await sharp(
-              await page.screenshot({
-                clip: { x: index * SIZE, y: 0, width: SIZE, height: SIZE },
+          const css = toCss({
+            ...FRAME_BASE,
+            top: '0',
+            left: '0',
+            width: `${SIZE}px`,
+            height: `${SIZE}px`,
+          });
+          await page.evaluate(
+            ({ src, style }) =>
+              new Promise<void>((loaded) => {
+                const frame = document.createElement('iframe');
+                frame.addEventListener('load', () => loaded());
+                frame.style.cssText = style;
+                frame.src = src;
+                document.body.append(frame);
               }),
+            { src: `chrome-extension://${id}/chat.html`, style: css },
+          );
+          const inside = page.frameLocator(`iframe[src$="chat.html"]`).last();
+          await expect(inside.locator('html')).toHaveAttribute('data-theme', theme);
+          const { data, info } = await sharp(
+            await page.screenshot({
+              clip: { x: 0, y: 0, width: SIZE, height: SIZE },
+            }),
+          )
+            .removeAlpha()
+            .raw()
+            .toBuffer({ resolveWithObject: true });
+          let painted = 0;
+          for (let at = 0; at < data.length; at += info.channels)
+            if (
+              data[at] !== BACKDROP.r ||
+              data[at + 1] !== BACKDROP.g ||
+              data[at + 2] !== BACKDROP.b
             )
-              .removeAlpha()
-              .raw()
-              .toBuffer({ resolveWithObject: true });
-            let painted = 0;
-            for (let at = 0; at < data.length; at += info.channels)
-              if (
-                data[at] !== BACKDROP.r ||
-                data[at + 1] !== BACKDROP.g ||
-                data[at + 2] !== BACKDROP.b
-              )
-                painted++;
-            expect(painted, `${document} painted over ${name}`).toBe(0);
-          }
+              painted++;
+          expect(painted, `chat.html painted over ${name}`).toBe(0);
           await page.close();
         }
       },

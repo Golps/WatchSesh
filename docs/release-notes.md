@@ -1,3 +1,9 @@
+# WatchSesh 1.5.2 · Text chat beside the movie
+
+- The extension and the [demo](https://watchsesh.com/#inside) keep the movie, messages, profile pictures and playback controls together. There are no voice or video calls, incoming rings or device prompts.
+- Existing invites still work. When you update the extension, it forgets any saved call and keeps your pairing and room. The player tab may reload.
+- If you installed a ZIP, [replace the extension files](self-hosting.md#install-the-extension) to get this change. Existing installations and independent servers keep their own versions. A host setting cannot turn calls on in the new extension.
+
 # WatchSesh 1.5.1 · A shorter setup guide
 
 - The homepage gives each sentence its own line on phones. **Host your own** keeps the Railway account requirement up front. Open **Setup guide** to see one illustrated step at a time or expand **Free plan and limits**.

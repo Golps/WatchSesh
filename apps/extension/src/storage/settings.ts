@@ -33,12 +33,6 @@ export const savedAvatarColor = hostItem<AvatarColor | null>('local:avatar-color
 export const noticeSounds = storage.defineItem<{ chat: boolean }>('local:watchsesh-notice-sounds', {
   fallback: { chat: true },
 });
-/** Resume only the same explicitly joined call after its player document navigates. */
-export const callIntent = hostItem<{
-  code: string;
-  memberId: string;
-} | null>('local:watchsesh-call-intent', { fallback: null });
-
 /** Local listening levels; never change another member's microphone. */
 export const peopleVolumes = hostItem<{
   code: string;

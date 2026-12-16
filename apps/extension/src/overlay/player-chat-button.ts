@@ -24,9 +24,7 @@ export type PlayerControlSlot = {
   classes?: string;
 };
 
-export type ChatButtonView =
-  | { kind: 'start' }
-  | { kind: 'launcher'; unread: number; incomingCall: boolean };
+export type ChatButtonView = { kind: 'start' } | { kind: 'launcher'; unread: number };
 
 /** Marks our own elements, so services can skip them when they look for a slot. */
 export const CHAT_BUTTON_CLASS = 'watchsesh-player-chat';
@@ -312,11 +310,9 @@ export function createPlayerChatButton(slot: () => PlayerControlSlot | null) {
       const label =
         view.kind === 'start'
           ? 'Watch together'
-          : view.incomingCall
-            ? 'Show chat, call waiting'
-            : view.unread
-              ? `Show chat, ${view.unread} new`
-              : 'Show chat';
+          : view.unread
+            ? `Show chat, ${view.unread} new`
+            : 'Show chat';
       if (button!.getAttribute('aria-label') !== label) button!.setAttribute('aria-label', label);
 
       // Same box and icon size as the native button; nothing painted behind the bubble.
@@ -347,10 +343,9 @@ export function createPlayerChatButton(slot: () => PlayerControlSlot | null) {
       if (icon!.style.cssText !== iconCss) icon!.style.cssText = iconCss;
 
       const count = view.kind === 'launcher' ? Math.max(0, Math.min(99, view.unread)) : 0;
-      const call = view.kind === 'launcher' && view.incomingCall;
-      const text = call ? '' : count > 9 ? '9+' : count ? String(count) : '';
+      const text = count > 9 ? '9+' : count ? String(count) : '';
       if (badge!.textContent !== text) badge!.textContent = text;
-      badge!.style.cssText = `display: ${call || count ? 'grid' : 'none'} !important; place-items: center; position: absolute; right: 12%; top: 12%; box-sizing: border-box; height: 14px; min-width: 14px; padding: 0 3px; border-radius: 99px; background: ${call ? '#2bd97c' : '#ff5a3c'}; color: #fff; font: 700 10px/1 system-ui, sans-serif; pointer-events: none;`;
+      badge!.style.cssText = `display: ${count ? 'grid' : 'none'} !important; place-items: center; position: absolute; right: 12%; top: 12%; box-sizing: border-box; height: 14px; min-width: 14px; padding: 0 3px; border-radius: 99px; background: #ff5a3c; color: #fff; font: 700 10px/1 system-ui, sans-serif; pointer-events: none;`;
       visibility?.refresh();
       return true;
     },
