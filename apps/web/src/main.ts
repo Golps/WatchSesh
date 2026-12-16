@@ -4,7 +4,6 @@ import { addReveal, concealPassword } from './reveal';
 import {
   ERROR_AREAS,
   ERRORS,
-  isErrorCode,
   PLAYER_LIMIT,
   SERVICES,
   positionAt,
@@ -12,6 +11,7 @@ import {
   servicePage,
   toneFor as toneIndex,
   toUserError,
+  userError,
   WatchSeshError,
   type ChatLine,
   type ErrorCode,
@@ -702,7 +702,7 @@ function showEnded(code: ErrorCode): void {
       ? 'Rooms close when they’ve been idle for a while, so this invite no longer works. Start a new room and send a fresh link.'
       : kind === 'full'
         ? 'This room has reached its limit. Try again when someone leaves.'
-        : `${ERRORS[code].message} Reopen your invite link or ask your host for a new one.`;
+        : `${userError(code).message} Reopen your invite link or ask your host for a new one.`;
   const help = element<HTMLAnchorElement>('ended-code');
   help.href = '/errors#' + code;
   help.textContent = 'Get help with this room';
@@ -1449,9 +1449,7 @@ document.addEventListener('visibilitychange', () => {
 /* ---------- Error codes ---------- */
 
 function renderErrorCodes(): void {
-  // Old extensions may still link here. The current help page covers playback and chat.
-  const current = Object.entries(ERROR_AREAS).filter(([prefix]) => prefix !== 'C');
-  const groups = current.map(([prefix, area]) => {
+  const groups = Object.entries(ERROR_AREAS).map(([prefix, area]) => {
     const group = document.createElement('section');
     group.className = 'errors-group';
     const heading = document.createElement('h2');
@@ -1490,15 +1488,13 @@ function filterErrorCodes(): void {
     group.hidden = groupShown === 0;
     shown += groupShown;
   }
-  const older = query.startsWith('C') && isErrorCode(query);
-  element('errors-older').hidden = !older;
-  element('errors-empty').hidden = shown > 0 || older;
+  element('errors-empty').hidden = shown > 0;
 }
 input('errors-filter').addEventListener('input', filterErrorCodes);
 /** `/errors#N02` opens the page showing just that code. */
 function filterErrorCodesFromHash(): void {
   const requested = location.hash.slice(1).toUpperCase();
-  input('errors-filter').value = isErrorCode(requested) ? requested : '';
+  input('errors-filter').value = /^[A-Z]\d{2}$/.test(requested) ? requested : '';
   filterErrorCodes();
 }
 

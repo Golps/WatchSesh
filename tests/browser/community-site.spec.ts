@@ -657,40 +657,52 @@ test('opening the host dashboard leaves the server policy and other hosts unchan
   expect(await capabilities(other)).toBe(false);
 });
 
-test('current support and privacy describe text chat and old help links lead to an update', async ({
-  page,
-}) => {
+test('help covers the current room, chat and playback experience', async ({ page }) => {
   await page.goto('/errors');
   const lookup = page.getByRole('searchbox', { name: 'Error code' });
   const entries = page.locator('#errors-list');
+  const empty = page.locator('#errors-empty');
   await expect(entries.locator('#N02')).toBeVisible();
+  await expect(entries.locator('#J14')).toContainText('The host removed you');
   await expect(entries.locator('[data-code^="C"]')).toHaveCount(0);
-  await expect(entries).not.toContainText(/voice|microphone|camera|video calls?/i);
+  await expect(entries).not.toContainText(/voice|microphone|camera|\bcalls?\b/i);
+
+  for (const input of ['c03', 'C12', 'C99']) {
+    await lookup.fill(input);
+    await expect(empty).toBeVisible();
+    await expect(entries.locator('.error-entry:visible')).toHaveCount(0);
+  }
   await page.goto('/errors#c03');
   await expect(lookup).toHaveValue('C03');
-  const older = page.getByRole('link', { name: 'Get the current extension' });
-  await expect(older).toHaveAttribute('href', '/install');
-  await expect(page.locator('#errors-empty')).toBeHidden();
-  await expect(entries.locator('.error-entry:visible')).toHaveCount(0);
-  await lookup.fill('C99');
-  await expect(page.locator('#errors-empty')).toBeVisible();
-  await expect(older).toBeHidden();
-  await lookup.fill('n02');
+  await expect(empty).toBeVisible();
+  await expect(page.locator('#errors')).not.toContainText(/older version|current extension/i);
+  await page.goto('/errors#N02');
+  await expect(empty).toBeHidden();
   await expect(entries.locator('#N02')).toBeVisible();
   await expect(entries.locator('.error-entry:visible')).toHaveCount(1);
   await lookup.fill('');
   await expect(entries.locator('#E04')).toBeVisible();
-  await page.goto('/errors#C12');
-  await older.click();
-  await expect(page).toHaveURL(/\/install$/);
+});
+
+test('privacy covers current chat without retired support links or files', async ({
+  page,
+  request,
+}) => {
   await page.goto('/privacy');
-  await expect(page.locator('#privacy')).toContainText('Demo messages stay in this tab');
-  await expect(page.locator('#privacy')).not.toContainText(
-    /microphone|camera|voice|video calls?|joining a call/i,
+  const privacy = page.locator('#privacy');
+  await expect(privacy).toContainText('Demo messages stay in this tab');
+  await expect(privacy).toContainText('The host’s server can read it.');
+  await expect(privacy).not.toContainText(
+    /microphone|camera|voice|video calls?|joining a call|older extensions/i,
   );
-  await page.getByRole('link', { name: 'Privacy details for older extensions' }).click();
-  await expect(page).toHaveURL(/\/older-versions\.txt$/);
-  await expect(page.locator('body')).toContainText('This notice applies only to older extensions');
+  await expect(page.locator('a[href="/older-versions.txt"]')).toHaveCount(0);
+  // This build serves the homepage for missing assets. The removed file must
+  // behave exactly like an unknown path, never as a plain-text download.
+  const removed = await request.get('/older-versions.txt');
+  const missing = await request.get('/unknown-notice.txt');
+  expect(removed.status()).toBe(missing.status());
+  expect(removed.headers()['content-type']).toContain('text/html');
+  expect(await removed.text()).toBe(await missing.text());
 });
 
 test('primary action text meets the contrast target in both themes', async ({ page }) => {

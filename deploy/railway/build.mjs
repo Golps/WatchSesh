@@ -102,6 +102,7 @@ function checkSite({ stamp, version }) {
     );
   }
   checkHost(text(join(site, 'host.html')), stamp);
+  assert.ok(!files.includes('older-versions.txt'));
   const privacy = text(join(site, 'privacy.html'));
   assert.match(privacy, /This site runs in its host’s Railway account/);
   assert.match(privacy, /Demo messages stay in this tab/);

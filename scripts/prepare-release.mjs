@@ -55,7 +55,7 @@ function checkTextChat(directory, manifest) {
     if (
       /^call(?:-permission)?\.html$/.test(file.name) ||
       (/\.m?js$/.test(file.name) &&
-        /\b(?:getUserMedia|RTCPeerConnection)\b/.test(
+        /\b(?:getUserMedia|RTCPeerConnection|microphone|voice and video|call access)\b/i.test(
           readFileSync(resolve(file.parentPath, file.name), 'utf8'),
         ))
     )

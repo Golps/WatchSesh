@@ -129,7 +129,7 @@ test('the public hosting page never links to a speculative template or offers br
       /id="host-description">You’ll need a Railway account for this preview\.<\/p>/,
     );
     assert.match(page, /On Cloudflare, the key/);
-    assert.match(page, /href="\/older-versions\.txt"/);
+    assert.doesNotMatch(page, /older-versions\.txt|errors-older|older extensions/i);
     assert.doesNotMatch(
       page,
       /owner-calls|enable calls|voice and video|join voice|camera and microphone/i,
@@ -235,4 +235,25 @@ test('the legacy Cloudflare release and account-scope warnings stay pinned for e
   assert.match(guide, /every Worker in that account/);
   assert.match(guide, /GitHub or GitLab/);
   assert.match(guide, /## Manual deployment and local development/);
+});
+
+test('current privacy, release and help docs describe the current product', () => {
+  for (const path of [
+    'README.md',
+    'PRIVACY.md',
+    'docs/reliability.md',
+    'docs/session-quality.md',
+    'docs/youtube.md',
+    'docs/railway.md',
+    'docs/self-hosting.md',
+    'docs/release-notes.md',
+  ]) {
+    const doc = readFileSync(new URL('../' + path, import.meta.url), 'utf8');
+    const current = path === 'docs/release-notes.md' ? doc.split('\n# WatchSesh ')[0] : doc;
+    assert.doesNotMatch(
+      current,
+      /older-versions\.txt|compatibility-for-server-operators|microphone|voice (?:and|or) video|video calls?|legacy-calls|call access|setCalls/i,
+      path,
+    );
+  }
 });

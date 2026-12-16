@@ -21,6 +21,7 @@ test('the static site has no pairing, owner, admission, rooms or missing downloa
     '/parties/rooms/ABC234DEFG',
     '/downloads/missing.zip',
     '/demo/call.html',
+    '/older-versions.txt',
     '/api/setup/start',
   ]) {
     expect((await request.get(url(path))).status(), path).toBe(404);

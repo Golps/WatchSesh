@@ -33,5 +33,3 @@ The extension and demo use text chat. Demo messages stay in this tab and are nev
 A new room waits up to 30 minutes for its first player. Once the last player leaves, the room closes after two minutes unless someone rejoins. Connected players can keep a room open for up to 12 hours from creation.
 
 The published software sends no visitor analytics or playback diagnostics to the maintainers. Your host’s provider processes network requests and may retain request logs and usage metrics. Optional Cloudflare Worker logs are off in the supplied configuration. Hosts control their own logging settings.
-
-[Privacy details for older extensions](apps/web/public/older-versions.txt)
