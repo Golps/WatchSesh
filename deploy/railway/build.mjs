@@ -18,19 +18,19 @@ const text = (file) => fs.readFileSync(file, 'utf8');
 const json = (file) => JSON.parse(text(file));
 const browsers = { chrome: 'chrome-mv3', firefox: 'firefox-mv2', safari: 'safari-mv2' };
 
-function releaseInfo() {
-  const stamp = { ...buildStamp(root), edition: 'community' };
+export function releaseInfo(checkout = root) {
+  const stamp = { ...buildStamp(checkout), edition: 'community' };
   assert.ok(
     stamp.commit !== 'local' && stamp.time > 0,
     'Use a clean checkout at a committed revision',
   );
   const [commit, tree] = execFileSync('git', ['log', '-1', '--format=%H %T'], {
-    cwd: root,
+    cwd: checkout,
     encoding: 'utf8',
   })
     .trim()
     .split(' ');
-  const { version } = json(join(root, 'apps/extension/package.json'));
+  const { version } = json(join(checkout, 'apps/extension/package.json'));
   assert.match(version, /^\d+\.\d+\.\d+$/);
   assert.ok(commit.startsWith(stamp.commit), 'Checkout changed during packaging');
   return { commit, tree, version, stamp };

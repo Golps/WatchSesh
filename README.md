@@ -93,7 +93,7 @@ Availability varies by region and plan. The [support matrix](docs/support-matrix
 
 ## For developers
 
-The [Railway build and template checklist](docs/railway.md) covers the isolated Linux container, persistent storage, tests and rollback. The site has no shared installer. For an existing Cloudflare deployment, see [hosting and upgrades](docs/self-hosting.md#room-size-and-upgrades). [Cloudflare developer tools](docs/self-hosting.md#developer-setup-using-a-connected-repository) may request account-wide access.
+Maintainers [release WatchSesh.com, the extensions and Railway together](docs/railway.md#one-release-for-watchseshcom-and-railway). The [Railway build and template checklist](docs/railway.md) covers the isolated Linux container, persistent storage, tests and rollback. The site has no shared installer. For an existing Cloudflare deployment, see [hosting and upgrades](docs/self-hosting.md#room-size-and-upgrades). [Cloudflare developer tools](docs/self-hosting.md#developer-setup-using-a-connected-repository) may request account-wide access.
 
 ### How playback stays together
 
