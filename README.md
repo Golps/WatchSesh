@@ -41,7 +41,7 @@ The demo uses the extension’s chat and call controls with fictional participan
 
 **New hosts.** Open [Host your own](https://watchsesh.com/host) and choose **Deploy on Railway**. Sign in to Railway and confirm **Deploy** in your workspace. Your site gets its own address, storage and dashboard password. Open **WatchSesh → Variables** and save the value of `SERVICE_ADMIN_KEY` privately. On your new site, choose **Host your own → Connect this site**.
 
-The [Railway preview](docs/railway.md) supports synced playback and text chat. Only the host needs a Railway account. [Free](https://docs.railway.com/pricing/free-plan) includes one project, one volume and $5 of usage per month. Idle sites can sleep. Services stop at the limit until it resets or you upgrade. When the 30-day trial or its one-time $5 ends, switch to Free and redeploy the same service.
+Only the host needs a Railway account. The preview supports synced playback and text chat. Open **Setup guide** for illustrated steps or [check the plan limits](docs/railway.md#free-plan-and-limits).
 
 **Already hosting?** Keep your site and its invitations. On your own address open `/install#host` to [connect the extension](#connect-the-extension), then open **Host dashboard**. You don’t need another account or a new deployment. [Existing Cloudflare sites](docs/self-hosting.md#guided-setup)
 

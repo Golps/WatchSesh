@@ -14,7 +14,6 @@ export function deploymentLink(
 
 export function enableHosting(
   root: HTMLElement,
-  mobile: boolean,
   code = verifiedTemplateCode,
 ): HTMLAnchorElement | undefined {
   const target = deploymentLink(location.origin, location.pathname, code);
@@ -36,53 +35,11 @@ export function enableHosting(
   details.before(deploy);
   details.className = 'text-link setup-link';
   details.textContent = 'Setup guide';
-  root.querySelector('#host-description')!.textContent =
-    'You’ll need a Railway account for this preview. Free includes $5 in monthly usage. Your site pauses at the limit.';
 
-  const title = guide.querySelector<HTMLElement>('#direct-title')!;
-  title.textContent = 'Your first movie night';
-  const steps = document.createElement('ol');
-  steps.className = 'hosting-steps';
-  steps.setAttribute('role', 'list');
-  const instructions = [
-    [
-      'Deploy once',
-      'Sign in to Railway. Choose a workspace with room for one project and one volume. Select Deploy. Already hosting? Open your site instead.',
-    ],
-    [
-      'Save your dashboard password',
-      'In Railway, open WatchSesh → Variables. Save the value of SERVICE_ADMIN_KEY privately. Bookmark your new site.',
-    ],
-    [
-      'Connect the extension',
-      mobile
-        ? 'On a computer, open your site. Choose Host your own → Connect this site. Install WatchSesh if needed and confirm the address.'
-        : 'Choose Host your own → Connect this site. Install WatchSesh if needed and confirm your site’s address in the extension.',
-    ],
-    [
-      'Create your first room',
-      'Open Host dashboard. Enter your password in Owner key and choose Unlock. Create a room. Connect your video first, then choose Copy invite link.',
-    ],
-  ] as const;
-  for (const [label, text] of instructions) {
-    const step = document.createElement('li');
-    const heading = document.createElement('strong');
-    heading.textContent = label;
-    const body = document.createElement('span');
-    body.textContent = text;
-    step.append(heading, body);
-    steps.append(step);
-  }
-  guide.querySelector('#direct-access')!.replaceWith(steps);
-  const intro = guide.querySelector('#direct-intro')!;
-  const limits = guide.querySelector('#direct-limits')!;
-  const pricing = guide.querySelector('#direct-pricing')!;
-  const more = document.createElement('details');
-  more.className = 'railway-limits';
-  const summary = document.createElement('summary');
-  summary.textContent = 'Free plan and limits';
-  intro.remove();
-  more.append(summary, limits, pricing);
-  steps.after(more);
+  guide.querySelector<HTMLElement>('#direct-title')!.textContent = 'Your first movie night';
+  const instructions = guide.querySelector<HTMLTemplateElement>('#hosting-instructions')!;
+  guide.querySelector('#direct-access')!.replaceWith(instructions.content);
+  instructions.remove();
+  guide.querySelector('#direct-intro')!.remove();
   return deploy;
 }

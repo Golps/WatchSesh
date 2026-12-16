@@ -986,6 +986,10 @@ body[data-view='home'] {
   max-width: 36ch;
   margin: 24px 0;
 }
+.hero-pitch .lede span {
+  display: block;
+  text-wrap: balance;
+}
 .hero-links {
   display: flex;
   align-items: center;
@@ -2915,10 +2919,6 @@ body:is([data-view='install'], [data-view='setup'][data-setup-mode='join'], [dat
     margin: 16px auto;
     font-size: clamp(16px, 5vw, 18px);
   }
-  .hero-pitch .lede span {
-    display: block;
-    text-wrap: balance;
-  }
   .hero-note {
     margin-top: 14px;
     font-size: 14px;
@@ -3017,6 +3017,14 @@ body:is([data-view='install'], [data-view='setup'][data-setup-mode='join'], [dat
   }
 }
 @media (max-width: 350px) {
+  .hero-links {
+    grid-template-columns: minmax(0, 0.93fr) minmax(0, 1.07fr);
+    gap: 8px;
+  }
+  .hero-links .button {
+    font-size: 0.9375rem;
+    padding-inline: 4px;
+  }
   .hero-links .button > [aria-hidden] {
     display: none;
   }
@@ -3592,74 +3600,14 @@ body[data-view='host']
   color: var(--text);
   text-underline-offset: 4px;
 }
-#direct-guide .hosting-steps {
-  list-style: none;
-  padding: 0;
-  margin-block: 20px;
-  counter-reset: hosting;
-  gap: 18px;
-}
-.hosting-steps li {
-  counter-increment: hosting;
-  display: grid;
-  grid-template-columns: 2rem minmax(0, 1fr);
-  gap: 2px 12px;
-}
-.hosting-steps li::before {
-  content: counter(hosting);
-  grid-row: span 2;
-  display: grid;
-  place-items: center;
-  aspect-ratio: 1;
-  align-self: start;
-  border: 2px solid var(--edge);
-  border-radius: 50%;
-  background: var(--marigold);
-  color: var(--ink);
-  font-weight: 800;
-}
-.hosting-steps strong {
-  font-size: 1.06rem;
-  line-height: 1.4;
-}
-.hosting-steps span {
-  color: var(--muted);
-  line-height: 1.42;
-  text-wrap: pretty;
-}
-.railway-limits {
-  border-block: 2px solid var(--sunk-2);
-  margin-bottom: 16px;
-}
-.railway-limits summary {
-  min-height: 44px;
-  padding: 12px 0;
-  cursor: pointer;
-  font-weight: 700;
-}
-#host :is(#deploy-host, .setup-link, .railway-limits summary):focus-visible {
-  outline: 3px solid var(--text);
-  outline-offset: 4px;
-}
-@media (max-width: 400px) {
-  #deploy-host {
-    gap: 6px;
-  }
-  .hosting-steps li {
-    grid-template-columns: 1.75rem minmax(0, 1fr);
-    column-gap: 9px;
-  }
-  #direct-guide .hosting-steps {
-    gap: 14px;
-  }
-}
-
 #direct-preview {
-  width: min(572px, calc(100% - 32px));
+  width: min(506px, calc(100% - 32px));
   max-height: calc(100dvh - 40px);
+  padding: 0;
   overscroll-behavior: contain;
 }
 #direct-guide {
+  position: relative;
   text-align: left;
   max-width: 60ch;
   margin-inline: auto;
@@ -3668,39 +3616,187 @@ body[data-view='host']
 #host > #direct-guide {
   margin-top: 36px;
 }
+#direct-preview #direct-guide {
+  padding: clamp(16px, 5vw, 24px);
+}
+#direct-preview #direct-title {
+  padding-right: 40px;
+  font-size: clamp(21px, 5.7vw, 26px);
+  letter-spacing: -0.025em;
+  text-wrap: balance;
+}
+#direct-actions {
+  position: absolute;
+  top: 10px;
+  right: 8px;
+  margin: 0;
+}
+#direct-actions button {
+  width: 44px;
+  height: 44px;
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+}
+#direct-actions .icon {
+  width: 24px;
+  height: 24px;
+}
 #direct-access {
   padding: 12px 16px;
   border-left: 4px solid var(--marigold);
   background: var(--sunk);
 }
-#direct-guide ol {
-  display: grid;
-  gap: 10px;
-  padding-left: 1.35em;
-  list-style: decimal;
-  margin-block: 16px;
-}
-#direct-guide li::marker {
-  font-weight: 800;
-}
 #direct-guide p {
   margin-block: 12px;
 }
-#direct-guide a {
-  display: inline-flex;
-  align-items: center;
-  min-height: 44px;
-  white-space: normal;
+#direct-guide .hosting-steps {
+  display: grid;
+  list-style: none;
+  padding: 0;
+  margin-block: 20px 8px;
+  gap: 8px;
 }
-#direct-actions {
+.hosting-steps details {
+  border-radius: 15px;
+  border: 2px solid transparent;
+}
+.hosting-steps details[open] {
+  background: var(--sunk);
+  border-color: var(--edge);
+  padding-bottom: 14px;
+}
+#direct-guide summary {
   display: flex;
-  flex-wrap: wrap;
-  gap: 8px 20px;
+  gap: 12px;
   align-items: center;
-  justify-content: space-between;
+  min-height: 48px;
+  padding: 8px 12px;
+  list-style: none;
+  border-radius: 12px;
+  font-size: 17px;
+  font-weight: 750;
+  line-height: 1.25;
+  cursor: pointer;
 }
-#direct-actions button {
+#direct-guide summary::-webkit-details-marker {
+  display: none;
+}
+#direct-guide summary::after {
+  content: '';
+  width: 8px;
+  height: 8px;
+  flex: none;
+  margin: 0 3px 4px auto;
+  border: solid currentColor;
+  border-width: 0 2px 2px 0;
+  rotate: 45deg;
+}
+#direct-guide details[open] summary::after {
+  rotate: 225deg;
+  margin-block: 4px 0;
+}
+.hosting-steps svg {
+  width: 35px;
+  height: 35px;
+  padding: 5px;
+  flex: none;
+  background: var(--marigold);
+  color: var(--ink);
+  border: 2px solid;
+  border-radius: 11px;
+  box-shadow: 1px 2px var(--ink);
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.1;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.hosting-steps li:nth-child(2) svg {
+  background: #bcdcb6;
+}
+.hosting-steps li:nth-child(3) svg {
+  background: #adcdec;
+}
+.hosting-steps li:nth-child(4) svg {
+  background: #ff957d;
+}
+#direct-guide .hosting-steps p {
+  margin: 5px 14px 0;
+  line-height: 1.4;
+  text-wrap: pretty;
+  color: var(--text);
+}
+#direct-guide .hosting-steps p + p {
+  margin-top: 8px;
+}
+#direct-guide .hosting-steps li:first-child p:last-child {
+  font-size: 0.92em;
+  color: var(--muted);
+}
+#direct-guide .hosting-steps code {
+  font-size: 0.84em;
+}
+.railway-limits {
+  border-top: 2px solid var(--sunk-2);
+  padding-top: 6px;
+}
+#direct-guide .railway-limits summary {
+  font-size: 15px;
+  font-weight: 650;
+  color: var(--muted);
+  padding-inline: 8px 14px;
+}
+#direct-limits {
+  padding: 0 8px;
+  list-style: none;
+  margin: 4px 0 0;
+  display: grid;
+  gap: 12px;
+  font-size: 15px;
+}
+#direct-pricing {
+  display: inline-flex;
+  min-height: 44px;
+  align-items: center;
+  margin-top: 6px;
+  padding-inline: 8px;
   white-space: normal;
+}
+#host :is(#deploy-host, .setup-link, #direct-guide summary, #direct-actions button):focus-visible {
+  outline: 3px solid var(--text);
+  outline-offset: 3px;
+}
+@media (hover: hover) {
+  #direct-guide details:not([open]) summary:hover,
+  #direct-actions button:hover {
+    background: var(--hover-fill);
+  }
+}
+@media (max-width: 400px) {
+  #deploy-host {
+    gap: 6px;
+  }
+  #direct-guide summary {
+    padding: 7px 9px;
+    gap: 9px;
+    font-size: 16px;
+  }
+  #direct-guide .hosting-steps {
+    margin-block: 14px 6px;
+    gap: 4px;
+  }
+  #direct-guide .hosting-steps p {
+    margin-inline: 10px;
+    font-size: 15px;
+  }
+  .hosting-steps svg {
+    width: 32px;
+    height: 32px;
+    padding: 4px;
+  }
 }
 @media (max-width: 760px) {
   .host-welcome {
@@ -3754,8 +3850,7 @@ body[data-view='host']
     grid-template-columns: minmax(0, 1fr);
     overflow-wrap: anywhere;
   }
-  .host-actions .button,
-  #direct-actions button {
+  .host-actions .button {
     padding-inline: 8px;
   }
 }

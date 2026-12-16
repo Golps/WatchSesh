@@ -359,7 +359,7 @@ test('the phone hero starts each sentence on a fresh line without clipping', asy
         fits: copy.scrollWidth <= copy.clientWidth && rect.left >= 0 && rect.right <= innerWidth,
       };
     });
-    expect(layout).toEqual({ separate: true, lines: [1, 2], fits: true });
+    expect(layout).toEqual({ separate: true, lines: [1, 1], fits: true });
   }
 });
 

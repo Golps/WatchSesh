@@ -1667,7 +1667,7 @@ if (/^\/host\/?$/.test(location.pathname)) {
   } else if (!__RAILWAY__) {
     const guide = element<HTMLDialogElement>('direct-preview');
     const start = element<HTMLAnchorElement>('start-host');
-    const deploy = extensionGuests ? enableHosting(element('host'), mobile) : undefined;
+    const deploy = extensionGuests ? enableHosting(element('host')) : undefined;
     if (typeof guide.showModal === 'function') {
       guide.append(element('direct-guide'));
       element('direct-actions').hidden = false;
