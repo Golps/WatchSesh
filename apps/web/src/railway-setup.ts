@@ -1,6 +1,6 @@
 // Enter only a template code proven by a clean WatchSesh deployment and public identity check.
 // A blank code keeps the information screen and exposes no deployment link.
-const verifiedTemplateCode: string = '';
+const verifiedTemplateCode: string = 'NZHDGX';
 
 export function deploymentLink(
   origin: string,
@@ -37,7 +37,7 @@ export function enableHosting(
   details.className = 'text-link setup-link';
   details.textContent = 'Setup guide';
   root.querySelector('#host-description')!.textContent =
-    'You’ll need a Railway account. Free includes $5 in monthly usage. Your site pauses if you run out.';
+    'You’ll need a Railway account for this preview. Free includes $5 in monthly usage. Your site pauses at the limit.';
 
   const title = guide.querySelector<HTMLElement>('#direct-title')!;
   title.textContent = 'Your first movie night';
@@ -47,21 +47,21 @@ export function enableHosting(
   const instructions = [
     [
       'Deploy once',
-      'Sign in to Railway. Choose a workspace with room for a new project and volume, then select Deploy. Already hosting? Open your existing site.',
+      'Sign in to Railway. Choose a workspace with room for one project and one volume. Select Deploy. Already hosting? Open your site instead.',
     ],
     [
       'Save your dashboard password',
-      'In Railway, open WatchSesh → Variables. Save SERVICE_ADMIN_KEY privately. When the site is ready, open its web address and bookmark it.',
+      'In Railway, open WatchSesh → Variables. Save the value of SERVICE_ADMIN_KEY privately. Bookmark your new site.',
     ],
     [
       'Connect the extension',
       mobile
-        ? 'Open your new site on a computer. Choose Host your own → Connect this site. Install WatchSesh if needed and check the address in the extension.'
-        : 'Open your site and choose Host your own → Connect this site. Install WatchSesh if needed and check the address in the extension.',
+        ? 'On a computer, open your site. Choose Host your own → Connect this site. Install WatchSesh if needed and confirm the address.'
+        : 'Choose Host your own → Connect this site. Install WatchSesh if needed and confirm your site’s address in the extension.',
     ],
     [
       'Create your first room',
-      'Select Open Host dashboard. Enter your password in Owner key and choose Unlock. Create a room. Connect your video first, then choose Copy invite link.',
+      'Open Host dashboard. Enter your password in Owner key and choose Unlock. Create a room. Connect your video first, then choose Copy invite link.',
     ],
   ] as const;
   for (const [label, text] of instructions) {

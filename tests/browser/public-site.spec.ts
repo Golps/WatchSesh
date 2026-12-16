@@ -162,7 +162,9 @@ test('phone and two-pane visitors see both choices before scrolling and join wit
         expect((await link.boundingBox())?.height).toBeGreaterThanOrEqual(44);
       }
       await expect(page.locator('#guest-install')).toHaveCount(0);
-      await expect(page.locator('#host-description')).toContainText('Railway setup is in testing');
+      await expect(page.locator('#host-description')).toContainText(
+        'Railway hosting is in preview',
+      );
       await expect(page.locator('#host-description')).toContainText('$5');
       await expect(page.locator('.guest-start')).not.toContainText(
         /agent|Cloudflare|GitHub|Railway/,

@@ -4,9 +4,9 @@
 
 ## Guided setup
 
-- **New hosts** will use their own Railway account. The Railway template is still in testing. [Railway Free](https://docs.railway.com/pricing/free-plan) includes $5 of shared monthly usage. Services stop at the limit until it resets or you upgrade. Free sites may sleep. New accounts start with a separate trial allowance. [Template status and verification](railway.md)
+- **New hosts** can open [Host your own](https://watchsesh.com/host) and choose **Deploy on Railway**. Sign in to Railway and review one service and its volume before confirming **Deploy**. Save the generated `SERVICE_ADMIN_KEY` privately from **WatchSesh → Variables**. Open and bookmark the new site, then choose **Host your own → Connect this site**. The [Railway preview](railway.md) supports synced playback and text chat. [Free](https://docs.railway.com/pricing/free-plan) includes $5 of shared monthly usage and stops at the limit. Check the workspace has room for one project and one volume. Trial limits differ.
 - **Already have a site?** Open `/install#host` on that exact HTTPS address, then [finish your first room](#finish-your-first-room). An existing Cloudflare server keeps its dashboard, room storage, invitations, browser chat, extension pairing and optional calling configuration. No migration is needed.
-- **WatchSesh.com** offers downloads and hosting information. Official guest invitations open the desktop extension or guide guests through installation. Phones can copy the full invite for a computer. The dashboard there belongs to the site operator.
+- **WatchSesh.com** offers downloads and guided setup. Official guest invitations open the desktop extension or guide guests through installation. Phones can copy the full invite for a computer. The dashboard there belongs to the site operator.
 
 ### Finish your first room
 

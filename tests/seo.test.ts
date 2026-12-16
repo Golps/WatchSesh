@@ -124,7 +124,7 @@ test('the public hosting page never links to a speculative template or offers br
     if (source) assert.ok(result.includes('href="' + source + '"'));
     assert.match(page, /id="guest-join"[^>]*href="\/join"/);
     assert.match(page, /id="guest-install"[^>]*href="\/install"/);
-    assert.match(page, /Railway setup is in testing/);
+    assert.match(page, /Railway hosting is in preview/);
     assert.match(page, /On Cloudflare, the key/);
     assert.doesNotMatch(page, /runs in its host’s Railway account|data-railway|data-standard/);
     assert.match(page, /Railway account/);
@@ -209,7 +209,8 @@ test('the legacy Cloudflare release and account-scope warnings stay pinned for e
   const readme = readFileSync(new URL('../README.md', import.meta.url), 'utf8');
   const guide = readFileSync(new URL('../docs/self-hosting.md', import.meta.url), 'utf8');
   for (const doc of [readme, guide]) {
-    assert.match(doc, /Railway/);
+    assert.match(doc, /Deploy on Railway/);
+    assert.match(doc, /Connect this site/);
     assert.match(doc, /Cloudflare/);
     assert.doesNotMatch(
       doc,

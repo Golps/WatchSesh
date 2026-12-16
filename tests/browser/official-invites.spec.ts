@@ -136,19 +136,25 @@ test('a desktop download, reload and unanswered connection preserve the invite u
   await expect(page.locator('html')).toHaveAttribute('data-joins', 'ABC234DEFG/here/-/none');
 });
 
-test('official host details are keyboard accessible without a setup grant or unverified link', async ({
+test('the official host guide opens by keyboard and uses only the reviewed Railway template', async ({
   page,
 }) => {
   await page.goto(official + '/host');
   await page.evaluate(() => document.fonts.ready);
-  const open = page.getByRole('link', { name: 'How hosting works' });
-  const guide = page.getByRole('dialog', { name: 'Hosting with Railway' });
+  const deploy = page.getByRole('link', { name: 'Deploy on Railway (opens in a new tab)' });
+  const open = page.getByRole('link', { name: 'Setup guide' });
+  const guide = page.getByRole('dialog', { name: 'Your first movie night' });
+  await expect(deploy).toHaveAttribute('href', 'https://railway.com/new/template/NZHDGX');
+  await expect(deploy).toHaveAttribute('rel', 'noopener noreferrer');
+  await expect(deploy).toHaveAttribute('target', '_blank');
+  await expect(page.locator('.guest-start')).not.toContainText(/Railway|Cloudflare/);
+  await expect(page.locator('#guest-join')).toHaveAttribute('href', '/install');
   await expect(page.locator('#host-description')).toContainText('Railway account');
   await expect(page.locator('#host-description')).toContainText('$5');
   await expect(page.locator('#host')).not.toContainText(/Cloudflare|AI agent|install a token/);
   await expect(
     page.locator(
-      '#host-prompt, #host a[href*="railway.com/deploy"], #host a[href*="railway.com/new/template"]',
+      '#host-prompt, #host a[href*="railway.com/deploy"], #host a[href*="railway.com/new/template"]:not(#deploy-host)',
     ),
   ).toHaveCount(0);
   await expect(page.locator('#continue-host')).toBeHidden();
@@ -165,7 +171,13 @@ test('official host details are keyboard accessible without a setup grant or unv
     await open.press('Enter');
     await expect(guide).toBeVisible();
     await expect(page.locator('#direct-title')).toBeFocused();
-    await expect(guide).toContainText('Already have a WatchSesh site');
+    await expect(guide.locator('.hosting-steps li')).toHaveCount(4);
+    await expect(guide).toContainText('Already hosting?');
+    await expect(guide).toContainText('Connect this site');
+    await expect(guide).toContainText('Copy invite link');
+    const limits = guide.locator('.railway-limits summary');
+    await limits.press('Enter');
+    await expect(guide.locator('#direct-limits')).toBeVisible();
     await expect(guide).toContainText('30-day trial');
     await expect(guide).toContainText('Services pause');
     await expect(guide.getByRole('link')).toHaveAttribute(
@@ -173,6 +185,7 @@ test('official host details are keyboard accessible without a setup grant or unv
       'https://docs.railway.com/pricing/free-plan',
     );
     expect(await guide.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+    await limits.press('Enter');
     await page.keyboard.press('Escape');
     await expect(guide).toBeHidden();
     await expect(open).toBeFocused();
