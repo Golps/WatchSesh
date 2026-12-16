@@ -83,8 +83,7 @@ if (botsStage) {
   visible.observe(botsStage);
 }
 
-// The sesh demo loads as it nears the screen: it runs the extension's chat and call
-// in frames, with prerecorded video.
+// Load the movie and the extension’s chat frame as the demo nears the screen.
 const demo = document.querySelector<HTMLElement>('.demo');
 if (demo) {
   const near = new IntersectionObserver(
@@ -1639,7 +1638,7 @@ if (extensionGuests) {
   element('extension-answer').textContent =
     'Yes. Join and chat with the extension in Chrome, Edge, Firefox or Safari on a computer. On a phone, copy your invite to open it on your computer.';
   element('room-size-answer').textContent =
-    'Up to 10 people can watch together, including the host. If calls are enabled, you can hear everyone and see up to four cameras per page.';
+    'Up to 10 people can watch together, including the host. The Railway preview supports synced playback and text chat.';
   element('lobby-help').hidden = true;
 } else {
   element('hero-join').closest<HTMLElement>('.hero-cta')!.hidden = false;

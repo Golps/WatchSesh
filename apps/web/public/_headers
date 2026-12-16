@@ -13,8 +13,7 @@
 /media/*
   Cache-Control: public, max-age=31536000, immutable
 
-# The homepage demo's chat and call frames (src/demo/): the homepage frames the
-# chat, and the chat frames the call.
+# The homepage embeds the same-origin demo chat.
 /demo/*
   ! X-Frame-Options
   X-Frame-Options: SAMEORIGIN

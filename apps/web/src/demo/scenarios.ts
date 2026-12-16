@@ -33,7 +33,7 @@ export class DemoScenarios {
   }
 
   apply(view: RoomView, action: DemoAction, now: number, position: number): RoomView {
-    // The showcase can change profiles, calls and membership between gestures.
+    // The showcase can change profiles and membership between gestures.
     // Keep the server-only timers and cue that don't travel in a room view.
     const previous = this.#room;
     const line = view.timeline;

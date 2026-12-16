@@ -180,7 +180,7 @@ export function seoPlugin(
   return {
     name: 'watchsesh-seo',
     transformIndexHtml(html, { path, originalUrl }) {
-      // The embedded demo frames already declare their own titles and noindex.
+      // The demo chat frame declares its own title and noindex.
       if (path.startsWith('/demo/')) return html;
       // Do not describe Worker credentials or optional calls as Railway features.
       html = html.replace(

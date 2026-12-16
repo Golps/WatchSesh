@@ -1,55 +1,64 @@
 import { test, expect } from '@playwright/test';
-import { withInterruptions, expectNoScenarios } from './showcase-fixture';
+import { withInterruptions, expectNoScenarios, expectChatOnly } from './showcase-fixture';
 
-test('the simulated showcase plays real footage while room UI remains local', async ({ page }) => {
-  // The waits below allow 20 s for the film and 25 s for the scripted call, on
-  // top of loading the page; the test's own limit must cover all of them.
-  test.setTimeout(75_000);
-  const serviceRequests: string[] = [];
-  page.on('request', (request) => {
-    if (new URL(request.url()).pathname.startsWith('/parties/'))
-      serviceRequests.push(request.method());
+test('Try the demo plays the film with local chat and no simulated call', async ({ page }) => {
+  test.setTimeout(45_000);
+  // Copy into memory only. A preview cannot invite viewers to the real service.
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, 'clipboard', {
+      value: {
+        async writeText(link: string) {
+          document.documentElement.dataset['copied'] = link;
+        },
+      },
+    });
   });
-  // The demo runs the extension's own modules over stand-ins; anything they
-  // reach for that has no stand-in shows up as an uncaught error on the page.
+  const external: string[] = [];
+  const clips = new Set<string>();
+  page.on('request', (request) => {
+    const url = new URL(request.url());
+    if (url.pathname.endsWith('.mp4')) clips.add(url.pathname);
+    if (
+      url.hostname === 'demo.invalid' ||
+      url.pathname.startsWith('/parties/') ||
+      url.pathname === '/demo/call.html'
+    )
+      external.push(url.href);
+  });
+  page.on('websocket', (socket) => external.push(socket.url()));
   const pageErrors: string[] = [];
   page.on('pageerror', (error) => pageErrors.push(error.message));
-  await page.goto('/#inside');
-  await page.locator('.demo').scrollIntoViewIfNeeded();
-  await expect
-    .poll(
-      () => page.locator('.demo-show').evaluate((video: HTMLVideoElement) => video.currentTime),
-      { timeout: 20_000 },
-    )
-    .toBeGreaterThan(1);
+  await page.goto('/');
+  await page.locator('.hero a[href="#inside"]:visible').click();
   await expect(page.locator('.demo-chat')).toBeVisible();
   await expectNoScenarios(page);
   const install = page.locator('.demo').getByRole('link', { name: 'Get the extension' });
   await expect(install).toHaveAttribute('href', '/install');
   await expect(install).toBeVisible();
-  // The demo must answer the incoming call using the actual production control.
-  try {
-    await expect(page.frameLocator('.demo-chat').locator('iframe[src*="call.html"]')).toBeVisible({
-      timeout: 25_000,
-    });
-  } catch (error) {
-    // Say where the demo got to, not only that the call never showed.
-    const state = await page
-      .locator('.demo')
-      .evaluate((demo) => ({
-        classes: demo.className,
-        status: demo.querySelector('.demo-status')?.textContent,
-        film: (demo.querySelector('.demo-show') as HTMLVideoElement | null)?.currentTime,
-        chat: (
-          demo.querySelector('.demo-chat') as HTMLIFrameElement | null
-        )?.contentDocument?.body?.innerText
-          .replace(/\s+/g, ' ')
-          .slice(0, 400),
-      }))
-      .catch(() => null);
-    throw new Error(`${String(error)}\nDemo state: ${JSON.stringify(state)}`, { cause: error });
-  }
-  expect(serviceRequests).toHaveLength(0);
+  const panel = page.frameLocator('.demo-chat');
+  await expect(panel.locator('.summary')).toContainText('4 watching together');
+  await expect(panel.locator('.avatars')).toHaveAttribute('aria-label', /Maya, Alex, Emma, Ravi/);
+  // Wait past the old auto-answer and the first movie cue.
+  await expect
+    .poll(
+      () => page.locator('.demo-show').evaluate((video: HTMLVideoElement) => video.currentTime),
+      { timeout: 20_000 },
+    )
+    .toBeGreaterThan(6);
+  await expectChatOnly(page);
+  await panel.getByRole('button', { name: 'Invite', exact: true }).click();
+  await panel.getByRole('button', { name: 'Copy invite link' }).click();
+  await expect(page.locator('html')).toHaveAttribute(
+    'data-copied',
+    new URL('/#inside', page.url()).href,
+  );
+  await panel.getByRole('button', { name: 'Close', exact: true }).click();
+  await page.getByRole('button', { name: 'Restart demo' }).click();
+  await expect(page.getByRole('button', { name: 'Restart demo' })).toBeEnabled();
+  await expect(panel.locator('.messages')).toContainText('I’ve got the remote!');
+  await expectChatOnly(page);
+  expect([...clips]).toEqual(['/media/tears-of-steel-e21563e57d4d.mp4']);
+  expect(external).toEqual([]);
   expect(pageErrors).toEqual([]);
 });
 
@@ -87,72 +96,32 @@ test('the showcase waits for a tap when the browser refuses to autoplay', async 
   await expect(page.locator('.demo-status')).toBeHidden();
 });
 
-test('pause and resume control the film, cameras and chat script together', async ({ page }) => {
-  await page.addInitScript(() => {
-    const cameras = new Set<HTMLMediaElement>();
-    Object.defineProperty(window, 'demoCameraElements', { value: cameras });
-    const play = HTMLMediaElement.prototype.play;
-    HTMLMediaElement.prototype.play = function () {
-      if (this.loop) cameras.add(this);
-      return play.call(this);
-    };
-  });
+test('pause and resume control the film and pending chat replies together', async ({ page }) => {
   await page.goto('/#inside');
   const film = page.locator('.demo-show');
   await film.scrollIntoViewIfNeeded();
   const position = () => film.evaluate((v: HTMLVideoElement) => v.currentTime);
   await expect.poll(position, { timeout: 20000 }).toBeGreaterThan(0.2);
-  // The decoders stay asleep until the call is on screen.
-  await expect
-    .poll(
-      () =>
-        page.evaluate(
-          () =>
-            (window as Window & { demoCameraElements: Set<HTMLMediaElement> }).demoCameraElements
-              .size,
-        ),
-      { timeout: 20_000 },
-    )
-    .toBe(4);
-  // The cameras can start before the incoming-call banner finishes sliding
-  // away. Wait for the connected panel before comparing the entire chat frame.
   const panel = page.frameLocator('.demo-chat');
-  await expect(panel.locator('.call-region.ready')).toBeVisible({ timeout: 20_000 });
-  await expect(panel.locator('.incoming-call')).toHaveCount(0);
+  const chat = panel.locator('.messages');
+  const input = panel.getByRole('textbox', { name: 'Message', exact: true });
+  await input.fill('What film is this?');
+  await input.press('Enter');
+  await expect(chat).toContainText('What film is this?');
   const pause = page.getByRole('button', { name: 'Pause demo' });
   await pause.focus();
   await pause.press('Space');
   const resume = page.getByRole('button', { name: 'Resume demo' });
   await expect(resume).toBeFocused();
-  const cameraStates = () =>
-    page.evaluate(() =>
-      [
-        ...(window as Window & { demoCameraElements: Set<HTMLMediaElement> }).demoCameraElements,
-      ].map((v) => v.paused),
-    );
-  await expect.poll(cameraStates).toEqual([true, true, true, true]);
   const stoppedAt = await position();
-  const chat = panel.locator('body');
-  const pausedChat = await chat.innerText();
-  // Cross a scripted chat cue while paused, then resume from the same scene.
-  await page.waitForTimeout(1800);
+  // Exceed even the longest reply delay. The demo clock must stay stopped.
+  await page.waitForTimeout(2100);
   expect(await position()).toBe(stoppedAt);
-  expect(await chat.innerText()).toBe(pausedChat);
+  await expect(chat).not.toContainText('Tears of Steel.');
   await resume.press('Enter');
   await expect.poll(position).toBeGreaterThan(stoppedAt + 0.2);
-  // Deliberate, independent rests mean the four cameras needn't move at once.
-  const resumed = new Set<number>();
-  await expect
-    .poll(
-      async () => {
-        (await cameraStates()).forEach((paused, index) => {
-          if (!paused) resumed.add(index);
-        });
-        return resumed.size;
-      },
-      { timeout: 10_000, intervals: [100, 200] },
-    )
-    .toBe(4);
+  await expect(chat).toContainText('Tears of Steel.');
+  await expectChatOnly(page);
 });
 
 test('overlapping interruptions respect the last deliberate movie pause', async ({ page }) => {
@@ -226,16 +195,15 @@ test('a disconnect preserves the seat before dropping and rejoining', async ({ p
   await expect(status).toContainText('4 watching together');
 });
 
-test('the same live call and draft survive folding, rotation and narrow screens', async ({
+test('the same chat panel and draft survive folding, rotation and narrow screens', async ({
   page,
 }) => {
   test.setTimeout(55_000);
   await page.setViewportSize({ width: 382, height: 580 });
   await page.goto('/#inside');
   const panel = page.frameLocator('.demo-chat');
-  const call = panel.locator('iframe[src*="call.html"]');
-  await expect(call).toBeVisible({ timeout: 25_000 });
-  const frame = await call.elementHandle();
+  await expectChatOnly(page);
+  const frame = await panel.locator('.panel').elementHandle();
   const draft = panel.getByRole('textbox', { name: 'Message', exact: true });
   await draft.fill('Save my seat');
   for (const [width, height] of [
@@ -327,7 +295,9 @@ test('touch controls and the chat launcher work together on a phone', async ({ b
   }
 });
 
-test('reduced motion loads no film or camera footage before opting in', async ({ page }) => {
+test('reduced motion keeps chat available without loading the movie before opting in', async ({
+  page,
+}) => {
   await page.setViewportSize({ width: 320, height: 640 });
   await page.emulateMedia({ reducedMotion: 'reduce' });
   const clips: string[] = [];
@@ -344,6 +314,7 @@ test('reduced motion loads no film or camera footage before opting in', async ({
   await panel.getByRole('button', { name: 'Hide chat' }).click();
   await page.getByRole('button', { name: 'Show chat' }).click();
   await expect(panel.getByRole('textbox', { name: 'Message' })).toBeVisible();
+  await expectChatOnly(page);
   expect(clips).toEqual([]);
 });
 

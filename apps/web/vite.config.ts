@@ -9,13 +9,12 @@ import { bundledLicenses } from '../../scripts/bundled-licenses';
 const here = (path: string) => fileURLToPath(new URL(path, import.meta.url));
 const extension = here('../extension/src/');
 
-// The homepage demo (src/demo/) runs the extension's real chat and call frames.
-// Their link to the browser and the WatchSesh background is swapped for the
+// The homepage demo (src/demo/) runs the extension's real chat frame.
+// Its link to the browser and the WatchSesh background is swapped for the
 // demo's stand-ins; everything on screen is the extension's own code.
 const STAND_INS: Record<string, string> = {
   [`${extension}messaging.ts`]: here('src/demo/messaging.ts'),
   [`${extension}utils/notification-sounds.ts`]: here('src/demo/notification-sounds.ts'),
-  [`${extension}call/call-session.svelte.ts`]: here('src/demo/call-session.svelte.ts'),
 };
 
 function demoStandIns(): Plugin {
@@ -116,7 +115,7 @@ export default defineConfig({
   plugins: [
     seoPlugin(origin, repository, staticSite, railway ? buildStamp(here('../../')).commit : ''),
     demoStandIns(),
-    // The demo imports sibling extension frames. Keep scoped CSS names independent of checkout paths.
+    // The demo imports the extension’s chat frame. Keep scoped CSS names independent of checkout paths.
     svelte({ compilerOptions: { rootDir: here('../../') } }),
     {
       name: 'watchsesh:bundled-licenses',
@@ -133,7 +132,8 @@ export default defineConfig({
     },
   ],
   define: {
-    __SITE_ORIGIN__: 'location.origin',
+    // The embedded chat reads its capabilities from the in-memory paired host.
+    __SITE_ORIGIN__: JSON.stringify(''),
     __PAIR_LOOPBACK__: 'false',
     __COMMUNITY__: JSON.stringify(community),
     __RAILWAY__: JSON.stringify(railway),
@@ -146,11 +146,10 @@ export default defineConfig({
     // Icons get hashed /assets/ names so browsers pick up a new logo; never inline them as data URLs.
     assetsInlineLimit: (file) => (file.includes('/icons/') ? false : undefined),
     rollupOptions: {
-      // The site and the demo's chat and call frames.
+      // The site and the demo's chat frame.
       input: {
         main: 'index.html',
         'demo-chat': 'demo/chat.html',
-        'demo-call': 'demo/call.html',
       },
     },
   },

@@ -1,10 +1,5 @@
 declare module '*.css';
 
-declare module '*.mp4' {
-  const url: string;
-  export default url;
-}
-
 declare const __COMMUNITY__: boolean;
 declare const __STORE_LINKS__: { chrome: string; firefox: string; safari: string };
 

@@ -12,7 +12,9 @@ Use [Host your own](https://watchsesh.com/host) to set up **one site for your gr
 
 [Railway Free](https://docs.railway.com/pricing/free-plan) includes $5 of usage per billing cycle across the workspace. Free allows one project and one volume. CPU, memory, egress and storage all count. Services stop when the allowance runs out until it resets or you upgrade. Free containers may sleep after 5–10 minutes without outbound traffic and use a Railway-generated address. The 30-day trial gives a separate one-time $5 and has different limits. When the trial ends or its $5 runs out, switch to Free on the Plans page and redeploy the existing service. Keep the same volume, site address and key. Never assume that a long session is free.
 
-The preview supports playback and text chat. Voice and video calls remain off. The demonstration on the public website shows the extension’s optional calling controls. Guests keep using the full invite from the site that issued it. A fresh deployment cannot serve an old site’s room codes.
+Up to 10 people can watch in sync and use text chat. Each room can stay open for [up to 12 hours from creation](../packages/shared/src/room.ts). Railway meters the resources your site uses, so there’s no fixed monthly number of movie hours. Each viewer streams the movie directly from their provider.
+
+The WatchSesh Railway template doesn’t include voice or video calls on any plan. Guests keep using the full invite from the site that issued it. A fresh deployment cannot serve an old site’s room codes.
 
 ### If you can’t start a room
 

@@ -17,11 +17,11 @@
 <a href="https://watchsesh.com/#inside">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/watch-party-dark.webp">
-    <img src="docs/screenshots/watch-party-light.webp" alt="WatchSesh playing Tears of Steel with a four-person video call and chat beside the movie">
+    <img src="docs/screenshots/watch-party-light.webp" alt="WatchSesh playing Tears of Steel with four viewers in the chat beside the movie">
   </picture>
 </a>
 
-The demo uses the extension’s chat and call controls with fictional participants. Pause the movie, rewind or send a message on desktop or mobile. Your camera and microphone stay off.
+Try the movie controls and the extension’s chat on desktop or mobile. The demo uses fictional participants and keeps messages in your tab.
 
 ## Host a group or join a friend
 

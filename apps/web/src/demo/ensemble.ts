@@ -1,35 +1,16 @@
 import type { BotName } from '../bot-kit';
-import type { Gesture } from './cams';
 
 type Friend = Exclude<BotName, 'pip'>;
-type Beat = { who: BotName; gesture?: Gesture; line?: string };
+type Beat = { who: Friend; line: string };
 
-// Cues are tied to the silent 30s excerpt. Only one person responds to each
-// moment. Change which moments get a response on the next pass.
+// Reactions follow the footage. Never send a scripted reply as the visitor.
 const scenes: { at: number; choices: Beat[] }[] = [
   {
     at: 5.7,
     choices: [
-      { who: 'bun', gesture: 'listen' },
       { who: 'dot', line: 'I would not go up there.' },
-      { who: 'mo', gesture: 'listen' },
-    ],
-  },
-  {
-    at: 10.4,
-    choices: [
       { who: 'mo', line: 'Look up in the rafters.' },
-      { who: 'pip', gesture: 'listen' },
       { who: 'bun', line: 'How high up is he?' },
-    ],
-  },
-  {
-    at: 17.4,
-    choices: [
-      { who: 'dot', gesture: 'notice' },
-      { who: 'mo', gesture: 'notice' },
-      { who: 'bun', gesture: 'listen' },
-      { who: 'pip', gesture: 'notice' },
     ],
   },
   {
@@ -40,28 +21,10 @@ const scenes: { at: number; choices: Beat[] }[] = [
       { who: 'dot', line: 'Suddenly the rafters look pretty safe.' },
     ],
   },
-  {
-    at: 24.6,
-    choices: [
-      { who: 'pip', gesture: 'listen' },
-      { who: 'mo', gesture: 'listen' },
-      { who: 'dot', gesture: 'speak' },
-    ],
-  },
-  {
-    at: 28.1,
-    choices: [
-      { who: 'mo', gesture: 'amused' },
-      { who: 'bun', gesture: 'amused' },
-      { who: 'dot', gesture: 'listen' },
-      { who: 'pip', gesture: 'listen' },
-    ],
-  },
 ];
 
 const replies = {
   welcome: ['Hey! Just getting settled.', 'You made it!', 'Hey, save me the corner seat.'],
-  video: ['Cameras on?', 'I’ll turn my camera on.', 'Anyone up for video?', 'Video tonight?'],
   paused: ['Take your time.', 'Good time for a refill.', 'I’ll wait here.'],
   lost: [
     'Made it back.',
@@ -99,26 +62,17 @@ export function ensemble(random = Math.random) {
     return options[selected]!;
   }
   const line = (key: keyof typeof replies) => draw(key, replies[key]);
-  let lastSpoke: BotName | null = null;
-  let lastScene = -Infinity;
+  let lastSpoke: Friend | undefined;
   let nextLine = -Infinity;
-  let nextSmile = -Infinity;
 
   function scene(from: number, to: number, now: number): Beat | undefined {
-    if (to <= from || to - from > 0.65 || now - lastScene < 1450) return;
+    if (to <= from || to - from > 0.65 || now < nextLine) return;
     const cue = scenes.find((item) => from < item.at && to >= item.at);
     if (!cue) return;
     const beat = draw(String(cue.at), cue.choices);
-    if (beat.line && (now < nextLine || beat.who === lastSpoke)) return;
-    if (beat.gesture === 'amused') {
-      if (now < nextSmile) return;
-      nextSmile = now + 47_000;
-    }
-    if (beat.line) {
-      lastSpoke = beat.who;
-      nextLine = now + 13_000;
-    }
-    lastScene = now;
+    if (beat.who === lastSpoke) return;
+    lastSpoke = beat.who;
+    nextLine = now + 13_000;
     return beat;
   }
 
@@ -133,7 +87,7 @@ export function ensemble(random = Math.random) {
     if (!playing) return { who, line: line('paused') };
     if (/\b(there|ready|here|okay)\b/i.test(text)) return { who, line: line('okay') };
     // Don't invent an answer to arbitrary visitor messages.
-    return { who, gesture: 'listen' };
+    return undefined;
   }
 
   return {

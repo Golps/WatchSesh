@@ -1,5 +1,4 @@
-// Local watch party. The real extension frames consume real room views, with
-// an in-memory browser and prerecorded camera tracks instead of a server.
+// The website shares the extension’s chat and room rules. All state stays in memory.
 import { DROP_OUT_AFTER, PLAYER_LIMIT, type ChatLine, type RoomView } from '@watchsesh/shared';
 import type { BotName } from '../bot-kit';
 import { dockWidthFor } from '../../../extension/src/overlay/geometry';
@@ -8,11 +7,11 @@ import {
   readGesture,
   readLayout,
 } from '../../../extension/src/overlay/frame-messages';
-import { installHost, type CallFeed } from './host';
+import { installHost } from './host';
 import { DemoPlayback } from './playback';
 import { ensemble } from './ensemble';
 import { movieControls } from './movie-controls';
-import { stillCams } from './still-cams';
+import { avatars } from './people-portraits';
 import { DemoScenarios, type DemoAction } from './scenarios';
 
 const CODE = 'DEMO';
@@ -43,26 +42,20 @@ export async function startShowcase(
   const restart = find<HTMLButtonElement>('.demo-restart');
   const reveal = find<HTMLButtonElement>('.demo-open');
   const controls = find('.demo-controls');
-  const feed: CallFeed = { me: null, members: [], speaking: [] };
-  const listeners = new Set<() => void>();
-  const publishFeed = () => listeners.forEach((fn) => fn());
-  const browser = installHost(handleMessage, {
-    read: () => feed,
-    watch: (listener) => {
-      listeners.add(listener);
-      return () => listeners.delete(listener);
-    },
-  });
-  // Install the in-memory host before importing anything that uses extension storage.
-  const [{ updateSesh, emptySesh }, chatLog, { describeRoomChange }] = await Promise.all([
-    import('../../../extension/src/sesh/state'),
-    import('../../../extension/src/sesh/chat-log'),
-    import('../../../extension/src/sesh/room-activity'),
-  ]);
+  // Pair the in-memory browser with a chat-only site before loading the extension’s
+  // room state. No connection is made, and Invite shares only the demo.
+  const browser = installHost(handleMessage);
+  const { pairingItem } = await import('../../../extension/src/storage/host');
+  await pairingItem.setValue({ origin: 'https://demo.invalid', calls: false });
+  const [{ updateSesh, emptySesh }, chatLog, { describeRoomChange }, { savedName }] =
+    await Promise.all([
+      import('../../../extension/src/sesh/state'),
+      import('../../../extension/src/sesh/chat-log'),
+      import('../../../extension/src/sesh/room-activity'),
+      import('../../../extension/src/storage/settings'),
+    ]);
   const scenarios = new DemoScenarios();
   let room: RoomView;
-  let inCall = false;
-  let callChosen = false;
   let lineId = 0;
   let started = false;
   let frozen = false;
@@ -86,7 +79,6 @@ export async function startShowcase(
   let sceneId = 0;
   let turn = 0;
   let lastReply = -Infinity;
-  let speaker = 0;
 
   function needsTap(): void {
     if (closed || frozen || left) return;
@@ -94,17 +86,6 @@ export async function startShowcase(
     motion.hidden = true;
     sync();
   }
-  let made: Awaited<ReturnType<typeof import('./people-cams').createCams>> | null = null;
-  if (!calm.matches) {
-    try {
-      const { createCams } = await import('./people-cams');
-      made = await createCams(PEOPLE, isDark(), needsTap);
-    } catch {
-      // Keep the movie, controls and chat usable without canvas capture.
-    }
-  }
-  const cameras = made ?? stillCams();
-  const { cams } = cameras;
   // The excerpt begins at 7:57 in Tears of Steel (CC BY 3.0, Blender Foundation).
   // In the demo, chat and the movie controls both start at 0:00.
   const playback = new DemoPlayback(video, 0, unavailable, needsTap);
@@ -120,7 +101,6 @@ export async function startShowcase(
     if (closed) return;
     closed = true;
     sync();
-    cameras.dispose();
     if (filmUrl) URL.revokeObjectURL(filmUrl);
     motion.hidden = tap.hidden = controls.hidden = true;
     chat.inert = reveal.disabled = false;
@@ -130,29 +110,9 @@ export async function startShowcase(
     status.hidden = false;
   }
 
-  function syncCameras(): void {
-    made?.setActive(running && inCall && !box.classList.contains('chat-closed'));
-  }
-  function syncFeed(): void {
-    syncCameras();
-    feed.speaking = feed.speaking.filter((id) => inCall && !offline(id));
-    feed.me = inCall ? { id: ME, name: NAMES.pip, video: cams.pip.track } : null;
-    feed.members = inCall
-      ? room.members
-          .filter((m) => m.id !== ME && m.call?.video && !m.dropped && !offline(m.id))
-          .map((m) => ({ id: m.id, name: m.name, video: cams[m.id as BotName].track }))
-      : [];
-    publishFeed();
-  }
   function offline(id: string): boolean {
     return id === 'bun' && active.has('lost');
   }
-  browser.storage.local.onChanged.addListener((changes) => {
-    const intent = changes['watchsesh-call-intent'];
-    if (!intent || !room) return;
-    inCall = !!intent.newValue;
-    syncFeed();
-  });
   function say(id: BotName, text: string, quote?: ChatLine['replyTo']): void {
     if (offline(id)) return;
     void chatLog.appendChatLine(CODE, {
@@ -162,18 +122,6 @@ export async function startShowcase(
       text,
       at: Date.now(),
       ...(quote ? { replyTo: quote } : {}),
-    });
-  }
-  function speak(id: BotName, seconds: number): void {
-    if (!inCall || offline(id)) return;
-    const current = ++speaker;
-    cams[id].react('speak');
-    feed.speaking = [id];
-    publishFeed();
-    schedule(seconds * 1000, () => {
-      if (current !== speaker) return;
-      feed.speaking = [];
-      publishFeed();
     });
   }
   async function handleMessage(type: string, data: unknown): Promise<string | void> {
@@ -197,8 +145,7 @@ export async function startShowcase(
         if (!answer) return;
         lastReply = now;
         cast.quietUntil(now + 4800);
-        if (answer.line) say(answer.who, answer.line);
-        if (answer.gesture) cams[answer.who].react(answer.gesture);
+        say(answer.who, answer.line);
       });
     } else if (type === 'sesh:profile') {
       const profile = data as Pick<RoomView['members'][number], 'name' | 'avatar' | 'avatarColor'>;
@@ -222,12 +169,7 @@ export async function startShowcase(
       }
     } else if (type === 'sesh:leave') {
       left = true;
-      inCall = false;
-      syncFeed();
-      await browser.storage.local.set({
-        'watchsesh-call-intent': null,
-        'watchsesh-chat-open': false,
-      });
+      await browser.storage.local.set({ 'watchsesh-chat-open': false });
       pauseDemo(true);
       motion.hidden = tap.hidden = true;
       restart.hidden = false;
@@ -243,7 +185,6 @@ export async function startShowcase(
     room = next;
     if (!replay) void chatLog.appendActivity(CODE, describeRoomChange(old, next, ME));
     void updateSesh((state) => ({ ...state, room: next }));
-    syncFeed();
   }
   function apply(action: DemoAction, replay = false): void {
     commit(scenarios.apply(room, action, now, playback.position), replay);
@@ -289,13 +230,11 @@ export async function startShowcase(
     if (!ending) active.set(kind, now + (loss ? DROP_OUT_AFTER + 3500 : ad ? 8500 : 5200));
     if (loss) {
       apply({ kind: ending ? 'rejoin' : 'lost', id });
-      syncFeed();
     } else {
       apply({ kind: 'wait', id, wait: ending ? null : ad ? 'ad' : 'buffering' });
     }
     const view = ++sceneId;
     if (ending) {
-      if (loss) cams.bun.reset();
       if (!active.size) {
         schedule(750 + Math.random() * 500, () => {
           if (sceneId !== view || active.size || now - lastReply < 1800) return;
@@ -303,19 +242,12 @@ export async function startShowcase(
           lastReply = now;
         });
       }
-    } else {
-      // People need a moment to notice. The disconnected camera disappears.
-      const observer = loss ? 'pip' : id;
-      schedule(450 + Math.random() * 500, () => {
-        if (view === sceneId && active.has(kind)) cams[observer].react('notice');
+    } else if (!loss) {
+      schedule(ad ? 1150 : 2200, () => {
+        if (view !== sceneId || !active.has(kind) || now - lastReply < 2200) return;
+        say(id, cast.line(ad ? 'ad' : 'buffering'));
+        lastReply = now;
       });
-      if (!loss) {
-        schedule(ad ? 1150 : 2200, () => {
-          if (view !== sceneId || !active.has(kind) || now - lastReply < 2200) return;
-          say(id, cast.line(ad ? 'ad' : 'buffering'));
-          lastReply = now;
-        });
-      }
     }
     cast.quietUntil(now + 5500);
     describe();
@@ -337,36 +269,7 @@ export async function startShowcase(
     const frame = video.currentTime;
     const beat = active.size ? undefined : cast.scene(clipTime, frame, now);
     clipTime = frame;
-    if (!beat) return;
-    if (beat.line) say(beat.who, beat.line);
-    if (beat.gesture === 'speak') speak(beat.who, 1.25);
-    else if (beat.gesture) cams[beat.who].react(beat.gesture);
-  }
-  function introduce(): void {
-    schedule(900, () => {
-      if (!active.size) say('mo', cast.line('video'));
-      commit({
-        ...room,
-        rev: room.rev + 1,
-        members: room.members.map((m) =>
-          m.id === ME
-            ? m
-            : {
-                ...m,
-                call: {
-                  audio: { sessionId: m.id, trackName: 'mic' },
-                  video: { sessionId: m.id, trackName: 'cam' },
-                  muted: false,
-                },
-              },
-        ),
-      });
-    });
-    schedule(2350, () => {
-      // Never reverse the visitor's explicit choice or move their focus.
-      if (callChosen || inCall || !made || box.classList.contains('chat-closed')) return;
-      chat.contentDocument?.querySelector<HTMLButtonElement>('[data-action="join-video"]')?.click();
-    });
+    if (beat) say(beat.who, beat.line);
   }
   async function reset(): Promise<void> {
     ++seekVersion;
@@ -379,10 +282,9 @@ export async function startShowcase(
     timers.length = 0;
     note.textContent = '';
     desiredPlay = true;
-    inCall = callChosen = seeking = false;
+    seeking = false;
     stopDragging();
     clipTime = 0;
-    feed.speaking = [];
     room = {
       rev: 1,
       code: CODE,
@@ -394,7 +296,7 @@ export async function startShowcase(
       members: PEOPLE.map((id) => ({
         id,
         name: NAMES[id],
-        avatar: cams[id].avatar,
+        avatar: avatars[id],
         avatarColor: null,
         joinedAt: now,
         wait: null,
@@ -412,13 +314,8 @@ export async function startShowcase(
         by: ME,
       },
     };
-    for (const cam of Object.values(cams)) cam.reset();
-    syncFeed();
-    await browser.storage.local.set({
-      'watchsesh-call-intent': null,
-      'watchsesh-chat-open': true,
-      name: NAMES.pip,
-    });
+    await browser.storage.local.set({ 'watchsesh-chat-open': true });
+    await savedName.setValue(NAMES.pip);
     await chatLog.clearChatLog();
     await chatLog.startChatLog(CODE);
     await updateSesh(() => ({
@@ -430,7 +327,6 @@ export async function startShowcase(
     say('bun', 'Everyone ready?');
     say('dot', 'Popcorn acquired 🍿');
     say(ME, 'I’ve got the remote!');
-    introduce();
   }
 
   function tick(stamp: number): void {
@@ -459,7 +355,6 @@ export async function startShowcase(
       filmscript();
     }
     if (stamp - lastFrame >= 1000 / 24) {
-      cameras.frame((stamp - lastFrame) / 1000);
       lastFrame = stamp - ((stamp - lastFrame) % (1000 / 24));
       paintClock();
     }
@@ -469,7 +364,6 @@ export async function startShowcase(
     const wanted = started && visible && !closed && !frozen && tap.hidden && !document.hidden;
     if (running === wanted) return;
     running = wanted;
-    syncCameras();
     playback.setActive(wanted);
     cancelAnimationFrame(animation);
     if (wanted) {
@@ -518,11 +412,10 @@ export async function startShowcase(
     motion.focus({ preventScroll: true });
     sync();
     playback.tapToPlay();
-    made?.tapToPlay();
   });
 
   // Resizing never remounts an iframe or starts over. A phone can open
-  // into two columns while the call, draft and outstanding waits survive.
+  // into two columns while the chat draft and outstanding waits survive.
   let preferred: number | null = null;
   let grab = 0;
   const fit = () => {
@@ -545,7 +438,6 @@ export async function startShowcase(
       const focused = document.activeElement;
       reveal.hidden = layout.kind === 'panel';
       box.classList.toggle('chat-closed', !reveal.hidden);
-      syncCameras();
       if (focused === chat && !reveal.hidden) reveal.focus();
       if (focused === reveal && reveal.hidden && !chat.inert) chat.focus();
     }
@@ -564,7 +456,6 @@ export async function startShowcase(
   function applyTheme(): void {
     const dark = isDark();
     void browser.storage.local.set({ theme: dark ? 'dark' : 'light' });
-    cameras.theme(dark);
   }
   applyTheme();
   new MutationObserver(applyTheme).observe(root, {
@@ -621,14 +512,6 @@ export async function startShowcase(
   compact.addEventListener('change', fitMode);
   fitMode();
   place();
-  chat.contentDocument?.addEventListener(
-    'click',
-    (event) => {
-      const button = (event.target as Element | null)?.closest('button');
-      if (button && event.isTrusted) callChosen = true;
-    },
-    true,
-  );
 
   // Muted local blob playback keeps Safari seeking without a paid Worker
   // request per seek. Nothing contacts a live room or requests media devices.
@@ -644,7 +527,6 @@ export async function startShowcase(
     if (!event.persisted) {
       observer.disconnect();
       closed = true;
-      cameras.dispose();
       if (filmUrl) URL.revokeObjectURL(filmUrl);
     }
   });

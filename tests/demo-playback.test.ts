@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { DemoPlayback } from '../apps/web/src/demo/playback';
-import { stillCams } from '../apps/web/src/demo/still-cams';
+import { avatars } from '../apps/web/src/demo/people-portraits';
 
 const flush = () => new Promise<void>((resolve) => setImmediate(resolve));
 function fixture() {
@@ -177,18 +177,11 @@ test('a pending play interrupted off screen does not become an autoplay failure'
   assert.equal(failures(), 0);
 });
 
-test('fallback profiles do not require WebGL, media capture, or camera permissions', () => {
-  const { cams } = stillCams();
-  assert.equal(Object.keys(cams).length, 4);
-  for (const cam of Object.values(cams)) {
-    assert.equal(cam.track, null);
-    assert.ok(
-      cam.avatar.startsWith('data:image/jpeg;base64,'),
-      'Fallback retains the same participant identity',
-    );
-    cam.react('amused');
-    cam.reset();
-  }
+test('the demo has four distinct local profile pictures without a camera feed', () => {
+  assert.deepEqual(Object.keys(avatars).toSorted(), ['bun', 'dot', 'mo', 'pip']);
+  assert.equal(new Set(Object.values(avatars)).size, 4);
+  for (const photo of Object.values(avatars))
+    assert.ok(photo.startsWith('data:image/jpeg;base64,'));
 });
 
 test('a newer seek supersedes a pending one without reporting a failed decoder', async () => {

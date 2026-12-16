@@ -92,7 +92,6 @@ function checkSite({ stamp, version }) {
     'owner.html',
     'join.html',
     'demo/chat.html',
-    'demo/call.html',
     'media/tears-of-steel-e21563e57d4d.mp4',
     'THIRD-PARTY-LICENSES.txt',
     'fonts/OFL.txt',

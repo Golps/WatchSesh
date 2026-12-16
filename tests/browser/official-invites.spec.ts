@@ -198,6 +198,11 @@ test('the official host guide opens by keyboard and uses only the reviewed Railw
     await expect(visible).toHaveCount(0);
     await expect(guide.locator('#direct-limits')).toBeVisible();
     await expect(guide.locator('#direct-limits')).toContainText('$5');
+    await expect(guide.locator('#direct-limits')).toContainText('up to 12 hours');
+    await expect(guide.locator('#direct-limits')).toContainText(
+      'Voice and video calls are unavailable with this template on any plan.',
+    );
+    await expect(guide.locator('#direct-limits')).toContainText('no fixed monthly watch time');
     await expect(guide).toContainText('30-day trial');
     await expect(guide).toContainText('Services pause');
     await expect(guide.getByRole('link')).toHaveAttribute(

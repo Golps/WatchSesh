@@ -8,14 +8,14 @@ const html =
 const headers =
   '/*\n  X-Content-Type-Options: nosniff\n/check\n  Content-Type: text/html; charset=utf-8\n  Content-Disposition: inline\n';
 
-test('demo frames retain their own titles and noindex directive', async () => {
+test('the demo chat frame keeps its own title and noindex directive', async () => {
   const transform = seoPlugin('https://watch.example').transformIndexHtml;
   assert.ok(typeof transform === 'function');
-  for (const name of ['chat', 'call']) {
-    const path = `/demo/${name}.html`;
-    const frame = `<head><meta name="robots" content="noindex" /><title>${name}</title></head>`;
-    assert.equal(await transform(frame, { path, filename: path }), frame);
-  }
+  const path = '/demo/chat.html';
+  const frame = readFileSync(new URL('../apps/web/demo/chat.html', import.meta.url), 'utf8');
+  assert.match(frame, /name="robots" content="noindex"/);
+  assert.match(frame, /<title>WatchSesh chat<\/title>/);
+  assert.equal(await transform(frame, { path, filename: path }), frame);
   const homepage = await transform(html, { path: '/index.html', filename: 'index.html' });
   assert.ok(typeof homepage === 'string');
   assert.ok(homepage.includes('<title>WatchSesh — Movie night. From anywhere.</title>'));

@@ -32,3 +32,14 @@ export async function expectNoScenarios(page: Page) {
     demo.getByRole('button', { name: /^(Buffering|Connection loss|Ad break)$/ }),
   ).toHaveCount(0);
 }
+
+export async function expectChatOnly(page: Page) {
+  const chat = page.frameLocator('.demo-chat');
+  await expect(chat.locator('.chat-only')).toBeAttached();
+  await expect(
+    chat.locator('.join-actions, .incoming-call, .call-region, iframe, video, audio'),
+  ).toHaveCount(0);
+  await expect(chat.locator('.messages')).not.toContainText(
+    /camera|video tonight|up for video|video call|voice call/i,
+  );
+}
