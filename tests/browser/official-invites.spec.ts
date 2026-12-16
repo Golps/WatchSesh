@@ -373,7 +373,7 @@ test.describe('phone handoff', () => {
     await page.goto(official + '/');
     await expect(page.locator('#official-note')).toBeVisible();
     await page.evaluate(() => document.fonts.ready);
-    for (const width of [320, 360, 390, 408, 430, 540]) {
+    for (const width of [320, 352, 360, 390, 408, 430, 540]) {
       await page.setViewportSize({ width, height: 780 });
       const lines = await page
         .locator('.hero-pitch .lede, #official-note span')
@@ -385,6 +385,12 @@ test.describe('phone handoff', () => {
           ),
         );
       expect(lines, 'intro and invite at ' + width + 'px').toEqual([2, 1]);
+      const extensionLines = await page.locator('#hero-secondary').evaluate((button) => {
+        const text = document.createRange();
+        text.selectNodeContents(button);
+        return text.getClientRects().length;
+      });
+      expect(extensionLines, 'extension button at ' + width + 'px').toBe(1);
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
         width + 1,
       );

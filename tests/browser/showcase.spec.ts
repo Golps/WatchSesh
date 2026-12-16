@@ -114,6 +114,11 @@ test('pause and resume control the film, cameras and chat script together', asyn
       { timeout: 20_000 },
     )
     .toBe(4);
+  // The cameras can start before the incoming-call banner finishes sliding
+  // away. Wait for the connected panel before comparing the entire chat frame.
+  const panel = page.frameLocator('.demo-chat');
+  await expect(panel.locator('.call-region.ready')).toBeVisible({ timeout: 20_000 });
+  await expect(panel.locator('.incoming-call')).toHaveCount(0);
   const pause = page.getByRole('button', { name: 'Pause demo' });
   await pause.focus();
   await pause.press('Space');
@@ -127,7 +132,7 @@ test('pause and resume control the film, cameras and chat script together', asyn
     );
   await expect.poll(cameraStates).toEqual([true, true, true, true]);
   const stoppedAt = await position();
-  const chat = page.frameLocator('.demo-chat').locator('body');
+  const chat = panel.locator('body');
   const pausedChat = await chat.innerText();
   // Cross a scripted chat cue while paused, then resume from the same scene.
   await page.waitForTimeout(1800);
