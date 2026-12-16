@@ -3016,7 +3016,7 @@ body:is([data-view='install'], [data-view='setup'][data-setup-mode='join'], [dat
     gap: 16px;
   }
 }
-@media (max-width: 359px) {
+@media (max-width: 379px) {
   .hero-links {
     grid-template-columns: minmax(0, 0.93fr) minmax(0, 1.07fr);
     gap: 8px;
@@ -3024,6 +3024,8 @@ body:is([data-view='install'], [data-view='setup'][data-setup-mode='join'], [dat
   .hero-links .button {
     font-size: 0.9375rem;
   }
+}
+@media (max-width: 359px) {
   .hero-links .button > [aria-hidden] {
     display: none;
   }

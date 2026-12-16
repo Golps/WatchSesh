@@ -373,7 +373,7 @@ test.describe('phone handoff', () => {
     await page.goto(official + '/');
     await expect(page.locator('#official-note')).toBeVisible();
     await page.evaluate(() => document.fonts.ready);
-    for (const width of [320, 352, 359, 360, 375, 390, 408, 430, 540]) {
+    for (const width of [320, 352, 359, 360, 375, 379, 380, 390, 408, 430, 540]) {
       await page.setViewportSize({ width, height: 780 });
       const lines = await page
         .locator('.hero-pitch .lede, #official-note span')
@@ -385,12 +385,29 @@ test.describe('phone handoff', () => {
           ),
         );
       expect(lines, 'intro and invite at ' + width + 'px').toEqual([2, 1]);
-      const extensionLines = await page.locator('#hero-secondary').evaluate((button) => {
-        const text = document.createRange();
-        text.selectNodeContents(button);
-        return text.getClientRects().length;
-      });
-      expect(extensionLines, 'extension button at ' + width + 'px').toBe(1);
+      const buttons = await page.locator('.hero-links .button').evaluateAll((elements) =>
+        elements.map((button) => {
+          // A line can have multiple text runs, including the decorative arrow.
+          const range = document.createRange();
+          range.selectNodeContents(button);
+          const text = range.getBoundingClientRect();
+          const bounds = button.getBoundingClientRect();
+          const line = parseFloat(getComputedStyle(button).lineHeight);
+          return {
+            label: button.textContent,
+            height: text.height,
+            line,
+            contained: text.left >= bounds.left && text.right <= bounds.right,
+          };
+        }),
+      );
+      expect(buttons).toHaveLength(2);
+      for (const button of buttons) {
+        const message = button.label + ' at ' + width + 'px';
+        expect(button.height, message).toBeGreaterThan(0);
+        expect(button.height, message).toBeLessThanOrEqual(button.line + 1);
+        expect(button.contained, message).toBe(true);
+      }
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
         width + 1,
       );
