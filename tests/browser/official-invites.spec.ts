@@ -373,7 +373,7 @@ test.describe('phone handoff', () => {
     await page.goto(official + '/');
     await expect(page.locator('#official-note')).toBeVisible();
     await page.evaluate(() => document.fonts.ready);
-    for (const width of [320, 352, 360, 390, 408, 430, 540]) {
+    for (const width of [320, 352, 359, 360, 375, 390, 408, 430, 540]) {
       await page.setViewportSize({ width, height: 780 });
       const lines = await page
         .locator('.hero-pitch .lede, #official-note span')

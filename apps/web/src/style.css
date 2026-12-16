@@ -2959,7 +2959,7 @@ body:is([data-view='install'], [data-view='setup'][data-setup-mode='join'], [dat
   }
   .hero-links .button {
     gap: 6px;
-    padding: 6px 8px;
+    padding: 6px 4px;
     text-align: center;
     white-space: normal;
   }
@@ -3023,7 +3023,6 @@ body:is([data-view='install'], [data-view='setup'][data-setup-mode='join'], [dat
   }
   .hero-links .button {
     font-size: 0.9375rem;
-    padding-inline: 4px;
   }
   .hero-links .button > [aria-hidden] {
     display: none;
