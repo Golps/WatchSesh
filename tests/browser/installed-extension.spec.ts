@@ -238,6 +238,38 @@ test.describe('first use', () => {
   });
 });
 
+test('an expired invite explains the first failed rejoin without opening a player', async () => {
+  const { context, profile, id } = await openExtension();
+  try {
+    // A browser can retain a seat after its watch tab and the room are gone.
+    const code = 'QA234DEFGH';
+    const invite = fixtureOrigin() + '/join#room=' + code;
+    const site = await context.newPage();
+    await saveSettings(context, id, {
+      name: 'Returning viewer',
+      sesh: {
+        membership: { code, memberId: 'viewer', token: 'expired-fixture' },
+        room: null,
+        tabId: null,
+        link: 'live',
+        notice: null,
+        ended: null,
+        rejoin: null,
+      },
+    });
+    const pages = context.pages().length;
+    await site.goto(invite);
+    await expect(site.locator('#form-error')).toHaveAttribute('data-support-code', /^J0[18]$/);
+    await expect(site.locator('#form-error')).toContainText('Ask your host for a fresh invite.');
+    await expect(site.locator('#form-error')).toBeVisible();
+    await expect(site).toHaveURL(invite);
+    expect(context.pages()).toHaveLength(pages);
+  } finally {
+    await context.close();
+    await rm(profile, { recursive: true, force: true });
+  }
+});
+
 test('installed extension preserves join errors across the background boundary', async () => {
   const { profile, context, id } = await openExtension();
   try {

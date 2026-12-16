@@ -21,13 +21,13 @@
   </picture>
 </a>
 
-The demo uses the extension’s chat and call controls with fictional participants. On desktop, try pausing the movie, sending a message or simulating a connection loss. Your camera and microphone stay off.
+The demo uses the extension’s chat and call controls with fictional participants. Pause the movie, rewind or send a message on desktop or mobile. Your camera and microphone stay off.
 
 ## Host a group or join a friend
 
 ### Join a friend
 
-[WatchSesh.com](https://watchsesh.com/) is where you get the extension or set up your own site. **Start with the full invite link your friend sent you.** It identifies both the server and the room. Guests don’t need a WatchSesh, Cloudflare or GitHub account. Each viewer needs access to the video.
+[WatchSesh.com](https://watchsesh.com/) offers the desktop extension and hosting information. **Start with the full invite link your friend sent you.** It identifies both the server and the room. Guests don’t need an account to join. Each viewer needs access to the video.
 
 1. Open the invite on a computer. Already connected to that host? WatchSesh opens the video or asks for the room password.
 2. Otherwise, keep the invite open while you [install and connect the extension](#connect-the-extension). Check that the address matches the invite before allowing access.
@@ -35,17 +35,15 @@ The demo uses the extension’s chat and call controls with fictional participan
 
 **On a phone**, choose **Copy invite link** on a WatchSesh.com invitation and send it to your computer. Guests join and chat on WatchSesh.com through the desktop extension.
 
-**On a friend’s independent site**, follow the link to their address. Existing 1.4.0 servers and new sites created with **Copy AI setup prompt** still offer browser chat, including on phones, and accept short codes on the host’s own site. Use the extension for synced video. [What changes for guests](docs/release-notes.md)
+**On a friend’s independent site**, follow the link to their address. Self-hosted 1.4.0 servers still offer browser chat, including on phones, and accept short codes on the host’s own site. Use the extension for synced video. [What changes for guests](docs/release-notes.md)
 
 ### Set up your own site
 
-You’ll need a **free Cloudflare account** and a **trusted AI agent** that can run the [setup](docs/self-hosting.md#guided-setup) and let you enter passwords privately. The agent builds the [v1.4.0 source](https://github.com/Golps/WatchSesh/releases/tag/v1.4.0) without a GitHub login. Cloudflare hosts your site, so you can turn off the setup computer.
+**New hosts.** Open [Host your own](https://watchsesh.com/host) and choose **Deploy on Railway**. Sign in to Railway and confirm **Deploy** in your workspace. Your site gets its own address, storage and dashboard password. Open **WatchSesh → Variables** and save the value of `SERVICE_ADMIN_KEY` privately. On your new site, choose **Host your own → Connect this site**.
 
-> **Before you approve access**, verify that the temporary token grants only **Workers Scripts Edit** in the chosen account for at most one hour. It can edit **every Worker in that account**. Confirm that the agent revokes it even if setup stops. [Permissions and recovery](docs/self-hosting.md#agent-assisted-setup)
+The [Railway preview](docs/railway.md) supports synced playback and text chat. Only the host needs a Railway account. [Free](https://docs.railway.com/pricing/free-plan) includes one project, one volume and $5 of usage per month. Idle sites can sleep. Services stop at the limit until it resets or you upgrade. When the 30-day trial or its one-time $5 ends, switch to Free and redeploy the same service.
 
-1. On [Host your own](https://watchsesh.com/host), choose **Copy AI setup prompt**. Paste the prompt into your agent.
-2. Sign in to Cloudflare yourself. Confirm the account and choose a `workers.dev` address if needed. Save a separate dashboard password in your password manager. Keep secrets out of chat.
-3. Bookmark the verified setup link ending in `/install#host`. Open it on your computer and [connect the extension](#connect-the-extension). Reopen it to reconnect without deploying again.
+**Already hosting?** Keep your site and its invitations. On your own address open `/install#host` to [connect the extension](#connect-the-extension), then open **Host dashboard**. You don’t need another account or a new deployment. [Existing Cloudflare sites](docs/self-hosting.md#guided-setup)
 
 ### Create your first room
 
@@ -56,7 +54,7 @@ Use **Host dashboard** at `/owner` on **your own site**. Enter your saved passwo
 3. Choose **Copy invite link**. Share any room password separately. Never share your dashboard password.
 
 <p align="center">
-  <a href="https://watchsesh.com/host"><img src="docs/screenshots/host-or-join.webp" width="36%" alt="WatchSesh.com on a phone with separate choices to copy the host setup prompt or get the extension"></a>
+  <a href="https://watchsesh.com/host"><img src="docs/screenshots/host-or-join.webp" width="36%" alt="WatchSesh.com on a phone with Deploy on Railway, a setup guide and a separate Get the extension link for guests"></a>
   <a href="#join-a-friend"><img src="docs/screenshots/join-invite.webp" width="36%" alt="A WatchSesh.com invitation on a phone offers Copy invite link to continue on a computer"></a>
 </p>
 
@@ -64,7 +62,7 @@ _WatchSesh.com on a phone. The hosting page is on the left. A guest’s full inv
 
 ## Connect the extension
 
-Download the **1.4.0 ZIP** for your browser from the [install page](https://watchsesh.com/install). GitHub’s source archives are for building the project. If you’re already connected to the right host, go straight to your invite.
+Download the **latest ZIP** for your browser from the [install page](https://watchsesh.com/install). GitHub’s source archives are for building the project. If you’re already connected to the right host, go straight to your invite.
 
 - **Chrome or Edge 120+** — Unzip the Chrome download. On `chrome://extensions` or `edge://extensions`, turn on **Developer mode**, choose **Load unpacked** and select the folder containing `manifest.json`. Keep the folder in place.
 - **Firefox 128+** — Open `about:debugging`, choose **This Firefox → Load Temporary Add-on** and select the Firefox ZIP. Repeat after restarting Firefox.
@@ -89,22 +87,13 @@ Availability varies by region and plan. The [support matrix](docs/support-matrix
 ## Inside a room
 
 - **Room size.** Up to 10 people can watch together, including the host. Self-hosted sites with browser chat have 10 separate lobby spots. Everyone watching can control playback by default. The room host can restrict controls, set a room password or remove a participant.
-- **Voice and video** are optional. A new self-hosted site starts with playback and text chat. After the owner [sets up Cloudflare Realtime](docs/self-hosting.md#optional-voice-and-video), all ten players can join a call. Four video tiles fit on each page, and audio continues across pages.
+- **Voice and video** are optional on Cloudflare. The Railway preview supports synced playback and text chat only. After the owner [sets up Cloudflare Realtime](docs/self-hosting.md#optional-voice-and-video), all ten players can join a call. Four video tiles fit on each page, and audio continues across pages.
 - **Room lifetime.** The room holds your seat for up to a minute after a disconnect. A new room waits 30 minutes for its first player. An empty room closes two minutes after the last player leaves. Rooms last at most 12 hours.
 - **Privacy.** Your movie streams directly from the provider. The host’s server can read chat and keeps the latest 50 messages until the room closes. [What WatchSesh stores and shares](PRIVACY.md)
 
 ## For developers
 
-<details>
-<summary>Other ways to host on Cloudflare</summary>
-
-The [local Wrangler helper](docs/self-hosting.md#optional-local-helper-for-developers) is experimental. A local build check alone doesn’t confirm a working deployment.
-
-The [Deploy to Cloudflare button](docs/self-hosting.md#developer-setup-using-a-connected-repository) below copies the default branch into your GitHub or GitLab account. This path still needs end-to-end verification. Review the source and permissions. Stop if the wizard would create a token automatically or request access outside your chosen account. Set `SERVICE_ADMIN_KEY` to a new random dashboard password of 32–256 letters and digits.
-
-[![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https%3A%2F%2Fgithub.com%2FGolps%2FWatchSesh)
-
-</details>
+The [Railway build and template checklist](docs/railway.md) covers the isolated Linux container, persistent storage, tests and rollback. The site has no shared installer. For an existing Cloudflare deployment, see [hosting and upgrades](docs/self-hosting.md#room-size-and-upgrades). [Cloudflare developer tools](docs/self-hosting.md#developer-setup-using-a-connected-repository) may request account-wide access.
 
 ### How playback stays together
 

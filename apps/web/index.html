@@ -6,7 +6,7 @@
     <meta name="theme-color" content="#faf3e6" />
     <meta
       name="description"
-      content="Watch in sync with up to nine friends. Host your own watch party on Cloudflare, or join a friend’s room to chat and watch together."
+      content="Watch in sync with up to nine friends. Install WatchSesh, open your friend’s invite and chat while you watch."
     />
     <script src="/theme.js"></script>
     <link rel="stylesheet" href="/src/style.css" />
@@ -180,7 +180,7 @@
             <div class="demo-heading">
               <div>
                 <h2 id="inside-title">Try a <span>watch party.</span></h2>
-                <p>Pause, rewind or send a message. <span>Watch how the room responds.</span></p>
+                <p>Pause, rewind or send a message.</p>
               </div>
               <div class="demo-actions">
                 <button type="button" class="demo-motion button button-small" hidden>
@@ -290,22 +290,10 @@
                 allow="camera 'none'; microphone 'none'"
               ></iframe>
             </div>
-            <div class="demo-tools" hidden>
-              <div class="experiments" role="group" aria-label="Simulate playback events">
-                <strong>Simulate</strong>
-                <button type="button" class="button button-small" data-case="buffering">
-                  Buffering
-                </button>
-                <button type="button" class="button button-small" data-case="lost">
-                  Connection loss
-                </button>
-                <button type="button" class="button button-small" data-case="ad">Ad break</button>
-              </div>
-              <a class="text-link" href="/install">Get the extension →</a>
-            </div>
             <p class="demo-event" role="status"></p>
             <figcaption>
               Your camera and microphone stay off in this demo.
+              <a class="text-link" href="/install">Get the extension</a>
               <small class="showcase-credit">Film: Tears of Steel · Blender Foundation</small>
               <details class="film-credits">
                 <summary>Credits</summary>
@@ -343,7 +331,7 @@
                   <path class="art-pop" d="M38 26v24l20-12z" />
                 </svg>
                 <h3>Host a room</h3>
-                <p>Set up WatchSesh once, then choose a video in your host dashboard.</p>
+                <p>Choose a video in your site’s host dashboard to create a room.</p>
               </li>
               <li>
                 <svg class="step-art" viewBox="0 0 96 80" aria-hidden="true">
@@ -400,9 +388,12 @@
                 <summary>How many people can join?</summary>
                 <div class="faq-answer">
                   <p id="room-size-answer">
-                    Up to 10 people can watch together, including the host. If calls are enabled,
-                    you can hear everyone and see up to four cameras per page. Friends who only use
-                    the website chat don’t take a viewing spot.
+                    Up to 10 people can watch together, including the host.
+                    <span data-standard
+                      >If calls are enabled, you can hear everyone and see up to four cameras per
+                      page.</span
+                    ><span data-railway>Voice and video calls are unavailable on this site.</span>
+                    Friends who only use the website chat don’t take a viewing spot.
                   </p>
                 </div>
               </details>
@@ -803,13 +794,16 @@
           <article class="host-start" aria-labelledby="host-start-title">
             <h2 id="host-start-title">Host a movie night</h2>
             <p id="host-description">
-              You’ll need a free Cloudflare account and an AI agent that can use your computer.
+              Railway hosting is in preview. You’ll need a Railway account. Free includes $5 in
+              monthly usage.
             </p>
             <div class="host-actions">
-              <button type="button" id="copy-host-prompt" class="button button-accent" hidden>
-                Copy AI setup prompt
-              </button>
-              <a id="start-host" class="text-link" href="#direct-guide">Setup details</a>
+              <a id="start-host" class="button button-accent" href="#direct-guide"
+                >How hosting works</a
+              >
+              <a id="continue-host" class="button button-accent" href="/install#host" hidden
+                >Connect this site</a
+              >
             </div>
           </article>
           <article class="guest-start" aria-labelledby="guest-start-title">
@@ -827,39 +821,37 @@
         </div>
         <dialog id="direct-preview" class="guest-dialog" aria-labelledby="direct-title"></dialog>
         <div id="direct-guide">
-          <h2 id="direct-title" tabindex="-1">Host setup</h2>
-          <p id="host-copy-status" role="status">Paste the prompt into your AI agent.</p>
-          <p>Your site runs on Cloudflare, even when your computer is off.</p>
-          <ol>
+          <h2 id="direct-title" tabindex="-1">Hosting with Railway</h2>
+          <p id="direct-access">
+            Already have a WatchSesh site? Open its address and choose Host dashboard. Your existing
+            invites still work.
+          </p>
+          <p id="direct-intro">
+            Manage your site in your own Railway account. Guests only need your invite and the
+            extension.
+          </p>
+          <ol id="direct-limits">
             <li>
-              Sign in to Cloudflare yourself and approve temporary access for your chosen account.
+              Railway Free covers one project and one volume. Your workspace shares $5 in usage each
+              month. Services pause at the limit until it resets or you upgrade.
             </li>
-            <li>Your agent sets up WatchSesh and checks your personal link.</li>
             <li>
-              Open your link on a computer, connect the extension, then create a room and share the
-              invite.
+              The 30-day trial ends early if you use its one-time $5. When it ends, switch to Free
+              and redeploy the same service. Keep your volume, address and password.
+            </li>
+            <li>
+              Idle sites can take a moment to wake. Railway hosting is for synced video and text
+              chat. Calls are unavailable.
             </li>
           </ol>
-          <p id="direct-access">
-            This access can edit all Workers in the account. Check that it’s removed, even if setup
-            stops. Keep passwords and codes out of chat.
-          </p>
-          <a id="continue-host" class="text-link" href="/install#host" hidden
-            >Finish setup on this site</a
+          <a
+            id="direct-pricing"
+            class="text-link"
+            href="https://docs.railway.com/pricing/free-plan"
+            target="_blank"
+            rel="noopener noreferrer"
+            >Check Railway’s Free plan</a
           >
-          <details id="host-instructions">
-            <summary>Setup requirements and AI prompt</summary>
-            <p>Use an agent that can run the setup and let you enter passwords privately.</p>
-            <label for="host-prompt">Setup prompt for your agent</label>
-            <textarea
-              id="host-prompt"
-              class="input"
-              rows="7"
-              readonly
-              spellcheck="false"
-              aria-describedby="host-copy-status"
-            ></textarea>
-          </details>
           <form id="direct-actions" method="dialog" hidden>
             <button class="button button-paper" value="close">Close</button>
           </form>
@@ -872,8 +864,8 @@
             Host dashboard.
           </h1>
           <p class="lede">
-            This dashboard manages rooms on <strong id="owner-site">this site</strong>. If you
-            deployed WatchSesh elsewhere, open the dashboard at the address Cloudflare gave you.
+            This dashboard manages rooms on <strong id="owner-site">this site</strong>. If you set
+            up WatchSesh elsewhere, open the dashboard on your own site.
           </p>
         </header>
         <p class="help" id="first-room-help" hidden>
@@ -1833,8 +1825,9 @@
             Privacy policy
           </h1>
           <p class="lede">
-            Each WatchSesh server runs in its host’s Cloudflare account. Here’s what the published
-            software shares with that host and what stays in your browser.
+            <span data-standard>Your host chooses where to run WatchSesh.</span
+            ><span data-railway>This site runs in its host’s Railway account.</span> Here’s what the
+            published software shares with that host and what stays in your browser.
           </p>
         </header>
         <div class="privacy-body">
@@ -1843,7 +1836,7 @@
             The address in your invite identifies the host. Your browser connects to that address
             for the room, chat, and playback sync. Your friend’s invitation takes you to the server
             they chose. Hosting a room does not by itself give WatchSesh maintainers access to that
-            room or its Cloudflare account.
+            room or its hosting account.
           </p>
           <h2>Your dashboard key</h2>
           <p>
@@ -1852,21 +1845,21 @@
             HTTPS to that same server to verify owner actions. Locking the dashboard or leaving the
             page clears its copy. Friends only need their room invite and any room password.
           </p>
-          <p>
-            Cloudflare stores the key as an encrypted Worker secret and hides its saved value in the
-            Cloudflare dashboard. Your Worker can read it to check requests. If you choose the AI
-            setup prompt, your agent runs the setup on your computer. You authorize temporary access
-            to edit Workers in the chosen account. Use private input for secrets and check that the
-            agent revokes its temporary token, including after an interruption. Your agent keeps a
-            private setup receipt with the site address, resource identifiers and progress. Review
-            your agent’s privacy settings before starting.
+          <p data-railway>
+            On Railway, the service reads the owner key from its private variables. People who can
+            administer the service may be able to see the key or change how it is used. Railway
+            operates the network and the volume that stores the site’s room data.
           </p>
-          <p>
-            The optional command-line helper runs on your computer. Cloudflare’s Wrangler tool
-            requests account read and Workers script access, which may cover more than one account.
-            Wrangler stores temporary sign-in credentials in a private folder on your device. The
-            helper requests logout and removes that folder on exit. A crash may leave a folder or
-            authorization behind. Your checkout keeps the site address, account and Worker
+          <p data-standard>
+            On Cloudflare, the key is an encrypted Worker secret. Your Worker can read it to check
+            requests.
+          </p>
+          <p data-standard>
+            The optional Cloudflare command-line helper runs on your computer. Cloudflare’s Wrangler
+            tool requests account read and Workers script access, which may cover more than one
+            account. Wrangler stores temporary sign-in credentials in a private folder on your
+            device. The helper requests logout and removes that folder on exit. A crash may leave a
+            folder or authorization behind. Your checkout keeps the site address, account and Worker
             identifiers, release and progress for safe retries. The helper sends your dashboard
             password to Cloudflare as a Worker secret. No WatchSesh setup service receives your
             password or credentials. Keep the password private. Invite links never include it.
@@ -1899,7 +1892,11 @@
             leave. Chat is encrypted in transit. The host’s server can read it.
           </p>
           <h2>Voice and video</h2>
-          <p>
+          <p data-railway>
+            Voice and video calling are unavailable here. The demo uses fictional participants and
+            does not capture your camera or microphone.
+          </p>
+          <p data-standard>
             If a host enables calls, their Worker uses their Cloudflare API credentials to set up
             media connections. Those credentials are kept out of browser downloads and room invites.
             Joining a call requests microphone access. Turning on video requests camera access.
@@ -1917,10 +1914,13 @@
           </p>
           <p>
             The published software sends no visitor analytics or playback diagnostics to the
-            maintainers. Cloudflare processes network requests and provides the host with account
-            metrics. Optional Worker logs are off in the supplied configuration. Hosts control their
-            own logging settings. When calls are enabled, the call budget uses the host’s aggregate
-            Cloudflare bandwidth usage.
+            maintainers. Your host’s provider processes network requests and may retain request logs
+            and usage metrics.
+            <span data-standard
+              >Optional Cloudflare Worker logs are off in the supplied configuration. Hosts control
+              their own logging settings. When calls are enabled, the call budget uses the host’s
+              aggregate Cloudflare bandwidth usage.</span
+            >
           </p>
         </div>
       </section>

@@ -168,7 +168,7 @@ function joiningSession() {
         updateSesh: async (fn: (current: SeshState) => SeshState) => {
           state = fn(state);
         },
-        endedState: () => ({ ...blank }),
+        endedState: (ended: SeshState['ended']) => ({ ...blank, ended }),
       },
       './room-link': { RoomLink: Link },
       './watch-tab': {
@@ -191,6 +191,9 @@ function joiningSession() {
   );
   return {
     session: new Session(),
+    restore(membership: SeshState['membership'], tabId: number | null) {
+      state = { ...state, membership, tabId, room, link: 'reconnecting' };
+    },
     room,
     io,
     links,
@@ -199,6 +202,80 @@ function joiningSession() {
     },
   };
 }
+
+test('the first invite after restart waits for the room to accept or refuse the saved seat', async () => {
+  for (const result of ['accepted', 'J01', 'J09', 'dropped'] as const) {
+    const h = joiningSession();
+    const expected = { code: h.room.code, memberId: 'viewer', token: 'old' };
+    h.restore(expected, 7);
+    const connected = deferred<shared.Outcome<null>>();
+    const answer = deferred<unknown>();
+    h.io.opened = () => connected.promise;
+    h.io.send = (op) => (op === 'join' ? answer.promise : null);
+    await h.session.resume();
+    const link = h.links[0]!;
+    link.open = false;
+    const check = h.session.restoredSeat(expected);
+    let settled = false;
+    void check.then(
+      () => (settled = true),
+      () => (settled = true),
+    );
+    await flush();
+    assert.equal(settled, false);
+    link.open = true;
+    link.events.opened();
+    connected.resolve({ ok: true, value: null });
+    await flush();
+    assert.equal(settled, false);
+    assert.equal(h.links.length, 1);
+    assert.equal(link.sent.filter((m) => m.op === 'join').length, 1);
+    if (result === 'accepted') {
+      // The browser replaced the tab while the rejoin was pending.
+      h.restore(expected, 11);
+      answer.resolve({
+        ok: true,
+        value: { memberId: 'viewer', token: 'renewed', room: h.room, photos: {}, chat: [] },
+      });
+      assert.equal((await check).tabId, 11);
+      assert.equal((await h.session.restoredSeat(expected)).membership?.token, 'renewed');
+      assert.equal(link.sent.filter((m) => m.op === 'join').length, 1);
+      await assert.rejects(h.session.restoredSeat({ ...expected, memberId: 'another' }), {
+        code: 'J03',
+      });
+    } else if (result === 'dropped') {
+      link.open = false;
+      link.events.dropped();
+      answer.resolve({ ok: false, code: 'N02' });
+      await assert.rejects(check, { code: 'N04' });
+      assert.equal(h.state.link, 'reconnecting');
+    } else {
+      answer.resolve({ ok: false, code: result });
+      await assert.rejects(check, { code: result === 'J01' ? 'J08' : 'J09' });
+      assert.equal(h.state.membership, null);
+    }
+  }
+});
+
+test('a stalled rejoin returns before the invite deadline without a duplicate join', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const h = joiningSession();
+  const expected = { code: h.room.code, memberId: 'viewer', token: 'old' };
+  h.restore(expected, null);
+  const answer = deferred<unknown>();
+  h.io.send = (op) => (op === 'join' ? answer.promise : null);
+  await h.session.resume();
+  h.links[0]!.events.opened();
+  const pending = h.session.restoredSeat(expected);
+  await flush();
+  t.mock.timers.tick(14_000);
+  await assert.rejects(pending, { code: 'N04' });
+  answer.resolve({ ok: false, code: 'J01' });
+  await flush();
+  assert.equal(h.state.ended, 'J08');
+  assert.equal(h.state.tabId, null);
+  assert.equal(h.links[0]!.sent.filter((m) => m.op === 'join').length, 1);
+});
 
 test('the extension distinguishes choosing a different title from an old watch-tab playback event', async () => {
   const h = joiningSession();

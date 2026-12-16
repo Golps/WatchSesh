@@ -1,0 +1,55 @@
+{
+  "status": "review-only",
+  "description": "Settings to enter in the Railway template composer. This file is not a deployable template.",
+  "source": {
+    "type": "versioned public GitHub branch with the reviewed build context",
+    "repository": "https://github.com/Golps/WatchSesh",
+    "branch": null,
+    "rootDirectory": "/deploy/railway/dist",
+    "applicationCommit": null,
+    "contextTree": null,
+    "payloadLockSha256": null,
+    "platform": "linux/amd64",
+    "requireAnonymousCheckout": true
+  },
+  "service": {
+    "name": "WatchSesh",
+    "count": 1,
+    "replicas": 1,
+    "regions": 1,
+    "environment": "one dedicated service, no other peers, no private ingress, no TCP proxy",
+    "networking": {
+      "domain": "one generated *.up.railway.app hostname",
+      "port": 8080,
+      "healthcheck": "/_railway/ready",
+      "timeoutSeconds": 45,
+      "livenessChecks": false
+    },
+    "sleep": true,
+    "volume": {
+      "mountPath": "/data",
+      "sizeGB": 0.5
+    },
+    "variables": {
+      "PORT": "8080",
+      "RAILWAY_DEPLOYMENT_DRAINING_SECONDS": "30",
+      "RAILWAY_DEPLOYMENT_OVERLAP_SECONDS": "0",
+      "SERVICE_ADMIN_KEY": "${{secret(64, \"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789\")}}",
+      "WATCHSESH_EDGE_REVIEW": null,
+      "RAILWAY_HEALTHCHECK_TIMEOUT_SEC": "45"
+    },
+    "blocked": "Only set the reviewed source and ingress fields after verification. The template must generate a separate private password for each host.",
+    "restartPolicy": "ON_FAILURE",
+    "maxRetries": 2,
+    "requiredMountPath": "/data",
+    "activationChecks": [
+      "private managed Free deployment",
+      "verified trusted ingress and single service",
+      "fresh install and private owner handoff",
+      "template-created service has 30 seconds of draining and zero overlap",
+      "clean shutdown, persistent room and owner key, original invite reconnects",
+      "Free sleep and wake with Liveness Checks off and no polling",
+      "usage and clean deployment verified"
+    ]
+  }
+}

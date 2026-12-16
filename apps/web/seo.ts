@@ -1,4 +1,3 @@
-import { readFileSync } from 'node:fs';
 import { readFile, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import type { Plugin } from 'vite';
@@ -19,7 +18,7 @@ const PAGES = {
     view: 'home',
     title: 'WatchSesh — Movie night. From anywhere.',
     description:
-      'Watch in sync with up to nine friends. Host your own watch party on Cloudflare, or join a friend’s room to chat and watch together.',
+      'Watch in sync with up to nine friends. Install WatchSesh, open your friend’s invite and chat while you watch.',
   },
   '/install': {
     view: 'install',
@@ -137,14 +136,7 @@ export function renderSeo(
       return view === page.view ? clean : clean.replace(/>$/, ' hidden>');
     });
   }
-  if (path === '/host') {
-    result = result
-      .replace(/<a data-source\b[^>]*>[^<]*<\/a>/, '')
-      .replace(
-        /(<textarea\s+id="host-prompt"[^>]*>)[\s\S]*?<\/textarea>/,
-        (_, tag) => tag + escape(SETUP_PROMPT) + '</textarea>',
-      );
-  }
+  if (path === '/host') result = result.replace(/<a data-source\b[^>]*>[^<]*<\/a>/, '');
   return staticSite ? publicMarkup(result) : result;
 }
 
@@ -171,16 +163,47 @@ function publicMarkup(html: string): string {
     );
 }
 
-// Embed a reviewed, self-contained prompt on /host only. Never interpolate the visitor's URL.
-const SETUP_PROMPT = readFileSync(new URL('./host-setup.txt', import.meta.url), 'utf8').trim();
-
-export function seoPlugin(origin: string, repository = '', staticSite = false): Plugin {
+// A Railway image is already the host's site. Stamp its host view separately
+// so packaging cannot accept a marketing build or a page from another release.
+export function seoPlugin(
+  origin: string,
+  repository = '',
+  staticSite = false,
+  railwayRevision = '',
+): Plugin {
+  if (
+    railwayRevision &&
+    (staticSite || origin || !/^(?:local|[0-9a-f]{7,40})$/.test(railwayRevision))
+  )
+    throw new Error('Railway needs a portable server build and its Git revision.');
   const indexable = process.env.WATCHSESH_INDEXABLE !== 'false';
   return {
     name: 'watchsesh-seo',
     transformIndexHtml(html, { path, originalUrl }) {
       // The embedded demo frames already declare their own titles and noindex.
       if (path.startsWith('/demo/')) return html;
+      // Do not describe Worker credentials or optional calls as Railway features.
+      html = html.replace(
+        /<(p|span)\s+data-(standard|railway)(?:="")?\s*>([^<]*)<\/\1\s*>/g,
+        (_, tag, provider, body) =>
+          (provider === 'railway') === !!railwayRevision
+            ? '<' + tag + '>' + body + '</' + tag + '>'
+            : '',
+      );
+      if (railwayRevision) {
+        html = html
+          .replace(
+            'class="host-welcome"',
+            'class="host-welcome" id="railway-instance" data-revision="' + railwayRevision + '"',
+          )
+          .replace(
+            /<p id="host-description">[\s\S]*?<\/p>/,
+            '<p id="host-description">This site is ready. Connect your extension, then open the host dashboard to create a room.</p>',
+          )
+          .replace(/<a id="start-host"[^>]*>[^<]*<\/a\s*>/, '')
+          .replace(/(<a id="continue-host"[^>]*?) hidden(?:="")?/, '$1')
+          .replace(/<dialog id="direct-preview"[\s\S]*?<\/form>\s*<\/div>/, '');
+      }
       if (repository) {
         html = html.replace(
           /data-source(?:="")?\s+hidden(?:="")?/,

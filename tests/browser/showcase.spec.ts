@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import { withInterruptions, expectNoScenarios } from './showcase-fixture';
 
 test('the simulated showcase plays real footage while room UI remains local', async ({ page }) => {
   // The waits below allow 20 s for the film and 25 s for the scripted call, on
@@ -22,6 +23,10 @@ test('the simulated showcase plays real footage while room UI remains local', as
     )
     .toBeGreaterThan(1);
   await expect(page.locator('.demo-chat')).toBeVisible();
+  await expectNoScenarios(page);
+  const install = page.locator('.demo').getByRole('link', { name: 'Get the extension' });
+  await expect(install).toHaveAttribute('href', '/install');
+  await expect(install).toBeVisible();
   // The demo must answer the incoming call using the actual production control.
   try {
     await expect(page.frameLocator('.demo-chat').locator('iframe[src*="call.html"]')).toBeVisible({
@@ -146,6 +151,7 @@ test('pause and resume control the film, cameras and chat script together', asyn
 });
 
 test('overlapping interruptions respect the last deliberate movie pause', async ({ page }) => {
+  const interrupt = await withInterruptions(page);
   await page.clock.install();
   await page.goto('/#inside');
   const movie = page.locator('.demo-show');
@@ -156,15 +162,15 @@ test('overlapping interruptions respect the last deliberate movie pause', async 
   // Hold the demo clock still while Playwright drives several real controls.
   // Slow CI mustn't auto-recover Emma in the middle of the sequence.
   await page.clock.pauseAt(new Date((await page.evaluate(() => Date.now())) + 500));
-  await button('Buffering').click();
+  await interrupt('buffering');
   await expect(status).toContainText('Waiting for video');
   await expect.poll(paused).toBe(true);
-  await button('Ad break').click();
+  await interrupt('ad');
   await expect(status).toContainText('Ravi’s watching an ad');
-  await button('Recover Emma').click();
+  await interrupt('buffering');
   await expect(status).toContainText('Ravi’s watching an ad');
   await button('Pause movie').click();
-  await button('End Ravi’s ad').click();
+  await interrupt('ad');
   await expect(status).toContainText('4 watching together');
   await expect(button('Play movie')).toBeVisible();
   expect(await paused()).toBe(true);
@@ -203,14 +209,15 @@ test('the demo loop preserves chat without reporting a viewer rewind', async ({ 
 
 test('a disconnect preserves the seat before dropping and rejoining', async ({ page }) => {
   test.setTimeout(55_000);
+  const interrupt = await withInterruptions(page);
   await page.goto('/#inside');
   const status = page.frameLocator('.demo-chat').locator('.summary');
-  const loss = page.locator('[data-case="lost"]');
-  await expect(loss).toBeVisible({ timeout: 20_000 });
-  await loss.click();
+  await expect(page.locator('.demo-show')).toHaveJSProperty('paused', false, { timeout: 20_000 });
+  await interrupt('lost');
+  await expect(page.locator('.demo-event')).toContainText('Alex lost connection.');
   await expect(status).toContainText('4 watching together');
   await expect(status).toContainText('3 watching together', { timeout: 22_000 });
-  await expect(loss).toHaveAttribute('aria-pressed', 'false', { timeout: 10_000 });
+  await expect(page.locator('.demo-event')).toContainText('Everyone is back', { timeout: 10_000 });
   await expect(status).toContainText('4 watching together');
 });
 
@@ -269,12 +276,7 @@ test('the same live call and draft survive folding, rotation and narrow screens'
     expect(Math.abs(layout.gap)).toBeLessThanOrEqual(1);
     expect(layout.overflow).toBeLessThanOrEqual(1);
     const compact = width < 960 || height <= 480;
-    const tools = page.locator('.demo-tools');
-    await expect(tools).toHaveJSProperty('inert', compact);
-    await expect(tools).toBeVisible({ visible: !compact });
-    await expect(page.getByRole('combobox', { name: 'Try a scenario' })).toHaveCount(0);
-    const scenarios = page.getByRole('group', { name: 'Simulate playback events' });
-    await expect(scenarios).toHaveCount(compact ? 0 : 1);
+    await expectNoScenarios(page);
     if (compact) {
       await expect
         .poll(() =>

@@ -1,4 +1,12 @@
-# WatchSesh.com guest invites
+# WatchSesh 1.5.0 · Railway hosting preview and a simpler demo
+
+- The 1.5.0 packages use the same site permissions as 1.4.0. Existing invitations and self-hosted servers keep working.
+- After a browser restart, an invite now waits for the server to confirm a saved spot before opening the video. If the room has ended, the invite stays open and explains how to get a new link.
+- [Host your own](https://watchsesh.com/host) opens the WatchSesh template on Railway. Confirm deployment in your own workspace and follow the guide to connect your site. Guests still use the extension and your full invitation. See [plan limits, what was tested and what remains unverified](railway.md). This preview supports playback and text chat.
+- Current Cloudflare sites keep their own invitations and room data. There is no server migration or change to pairing permissions. The watch party demo keeps the movie and sidebar on both desktop and mobile. The manual scenario selector has been removed.
+- On a generated Railway HTTPS address only, WatchSesh can retry transient startup failures during discovery, access checks and initial socket setup. It does not repeat a room command or chat send. A gateway error before the page loads can still require reopening the full invitation.
+
+## Previously shipped · WatchSesh.com guest invites
 
 [WatchSesh.com](https://watchsesh.com/) offers **Host your own** and **Get the extension**. Guests use the full invitation from their host to join and chat in the desktop extension. The homepage no longer asks for a room code.
 

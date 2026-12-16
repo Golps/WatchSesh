@@ -143,6 +143,44 @@ export class Sesh {
     });
   }
 
+  /** A stored seat is only a claim until the room accepts it on this socket. */
+  async restoredSeat(expected: Membership): Promise<SeshState> {
+    const revision = hostRevision();
+    const check = async () => {
+      await this.resume();
+      const link = this.#link;
+      // Wait outside #run: the open handler queues the rejoin on that same queue.
+      const opened = link && !link.open ? await link.opened() : null;
+      return this.#run(async () => {
+        const state = await readSesh();
+        if (revision !== hostRevision()) throw new WatchSeshError('E01');
+        if (!state.membership) throw new WatchSeshError(state.ended ?? 'J09');
+        if (
+          state.membership.code !== expected.code ||
+          state.membership.memberId !== expected.memberId
+        )
+          throw new WatchSeshError('J03');
+        if (opened && !opened.ok) throw new WatchSeshError(opened.code);
+        if (!link?.open || link !== this.#link || link !== this.#admitted || state.link !== 'live')
+          throw new WatchSeshError('N04');
+        return state;
+      });
+    };
+    // The site gives the bridge 15 seconds. A late reply may restore the
+    // session in the background, but must not claim or focus the invite tab.
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      return await Promise.race([
+        check(),
+        new Promise<never>((_, reject) => {
+          timer = setTimeout(() => reject(new WatchSeshError('N04')), 12_000);
+        }),
+      ]);
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
   join(code: string, tabFor: TabFor, password?: string): Promise<void> {
     return this.#run(async () => {
       if ((await readSesh()).membership) throw new WatchSeshError('J03');

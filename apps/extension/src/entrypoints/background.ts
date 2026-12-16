@@ -247,25 +247,28 @@ async function joinFromWebsite(
   const state = await readSesh();
   guard();
   if (state.membership?.code === command.code) {
-    const saved = state.tabId;
-    if (saved !== null && (await browser.tabs.get(saved).catch(() => null))) {
-      guard();
-      await bringForward(saved);
-      return;
-    }
-    // Restart can restore membership without restoring the video tab. Reuse
-    // this seat and the explicit invite instead of attempting a second join.
-    await sesh.resume();
+    // A restarted browser can have a membership without a valid socket or
+    // watch tab. Let its one rejoin settle before focusing or taking a tab.
+    const { tabId: saved, room } = await sesh.restoredSeat(state.membership);
     guard();
+    if (saved !== null && saved !== siteTabId) {
+      const tab = await browser.tabs.get(saved).catch(() => null);
+      guard();
+      if (room && servicePage(tab?.url)?.service.id === room.service) {
+        await bringForward(saved);
+        return;
+      }
+    }
     const tabId = command.tab === 'here' ? siteTabId : await newTab();
     await updateSesh((current) => {
       guard();
+      if (!current.membership) throw new WatchSeshError(current.ended ?? 'J09');
       if (
-        current.tabId !== saved ||
-        current.membership?.code !== command.code ||
+        current.membership.code !== command.code ||
         current.membership.memberId !== state.membership?.memberId
       )
         throw new WatchSeshError('J03');
+      if (current.tabId !== saved || current.link !== 'live') throw new WatchSeshError('N04');
       return { ...current, tabId };
     });
     guard();

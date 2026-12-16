@@ -10,3 +10,4 @@ export * from './wire';
 export * from './profile';
 export * from './service-access';
 export * from './build';
+export * from './wake';

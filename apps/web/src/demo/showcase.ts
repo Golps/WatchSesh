@@ -20,7 +20,12 @@ const ME = 'pip';
 const NAMES: Record<BotName, string> = { pip: 'Maya', bun: 'Alex', mo: 'Emma', dot: 'Ravi' };
 const PEOPLE = ['pip', 'bun', 'mo', 'dot'] as const;
 
-export async function startShowcase(stage: HTMLElement): Promise<void> {
+type Interruption = 'buffering' | 'ad' | 'lost';
+
+export async function startShowcase(
+  stage: HTMLElement,
+  interruptions?: (receive: (kind: Interruption) => void) => void,
+): Promise<void> {
   const find = <T extends HTMLElement = HTMLElement>(selector: string) =>
     stage.querySelector<T>(selector)!;
   const calm = matchMedia('(prefers-reduced-motion: reduce)');
@@ -38,8 +43,6 @@ export async function startShowcase(stage: HTMLElement): Promise<void> {
   const restart = find<HTMLButtonElement>('.demo-restart');
   const reveal = find<HTMLButtonElement>('.demo-open');
   const controls = find('.demo-controls');
-  const tools = find('.demo-tools');
-  const buttons = [...stage.querySelectorAll<HTMLButtonElement>('[data-case]')];
   const feed: CallFeed = { me: null, members: [], speaking: [] };
   const listeners = new Set<() => void>();
   const publishFeed = () => listeners.forEach((fn) => fn());
@@ -78,7 +81,7 @@ export async function startShowcase(stage: HTMLElement): Promise<void> {
   let desiredPlay = true;
   const timers: { due: number; run: () => void }[] = [];
   const schedule = (ms: number, run: () => void) => timers.push({ due: now + ms, run });
-  const active = new Map<string, number>();
+  const active = new Map<Interruption, number>();
   const cast = ensemble();
   let sceneId = 0;
   let turn = 0;
@@ -119,7 +122,7 @@ export async function startShowcase(stage: HTMLElement): Promise<void> {
     sync();
     cameras.dispose();
     if (filmUrl) URL.revokeObjectURL(filmUrl);
-    motion.hidden = tap.hidden = controls.hidden = tools.hidden = true;
+    motion.hidden = tap.hidden = controls.hidden = true;
     chat.inert = reveal.disabled = false;
     restart.hidden = false;
     find('.demo-restart span').textContent = 'Reload page';
@@ -226,7 +229,7 @@ export async function startShowcase(stage: HTMLElement): Promise<void> {
         'watchsesh-chat-open': false,
       });
       pauseDemo(true);
-      motion.hidden = tap.hidden = tools.hidden = true;
+      motion.hidden = tap.hidden = true;
       restart.hidden = false;
       restart.focus();
       note.textContent = 'You left the preview. Restart the demo to join again.';
@@ -276,9 +279,8 @@ export async function startShowcase(stage: HTMLElement): Promise<void> {
     paintClock();
   }
 
-  // Scenarios have different owners so an ad can overlap a stall or a
-  // reconnect. A second press resolves just that person's interruption.
-  function experiment(kind: string): void {
+  // Each interruption has a different owner. A recovery only clears that person's wait.
+  function interrupt(kind: Interruption): void {
     if (closed || frozen) return;
     const ending = active.delete(kind);
     const loss = kind === 'lost';
@@ -291,20 +293,6 @@ export async function startShowcase(stage: HTMLElement): Promise<void> {
     } else {
       apply({ kind: 'wait', id, wait: ending ? null : ad ? 'ad' : 'buffering' });
     }
-    const control = buttons.find((button) => button.dataset.case === kind)!;
-    control.setAttribute('aria-pressed', String(!ending));
-    control.textContent = ending
-      ? loss
-        ? 'Connection loss'
-        : ad
-          ? 'Ad break'
-          : 'Buffering'
-      : loss
-        ? 'Reconnect Alex'
-        : ad
-          ? 'End Ravi’s ad'
-          : 'Recover Emma';
-    // Invalidate old responses even if the visitor ends and repeats a case.
     const view = ++sceneId;
     if (ending) {
       if (loss) cams.bun.reset();
@@ -395,10 +383,6 @@ export async function startShowcase(stage: HTMLElement): Promise<void> {
     stopDragging();
     clipTime = 0;
     feed.speaking = [];
-    buttons.forEach((button) => {
-      button.setAttribute('aria-pressed', 'false');
-      button.textContent = button.dataset.label!;
-    });
     room = {
       rev: 1,
       code: CODE,
@@ -462,7 +446,7 @@ export async function startShowcase(stage: HTMLElement): Promise<void> {
     if (playback.advancing) {
       now += elapsed;
       if (now >= scenarios.nextDeadline) apply({ kind: 'tick' });
-      for (const [kind, until] of active) if (now >= until) experiment(kind);
+      for (const [kind, until] of active) if (now >= until) interrupt(kind);
       if (playback.paused && !seeking && room.timeline.rate && now >= room.timeline.at) align();
       for (let i = 0; i < timers.length;) {
         const timer = timers[i]!;
@@ -499,7 +483,6 @@ export async function startShowcase(stage: HTMLElement): Promise<void> {
     motion.classList.toggle('is-frozen', paused);
     stage.classList.toggle('demo-paused', paused);
     controls.inert = chat.inert = reveal.disabled = paused;
-    tools.inert = paused || compact.matches;
     sync();
   }
   motion.addEventListener('click', () => pauseDemo(!frozen));
@@ -518,7 +501,6 @@ export async function startShowcase(stage: HTMLElement): Promise<void> {
         // Restart does not clear the browser’s need for a play gesture.
         if (!started || playback.refused) tap.hidden = false;
         motion.hidden = !tap.hidden;
-        tools.hidden = !started;
       }
       place();
       align();
@@ -538,11 +520,6 @@ export async function startShowcase(stage: HTMLElement): Promise<void> {
     playback.tapToPlay();
     made?.tapToPlay();
   });
-  for (const button of buttons) {
-    const kind = button.dataset.case!;
-    button.dataset.label = button.textContent!.trim();
-    button.addEventListener('click', () => experiment(kind));
-  }
 
   // Resizing never remounts an iframe or starts over. A phone can open
   // into two columns while the call, draft and outstanding waits survive.
@@ -611,7 +588,9 @@ export async function startShowcase(stage: HTMLElement): Promise<void> {
     const height = Math.max(app.offsetHeight, sheet);
     if (height) chat.style.setProperty('--room-height', height + 4 + 'px');
   };
-  const contentSize = new ResizeObserver(fitChat);
+  // The frame height affects the observed stage. Commit after this resize
+  // delivery so WebKit can measure both without a resize feedback loop.
+  const contentSize = new ResizeObserver(() => requestAnimationFrame(fitChat));
   let observed: Element | null = null;
   const watchDialog = () => {
     const dialog = doc.querySelector('dialog[open]');
@@ -624,8 +603,6 @@ export async function startShowcase(stage: HTMLElement): Promise<void> {
   const dialogs = new MutationObserver(watchDialog);
   const fitMode = () => {
     doc.documentElement.toggleAttribute('data-phone', compact.matches);
-    // Keep the same room and timers on rotation, but retire the scenario controls.
-    tools.inert = compact.matches || frozen;
     dialogs.disconnect();
     contentSize.disconnect();
     observed = null;
@@ -701,7 +678,7 @@ export async function startShowcase(stage: HTMLElement): Promise<void> {
   // The visitor may have left the room while the movie was loading.
   if (!frozen) motion.hidden = !tap.hidden;
   restart.hidden = controls.hidden = false;
-  tools.hidden = left;
   started = true;
+  interruptions?.(interrupt);
   sync();
 }

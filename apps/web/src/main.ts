@@ -23,6 +23,7 @@ import { fadeOut, placeTabIndicator, pop, shake, watchTabIndicator } from './mot
 import { RoomClient, type NewSesh } from './room-client';
 import { initThemeToggle } from './theme';
 import { initFaq } from './faq';
+import { enableHosting } from './railway-setup';
 import {
   extensionGuests,
   guestCopyPath,
@@ -156,7 +157,11 @@ function showError(target: HTMLElement, error: unknown, fallback: ErrorCode): vo
   tag.textContent = 'Get help';
   tag.setAttribute('aria-label', 'Get help with this error');
   target.dataset['supportCode'] = code;
-  target.replaceChildren(`${message} `, tag);
+  const next =
+    target.id === 'form-error' && (code === 'J01' || code === 'J08')
+      ? ' Ask your host for a fresh invite.'
+      : '';
+  target.replaceChildren(`${message}${next} `, tag);
 }
 function notifyError(error: unknown, fallback: ErrorCode): void {
   notify('');
@@ -1644,55 +1649,42 @@ if (/^\/host\/?$/.test(location.pathname)) {
   show('host', false);
   document.title = 'Host your own — WatchSesh';
   if (mobile && !extensionGuests) {
-    element('guest-description').textContent =
-      'Open your invite to chat here. For synced video, use the extension on a computer. No account needed.';
+    element('guest-description').textContent = __STATIC_SITE__
+      ? 'Open your host’s full invite link. Use the extension on a computer for synced video. No account needed.'
+      : 'Open your invite to chat here. For synced video, use the extension on a computer. No account needed.';
   }
-  if (!__STATIC_SITE__ && !['watchsesh.com', 'www.watchsesh.com'].includes(location.hostname)) {
+  const independent =
+    !__STATIC_SITE__ && !['watchsesh.com', 'www.watchsesh.com'].includes(location.hostname);
+  if (independent) {
     element('continue-host').hidden = false;
-  }
-  const guide = element<HTMLDialogElement>('direct-preview');
-  const start = element<HTMLAnchorElement>('start-host');
-  const prompt = element<HTMLTextAreaElement>('host-prompt');
-  const copy = element<HTMLButtonElement>('copy-host-prompt');
-  const status = element('host-copy-status');
-  const instructions = element<HTMLDetailsElement>('host-instructions');
-  const help = status.textContent;
-  const modal = typeof guide.showModal === 'function';
-  const present = (message: string, manual = false) => {
-    instructions.open = manual;
-    status.textContent = message;
-    if (modal) {
-      guide.showModal();
-      guide.scrollTop = 0;
+    element('host-description').textContent = mobile
+      ? 'On a computer, connect the extension to this site. Then open the host dashboard to create a room.'
+      : 'This site is ready. Connect your extension, then open the host dashboard to create a room.';
+    if (!__RAILWAY__) {
+      element('start-host').remove();
+      element('direct-guide').remove();
     }
-    if (manual) {
-      prompt.focus();
-      prompt.select();
-    } else {
-      element('direct-title').focus({ preventScroll: modal });
+  } else if (!__RAILWAY__) {
+    const guide = element<HTMLDialogElement>('direct-preview');
+    const start = element<HTMLAnchorElement>('start-host');
+    const deploy = extensionGuests ? enableHosting(element('host'), mobile) : undefined;
+    if (typeof guide.showModal === 'function') {
+      guide.append(element('direct-guide'));
+      element('direct-actions').hidden = false;
+      start.setAttribute('aria-haspopup', 'dialog');
+      const openGuide = () => {
+        if (guide.open) return;
+        guide.showModal();
+        guide.scrollTop = 0;
+        element('direct-title').focus({ preventScroll: true });
+      };
+      start.addEventListener('click', (event) => {
+        event.preventDefault();
+        openGuide();
+      });
+      // Let the native link open Railway. Keep the handoff here, with no assumed success.
+      deploy?.addEventListener('click', openGuide);
     }
-  };
-  if (modal) {
-    guide.append(element('direct-guide'));
-    element('direct-actions').hidden = false;
-    start.setAttribute('aria-haspopup', 'dialog');
-    copy.setAttribute('aria-haspopup', 'dialog');
-    start.addEventListener('click', (event) => {
-      event.preventDefault();
-      present(help);
-    });
-  }
-  if (prompt.defaultValue) {
-    copy.hidden = false;
-    copy.addEventListener('click', async () => {
-      try {
-        await navigator.clipboard.writeText(prompt.defaultValue);
-      } catch {
-        present('Copy the selected text and paste it into your agent.', true);
-        return;
-      }
-      present('Prompt copied. Paste it into your AI agent.');
-    });
   }
 } else if (!__STATIC_SITE__ && /^\/owner\/?$/.test(location.pathname)) {
   show('owner', false);

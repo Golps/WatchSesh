@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { withInterruptions, expectNoScenarios } from './showcase-fixture';
 
 async function playClip(page: Page): Promise<void> {
   await page.emulateMedia({ reducedMotion: 'no-preference' });
@@ -15,6 +16,7 @@ async function playClip(page: Page): Promise<void> {
 test('movie controls fade, wake for keyboard focus and preserve a deliberate pause when seeking', async ({
   page,
 }) => {
+  const interrupt = await withInterruptions(page);
   await playClip(page);
   const controls = page.locator('.demo-controls');
   const film = page.locator('.demo-show');
@@ -38,7 +40,7 @@ test('movie controls fade, wake for keyboard focus and preserve a deliberate pau
   await expect(controls.locator('.demo-time')).toHaveText('0:00');
   await button('Play movie').press('Space');
   await expect(film).toHaveJSProperty('paused', false);
-  await page.getByRole('button', { name: 'Buffering', exact: true }).click();
+  await interrupt('buffering');
   await expect(film).toHaveJSProperty('paused', true);
   await expect(controls).toHaveCSS('opacity', '1');
   await expect(button('Pause movie')).toBeVisible();
@@ -51,13 +53,12 @@ test.describe('small touch player', () => {
     page,
   }) => {
     test.setTimeout(55_000);
+    const interrupt = await withInterruptions(page);
     await playClip(page);
-    const tools = page.locator('.demo-tools');
     const chat = page.frameLocator('.demo-chat');
     const input = chat.getByRole('textbox', { name: 'Message', exact: true });
     await expect(chat.locator('.call-region.ready')).toBeVisible({ timeout: 20_000 });
-    await expect(tools).toBeHidden();
-    await expect(page.locator('.demo-picker')).toHaveCount(0);
+    await expectNoScenarios(page);
     await input.fill('Ready to watch');
     await input.press('Enter');
     await expect(input).toHaveValue('');
@@ -69,8 +70,7 @@ test.describe('small touch player', () => {
       [382, 580],
     ] as const) {
       await page.setViewportSize({ width, height });
-      await expect(tools).toBeHidden();
-      await expect(page.getByRole('button', { name: 'Ad break' })).toHaveCount(0);
+      await expectNoScenarios(page);
       await expect(chat.locator('.messages > li:visible')).toHaveCount(2);
       if (width === 420) {
         // A portrait phone can see the full movie and live room in a single viewport.
@@ -102,18 +102,19 @@ test.describe('small touch player', () => {
         .toBe(true);
     }
     await page.setViewportSize({ width: 1100, height: 760 });
-    await expect(tools).toBeVisible();
+    await expectNoScenarios(page);
     await expect(chat.locator('html')).not.toHaveAttribute('data-phone', '');
     await expect(chat.getByText('Ready to watch', { exact: true })).toBeVisible();
-    const ad = page.locator('[data-case="ad"]');
-    await ad.tap();
-    await expect(page.locator('.demo-event')).toContainText('Ravi has an ad');
+    await interrupt('ad');
+    const status = chat.locator('.summary');
+    await expect(status).toContainText('Ravi’s watching an ad');
     await page.setViewportSize({ width: 390, height: 844 });
-    await expect(tools).toBeHidden();
-    await expect(tools).toHaveJSProperty('inert', true);
+    await expectNoScenarios(page);
+    await expect(chat.locator('html')).toHaveAttribute('data-phone', '');
     await page.setViewportSize({ width: 1100, height: 760 });
-    await expect(ad).toHaveAccessibleName('End Ravi’s ad');
-    await ad.tap();
+    await expect(status).toContainText('Ravi’s watching an ad');
+    await interrupt('ad');
+    await expect(status).toContainText('4 watching together');
     await expect(page.locator('.demo-event')).toContainText('Everyone is back');
   });
 
@@ -142,10 +143,10 @@ test.describe('small touch player', () => {
     await expect(page.locator('.demo-event')).toContainText('You left');
     await page.evaluate(() => window.dispatchEvent(new Event('continue-film')));
     await expect(page.locator('.demo-controls')).toHaveJSProperty('hidden', false);
-    await expect(page.locator('.demo-tools')).toBeHidden();
+    await expectNoScenarios(page);
     await page.getByRole('button', { name: 'Restart demo' }).tap();
-    await expect(page.locator('.demo-tools')).toBeHidden();
-    await expect(page.locator('.demo-tools')).toHaveJSProperty('inert', true);
+    await expectNoScenarios(page);
+    await expect(page.locator('.demo-controls')).toHaveJSProperty('inert', false);
     await expect(panel.getByRole('textbox', { name: 'Message' })).toBeVisible();
   });
 

@@ -1,3 +1,4 @@
+import { readBeforeJoin } from '@watchsesh/shared';
 import { browser } from 'wxt/browser';
 import { communityHost, hostPattern, pairingUrl } from './host-policy';
 import { changeHost, pairingItem } from './host';
@@ -52,13 +53,9 @@ export function configurePairing(sesh: Sesh): void {
     // If admission or discovery fails, release it and restore the old bridge.
     try {
       await sesh.whenIdleForPairing(async () => {
-        const response = await fetch(new URL('/api/instance', url), {
-          redirect: 'error',
-          credentials: 'omit',
-          cache: 'no-store',
-          referrerPolicy: 'no-referrer',
-          signal: AbortSignal.timeout(8000),
-        }).catch(() => null);
+        const response = await readBeforeJoin(url.origin, '/api/instance', () =>
+          browser.permissions.contains(permission(url)),
+        ).catch(() => null);
         const host =
           response?.ok && communityHost(await response.json().catch(() => null), url.origin);
         if (!host) throw new Error('This address did not answer as a supported WatchSesh host.');
