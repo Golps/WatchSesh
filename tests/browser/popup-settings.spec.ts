@@ -1,5 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
-import { saveSettings, withExtension } from './extension';
+import { fixtureOrigin, saveSettings, withExtension } from './extension';
 
 // The popup and its settings, seeded with a stand-in sesh so no room opens.
 // They check what people complained about: a focus ring on open, settings
@@ -52,6 +52,12 @@ async function openPopup(page: Page, id: string): Promise<void> {
 
 async function openChat(page: Page, id: string): Promise<void> {
   await page.goto(`chrome-extension://${id}/chat.html`);
+  await placeChat(page);
+}
+
+// In these standalone frame fixtures, replay the placement sent by the content
+// script on each document load, including a reload of an existing chat.
+async function placeChat(page: Page): Promise<void> {
   await page.evaluate(() => {
     window.postMessage(
       { source: 'watchsesh-page', controlled: true, docked: true, watchPage: true },
@@ -113,12 +119,64 @@ test('only the host sees sesh settings in the popup', async () => {
   });
 });
 
+test('legacy call metadata and a saved call cannot interrupt a chat draft or reopen devices', async () => {
+  await withExtension(async (context, id) => {
+    const initial = sesh('m1');
+    const key = 'host:' + encodeURIComponent(fixtureOrigin()) + ':watchsesh-call-intent';
+    const pairing = 'watchsesh-paired-instance';
+    const page = await context.newPage();
+    await saveSettings(context, id, { sesh: initial });
+    await openChat(page, id);
+    const composer = page.getByRole('textbox', { name: 'Message', exact: true });
+    await composer.fill('Still here');
+    const call = {
+      audio: { sessionId: 'legacy', trackName: 'voice' },
+      video: { sessionId: 'legacy', trackName: 'camera' },
+      muted: false,
+    };
+    const members = initial.room.members.map((person) => ({ ...person, call }));
+    await saveSettings(context, id, {
+      [key]: { code: initial.membership.code, memberId: 'm1' },
+      [pairing]: { origin: fixtureOrigin(), calls: false },
+      sesh: { ...initial, room: { ...initial.room, rev: 2, members } },
+    });
+    await saveSettings(context, id, { [pairing]: { origin: fixtureOrigin(), calls: true } });
+    await expect(composer).toHaveValue('Still here');
+    const expectTextOnly = async () => {
+      await expect(composer).toBeVisible();
+      await expect(
+        page.locator('iframe, video, audio, .call-region, .incoming-call, .join-actions'),
+      ).toHaveCount(0);
+      await expect(page.locator('body')).not.toContainText(
+        /join voice|join video|is calling|in a call/i,
+      );
+    };
+    await expectTextOnly();
+    await page.reload();
+    await placeChat(page);
+    await expectTextOnly();
+    for (const surface of ['sidebar', 'popup']) {
+      if (surface === 'popup') await openPopup(page, id);
+      await page.getByRole('button', { name: /View Alex/ }).click();
+      const profile = page.getByRole('dialog', { name: /Alex/ });
+      await expect(profile).toContainText('Watching with you');
+      await expect(profile.getByRole('slider')).toHaveCount(0);
+      await expect(profile).not.toContainText(/microphone|camera|voice|call/i);
+      await profile.getByRole('button', { name: 'Remove from sesh' }).click();
+      await expect(profile).toContainText('Remove Alex from this sesh?');
+      await profile.getByRole('button', { name: 'Keep in sesh' }).click();
+      await profile.getByRole('button', { name: 'Close' }).click();
+    }
+  });
+});
+
 test('a full room keeps chat usable and every profile reachable', async () => {
   await withExtension(async (context, id) => {
     const fixture = sesh('m1');
     const members = Array.from({ length: 10 }, (_, i) => ({
       ...member(`m${i + 1}`, `Viewer ${i + 1} with a long name`),
       dropped: i === 4,
+      call: i === 9 ? { muted: true, audio: null, video: null } : null,
     }));
     const room = { ...fixture.room, members, playerLimit: 10 };
     await saveSettings(context, id, { sesh: { ...fixture, room } });
@@ -144,6 +202,8 @@ test('a full room keeps chat usable and every profile reachable', async () => {
     await expect(people.getByRole('listitem')).toHaveCount(10);
     await expect(people.getByText('Away · spot held')).toBeVisible();
     const last = people.getByRole('button', { name: /Viewer 10/ });
+    await expect(last).toContainText('Watching');
+    await expect(people.locator('.call')).toHaveCount(0);
     await last.scrollIntoViewIfNeeded();
     await expect(last).toBeInViewport();
     const close = people.getByRole('button', { name: 'Close' });

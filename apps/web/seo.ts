@@ -180,11 +180,11 @@ export function seoPlugin(
   return {
     name: 'watchsesh-seo',
     transformIndexHtml(html, { path, originalUrl }) {
-      // The embedded demo frames already declare their own titles and noindex.
+      // The demo chat frame declares its own title and noindex.
       if (path.startsWith('/demo/')) return html;
-      // Do not describe Worker credentials or optional calls as Railway features.
+      // Keep this host’s privacy notice, including links within a paragraph.
       html = html.replace(
-        /<(p|span)\s+data-(standard|railway)(?:="")?\s*>([^<]*)<\/\1\s*>/g,
+        /<(p|span)\s+data-(standard|railway)(?:="")?\s*>([\s\S]*?)<\/\1\s*>/g,
         (_, tag, provider, body) =>
           (provider === 'railway') === !!railwayRevision
             ? '<' + tag + '>' + body + '</' + tag + '>'

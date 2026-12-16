@@ -580,56 +580,45 @@ test('returning guest opens an invitation without forwarding an old personal cre
   expect(accessRequests).toEqual([]);
 });
 
-test('owners see the current provider and calling policy before changing it', async ({ page }) => {
-  // Exercise every owner UI state without requiring a paid provider or credentials.
-  let ready = false;
+test('the dashboard only manages rooms, even on an older host in maintenance', async ({ page }) => {
+  const writes: string[] = [];
   let mode = 'private';
   let enabled = false;
-  const changes: unknown[] = [];
-  let conflict = false;
   await page.route('**/api/admin/access', async (route) => {
-    if (route.request().method() === 'POST') {
-      const command = route.request().postDataJSON();
-      changes.push(command);
-      if (conflict) {
-        mode = 'maintenance';
-        return route.fulfill({ status: 409 });
-      }
-      enabled = command.enabled;
+    if (route.request().method() !== 'GET') {
+      writes.push(route.request().method());
+      return route.fulfill({ status: 409 });
     }
     await route.fulfill({
-      json: { policy: { mode, callsEnabled: enabled }, callProviderReady: ready },
+      json: { policy: { mode, callsEnabled: enabled }, callProviderReady: true },
     });
   });
-  async function unlock() {
-    await page.goto('/owner');
+  await page.goto('/owner');
+  for (const [nextMode, callsEnabled] of [
+    ['private', false],
+    ['private', true],
+    ['maintenance', true],
+  ] as const) {
+    mode = nextMode;
+    enabled = callsEnabled;
     await page.getByLabel('Owner key').fill('x'.repeat(32));
     await page.getByRole('button', { name: 'Unlock' }).click();
-    await expect(page.locator('#owner-tools')).toBeVisible();
+    const tools = page.locator('#owner-tools');
+    await expect(tools).toBeVisible();
+    await expect(tools.locator('button')).toHaveCount(2);
+    await expect(tools).not.toContainText(/calls?|voice|microphone|camera/i);
+    const create = tools.getByRole('button', { name: 'Create a room' });
+    if (mode === 'maintenance') {
+      await expect(create).toBeDisabled();
+      await expect(tools).toContainText('maintenance');
+    } else await expect(create).toBeEnabled();
+    await tools.getByRole('button', { name: 'Lock owner settings' }).click();
+    await expect(page.getByLabel('Owner key')).toHaveValue('');
   }
-  await unlock();
-  await expect(page.locator('#owner-calls-help')).toContainText('configure Cloudflare Realtime');
-  const toggle = page.locator('#owner-calls-toggle');
-  await expect(toggle).toBeHidden();
-  ready = true;
-  await unlock();
-  await expect(toggle).toHaveText('Enable calls');
-  await toggle.click();
-  await expect(toggle).toHaveText('Disable calls');
-  await toggle.click();
-  await expect(toggle).toHaveText('Enable calls');
-  expect(changes).toEqual([
-    { do: 'setCalls', enabled: true },
-    { do: 'setCalls', enabled: false },
-  ]);
-  conflict = true;
-  await toggle.click();
-  await expect(toggle).toBeDisabled();
-  await expect(page.locator('#owner-calls-help')).toContainText('maintenance');
-  await expect(page.locator('#owner-status')).toContainText('Settings changed');
+  expect(writes).toEqual([]);
 });
 
-test('an owner toggle updates the calling capability of its own server', async ({
+test('opening the host dashboard leaves the server policy and other hosts unchanged', async ({
   page,
   request,
 }) => {
@@ -639,21 +628,81 @@ test('an owner toggle updates the calling capability of its own server', async (
   const other = new URL(url!);
   if (!['localhost', '127.0.0.1'].includes(other.hostname) || other.origin === base.origin)
     throw new Error('Requires a separate isolated loopback provider fixture.');
-  await page.goto(new URL('/owner', other).href);
-  await expect(page.locator('#owner-site')).toHaveText(other.host);
-  await page.getByLabel('Owner key').fill(owner!);
-  await page.getByRole('button', { name: 'Unlock' }).click();
-  const toggle = page.locator('#owner-calls-toggle');
-  await expect(toggle).toHaveText('Enable calls');
-  await toggle.click();
-  await expect(toggle).toHaveText('Disable calls');
   const capabilities = async (host: URL) =>
     (await (await request.get(new URL('/api/instance', host).href)).json()).calls;
-  expect(await capabilities(other)).toBe(true);
-  expect(await capabilities(base)).toBe(false);
-  await toggle.click();
-  await expect(toggle).toHaveText('Enable calls');
+  const setLegacyPolicy = async (enabled: boolean) => {
+    const response = await request.post(new URL('/api/admin/access', other).href, {
+      headers: { Authorization: 'Bearer ' + owner },
+      data: { do: 'setCalls', enabled },
+      maxRedirects: 0,
+    });
+    expect(response.ok()).toBe(true);
+  };
   expect(await capabilities(other)).toBe(false);
+  try {
+    await setLegacyPolicy(true);
+    expect(await capabilities(other)).toBe(true);
+    await page.goto(new URL('/owner', other).href);
+    await expect(page.locator('#owner-site')).toHaveText(other.host);
+    await page.getByLabel('Owner key').fill(owner!);
+    await page.getByRole('button', { name: 'Unlock' }).click();
+    await expect(page.getByRole('button', { name: 'Create a room' })).toBeEnabled();
+    await expect(page.locator('#owner-calls-toggle, #owner-legacy-calls')).toHaveCount(0);
+    await page.getByRole('button', { name: 'Lock owner settings' }).click();
+    expect(await capabilities(other)).toBe(true);
+    expect(await capabilities(base)).toBe(false);
+  } finally {
+    await setLegacyPolicy(false);
+  }
+  expect(await capabilities(other)).toBe(false);
+});
+
+test('help covers the current room, chat and playback experience', async ({ page }) => {
+  await page.goto('/errors');
+  const lookup = page.getByRole('searchbox', { name: 'Error code' });
+  const entries = page.locator('#errors-list');
+  const empty = page.locator('#errors-empty');
+  await expect(entries.locator('#N02')).toBeVisible();
+  await expect(entries.locator('#J14')).toContainText('The host removed you');
+  await expect(entries.locator('[data-code^="C"]')).toHaveCount(0);
+  await expect(entries).not.toContainText(/voice|microphone|camera|\bcalls?\b/i);
+
+  for (const input of ['c03', 'C12', 'C99']) {
+    await lookup.fill(input);
+    await expect(empty).toBeVisible();
+    await expect(entries.locator('.error-entry:visible')).toHaveCount(0);
+  }
+  await page.goto('/errors#c03');
+  await expect(lookup).toHaveValue('C03');
+  await expect(empty).toBeVisible();
+  await expect(page.locator('#errors')).not.toContainText(/older version|current extension/i);
+  await page.goto('/errors#N02');
+  await expect(empty).toBeHidden();
+  await expect(entries.locator('#N02')).toBeVisible();
+  await expect(entries.locator('.error-entry:visible')).toHaveCount(1);
+  await lookup.fill('');
+  await expect(entries.locator('#E04')).toBeVisible();
+});
+
+test('privacy covers current chat without retired support links or files', async ({
+  page,
+  request,
+}) => {
+  await page.goto('/privacy');
+  const privacy = page.locator('#privacy');
+  await expect(privacy).toContainText('Demo messages stay in this tab');
+  await expect(privacy).toContainText('The host’s server can read it.');
+  await expect(privacy).not.toContainText(
+    /microphone|camera|voice|video calls?|joining a call|older extensions/i,
+  );
+  await expect(page.locator('a[href="/older-versions.txt"]')).toHaveCount(0);
+  // This build serves the homepage for missing assets. The removed file must
+  // behave exactly like an unknown path, never as a plain-text download.
+  const removed = await request.get('/older-versions.txt');
+  const missing = await request.get('/unknown-notice.txt');
+  expect(removed.status()).toBe(missing.status());
+  expect(removed.headers()['content-type']).toContain('text/html');
+  expect(await removed.text()).toBe(await missing.text());
 });
 
 test('primary action text meets the contrast target in both themes', async ({ page }) => {

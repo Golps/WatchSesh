@@ -11,10 +11,6 @@ export function initOwner(start: (issueRoom: IssueRoom) => void, startOnUnlock: 
   const create = byId<HTMLButtonElement>('owner-create');
   const status = byId('owner-status');
   const controls = byId('owner-tools');
-  const callToggle = byId<HTMLButtonElement>('owner-calls-toggle');
-  const callHelp = byId('owner-calls-help');
-  let canChangeCalls = false;
-  let callsEnabled = false;
   let key = '';
   let generation = 0;
   let busy = false;
@@ -23,16 +19,14 @@ export function initOwner(start: (issueRoom: IssueRoom) => void, startOnUnlock: 
     generation++;
     key = keyInput.value = '';
     status.textContent = '';
-    canChangeCalls = callsEnabled = false;
-    callToggle.disabled = true;
     controls.hidden = true;
     auth.hidden = false;
   }
-  function run(form: HTMLElement, work: (isCurrent: () => boolean) => Promise<void>) {
+  function runUnlock(work: (isCurrent: () => boolean) => Promise<void>) {
     if (busy) return;
     const epoch = generation;
     const current = () => epoch === generation;
-    const button = form instanceof HTMLButtonElement ? form : form.querySelector('button')!;
+    const button = auth.querySelector('button')!;
     busy = button.disabled = true;
     status.textContent = '';
     void work(current)
@@ -42,10 +36,10 @@ export function initOwner(start: (issueRoom: IssueRoom) => void, startOnUnlock: 
       })
       .finally(() => {
         busy = false;
-        button.disabled = button === callToggle && !canChangeCalls;
+        button.disabled = false;
       });
   }
-  async function request(body?: object) {
+  async function request(body?: { do: 'createRoom' }) {
     let response: Response;
     try {
       const epoch = generation;
@@ -76,33 +70,12 @@ export function initOwner(start: (issueRoom: IssueRoom) => void, startOnUnlock: 
           ? 'Check SERVICE_ADMIN_KEY in your WatchSesh service’s Variables on Railway.'
           : 'Check your owner key. To reset it, edit the SERVICE_ADMIN_KEY secret in your Worker’s settings and deploy.',
       );
-    if (response.status === 409)
-      throw new Error('Settings changed while saving. Check the current setting.');
     if (!response.ok) throw new Error('Couldn’t complete that request. Try again.');
     return response.json();
-  }
-  function displayCalls(info: { policy?: unknown; callProviderReady?: boolean }) {
-    const policy = servicePolicySchema.safeParse(info.policy);
-    const ready = !__RAILWAY__ && info.callProviderReady === true;
-    callsEnabled = policy.success && policy.data.callsEnabled;
-    canChangeCalls = ready && policy.success && policy.data.mode === 'private';
-    callToggle.disabled = !canChangeCalls;
-    callToggle.hidden = !ready;
-    callToggle.textContent = callsEnabled ? 'Disable calls' : 'Enable calls';
-    callHelp.textContent = __RAILWAY__
-      ? 'Voice and video calls are unavailable on this Railway site. Playback and text chat work on their own.'
-      : policy.success && policy.data.mode === 'maintenance'
-        ? 'Calling settings are paused while this server is in maintenance.'
-        : !ready
-          ? 'To add calls, configure Cloudflare Realtime, TURN, and usage reporting in your Worker. Playback and text chat work on their own.'
-          : callsEnabled
-            ? 'Members can start voice and video calls in their rooms.'
-            : 'Calling is off. Enable it to let members start a call using your Cloudflare allowance.';
   }
   async function refresh(current: () => boolean) {
     const info = await request();
     if (!current()) return;
-    displayCalls(info);
     const policy = servicePolicySchema.safeParse(info.policy);
     create.disabled = !policy.success || policy.data.mode === 'maintenance';
     byId('owner-rooms-help').textContent = create.disabled
@@ -120,7 +93,7 @@ export function initOwner(start: (issueRoom: IssueRoom) => void, startOnUnlock: 
   create.addEventListener('click', () => start(issueRoom));
   auth.addEventListener('submit', (event) => {
     event.preventDefault();
-    run(auth, async (current) => {
+    runUnlock(async (current) => {
       key = keyInput.value.trim();
       keyInput.value = '';
       try {
@@ -140,22 +113,6 @@ export function initOwner(start: (issueRoom: IssueRoom) => void, startOnUnlock: 
       controls.hidden = false;
       if (startOnUnlock && !create.disabled) start(issueRoom);
       else create.focus();
-    });
-  });
-  callToggle.addEventListener('click', () => {
-    if (!canChangeCalls) return;
-    const next = !callsEnabled;
-    run(callToggle, async (current) => {
-      const latest = await request();
-      if (!current()) return;
-      displayCalls(latest);
-      if (!canChangeCalls || next === callsEnabled) return;
-      callToggle.disabled = true;
-      try {
-        await request({ do: 'setCalls', enabled: next });
-      } finally {
-        if (current()) await refresh(current);
-      }
     });
   });
   byId('lock-owner').addEventListener('click', () => {

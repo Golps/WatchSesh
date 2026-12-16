@@ -25,7 +25,7 @@ Current player DOM was inspected at a public Blender video in standard/theater/f
 
 Before promoting this build, verify on installed Safari and Chrome (Firefox after):
 
-1. Start/join from YouTube and from the website; link opens the correct service, browser check loads, profile/theme/chat/calls work.
+1. Start/join from YouTube and from the website; link opens the correct service, browser check loads, profile, theme and text chat work.
 2. Two actual viewers: play/pause, forward/back seek, different buffers, hidden tabs, reconnect and host-only permissions.
 3. Different ads: preroll/midroll, skipped/completed ad, post-ad content load, no ad clock or ad commands reaching the room.
 4. Native playback speed controls, normal/theater/fullscreen and resize/scroll, recommendations and next-video navigation. Native captions/settings/transport must remain visible beside the chat.
@@ -36,7 +36,7 @@ Record the browser, plan combination and result when checking real ad inventory,
 
 ## Earlier preview findings
 
-The installed Safari user test found real overlap, dead start-button clicks, oversized launcher and asymmetric hover behavior that the earlier simplified fixture did not expose. Previous fixture acceptance must not be treated as installed-browser validation. The chat frame was in the player's z-index/overflow context; it now mounts in a top-level isolated, pointer-transparent host with an explicitly interactive iframe. The native launcher replaces the iframe launcher on YouTube only; page code can request chat presentation, never room/playback/call actions. Tests cover native button placement, opening, drag suppression/persistence and delegated opacity. Live YouTube DOM and CSS were inspected, but only the in-app browser is exposed; installed Safari playback/calls remain unverified.
+The installed Safari user test found real overlap, dead start-button clicks, oversized launcher and asymmetric hover behavior that the earlier simplified fixture did not expose. Previous fixture acceptance must not be treated as installed-browser validation. The chat frame was in the player's z-index/overflow context; it now mounts in a top-level isolated, pointer-transparent host with an explicitly interactive iframe. The native launcher replaces the iframe launcher on YouTube only; the page can request that the extension show chat. Room and playback actions stay in the extension. Tests cover native button placement, opening, drag suppression/persistence and delegated opacity. Live YouTube DOM and CSS were inspected, but only the in-app browser is exposed; playback in an installed Safari extension remains unverified.
 
 The early preview used a narrowly scoped response-header rule for the browser check. The current deployed policy should be verified against the repository’s headers before changing that rule.
 

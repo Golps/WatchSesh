@@ -10,15 +10,17 @@ Use [Host your own](https://watchsesh.com/host) to set up **one site for your gr
 
 ## Free plan and limits
 
-[Railway Free](https://docs.railway.com/pricing/free-plan) includes $5 of usage per billing cycle across the workspace. Free allows one project and one volume. CPU, memory, egress and storage all count. Services stop when the allowance runs out until it resets or you upgrade. Free containers may sleep after 5–10 minutes without outbound traffic and use a Railway-generated address. The 30-day trial gives a separate one-time $5 and has different limits. When the trial ends or its $5 runs out, switch to Free on the Plans page and redeploy the existing service. Keep the same volume, site address and key. Never assume that a long session is free.
+[Railway Free](https://docs.railway.com/pricing/free-plan) includes $5 of usage per billing cycle across the workspace. Free allows one project and one volume. CPU, memory, egress and storage all count. Services stop when the allowance runs out until it resets or you upgrade. Free containers may sleep after 5–10 minutes without outbound traffic and use a Railway-generated address. The 30-day trial gives a separate one-time $5 and has different limits. When the trial ends or its $5 runs out, switch to Free on the Plans page and redeploy the existing service. Keep the same volume, site address and key.
 
-The preview supports playback and text chat. Voice and video calls remain off. The demonstration on the public website shows the extension’s optional calling controls. Guests keep using the full invite from the site that issued it. A fresh deployment cannot serve an old site’s room codes.
+Up to 10 people can watch in sync and use text chat. Each room can stay open for [up to 12 hours from creation](../packages/shared/src/room.ts). Each viewer streams the movie directly from their provider.
+
+Guests use the full invite from the site that issued it. A fresh deployment cannot serve an old site’s room codes.
 
 ### If you can’t start a room
 
 Give a sleeping site a moment to wake, then try again. If your dashboard still won’t open or your room won’t start, [check Railway usage](https://railway.com/workspace/usage) in the workspace that hosts your site. Check that the service is running before trying again. Keep your existing project and volume.
 
-Extension 1.5.1 can show this link on a paired Railway dashboard when a request fails. It cannot read your balance or tell whether a site has exhausted its allowance. If the browser shows its own network error page, the extension can’t display the hint there.
+Extension 1.5.1 and later can show this link on a paired Railway dashboard when a request fails. It cannot read your balance or tell whether a site has exhausted its allowance. If the browser shows its own network error page, the extension can’t display the hint there.
 
 ## What the preview covers
 
@@ -63,4 +65,4 @@ Use the [composer settings](../deploy/railway/template-spec.json) as a checklist
 
 Keep the previous website artifact, ZIP checksums, deployment ID and template revision. If a new-host check fails, withhold the entry point or restore the previous verified site. Keep existing rooms reachable and preserve the serving API and release metadata together. For an existing Railway host, stop the sole writer, verify a restorable backup, and restore the previous compatible image with the same volume, address and key. Recheck readiness, unlock and a still-valid invitation. Never restore a database over an active writer.
 
-No room data moves between providers. Existing Cloudflare installations keep their host origins, invitations, optional calls and storage. WatchSesh does not control other people’s `workers.dev` addresses. Do not redirect their invites, change DNS or replace an active site with a static build. Any future retirement needs separate authorization, a way to stop new room creation without closing current rooms, expiry of outstanding grants and rooms, and a tested rollback. Maintenance mode closes rooms and is unsuitable for draining.
+No room data moves between providers. Existing Cloudflare installations keep their host origins, invitations, storage and settings. WatchSesh does not control other people’s `workers.dev` addresses. Do not redirect their invites, change DNS or replace an active site with a static build. Any future retirement needs separate authorization, a way to stop new room creation without closing current rooms, expiry of outstanding grants and rooms, and a tested rollback. Maintenance mode closes rooms and is unsuitable for draining.

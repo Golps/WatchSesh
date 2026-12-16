@@ -1,3 +1,9 @@
+# WatchSesh 1.5.2 · Text chat beside the movie
+
+- The extension and [demo](https://watchsesh.com/#inside) show synced playback, text messages, replies and profile pictures. The host dashboard focuses on creating a room.
+- Existing invites still work. The update keeps your paired host and room. The player tab may reload.
+- [Update a ZIP installation](self-hosting.md#install-the-extension) to get the new interface. Existing installs and independent servers keep their own versions.
+
 # WatchSesh 1.5.1 · A shorter setup guide
 
 - The homepage gives each sentence its own line on phones. **Host your own** keeps the Railway account requirement up front. Open **Setup guide** to see one illustrated step at a time or expand **Free plan and limits**.

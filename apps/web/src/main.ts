@@ -11,6 +11,7 @@ import {
   servicePage,
   toneFor as toneIndex,
   toUserError,
+  userError,
   WatchSeshError,
   type ChatLine,
   type ErrorCode,
@@ -83,8 +84,7 @@ if (botsStage) {
   visible.observe(botsStage);
 }
 
-// The sesh demo loads as it nears the screen: it runs the extension's chat and call
-// in frames, with prerecorded video.
+// Load the movie and the extension’s chat frame as the demo nears the screen.
 const demo = document.querySelector<HTMLElement>('.demo');
 if (demo) {
   const near = new IntersectionObserver(
@@ -702,7 +702,7 @@ function showEnded(code: ErrorCode): void {
       ? 'Rooms close when they’ve been idle for a while, so this invite no longer works. Start a new room and send a fresh link.'
       : kind === 'full'
         ? 'This room has reached its limit. Try again when someone leaves.'
-        : `${ERRORS[code].message} Reopen your invite link or ask your host for a new one.`;
+        : `${userError(code).message} Reopen your invite link or ask your host for a new one.`;
   const help = element<HTMLAnchorElement>('ended-code');
   help.href = '/errors#' + code;
   help.textContent = 'Get help with this room';
@@ -1491,11 +1491,10 @@ function filterErrorCodes(): void {
   element('errors-empty').hidden = shown > 0;
 }
 input('errors-filter').addEventListener('input', filterErrorCodes);
-/** `/errors#C08` opens the page showing just that code. */
+/** `/errors#N02` opens the page showing just that code. */
 function filterErrorCodesFromHash(): void {
   const requested = location.hash.slice(1).toUpperCase();
-  if (!(requested in ERRORS)) return;
-  input('errors-filter').value = requested;
+  input('errors-filter').value = /^[A-Z]\d{2}$/.test(requested) ? requested : '';
   filterErrorCodes();
 }
 
@@ -1639,7 +1638,7 @@ if (extensionGuests) {
   element('extension-answer').textContent =
     'Yes. Join and chat with the extension in Chrome, Edge, Firefox or Safari on a computer. On a phone, copy your invite to open it on your computer.';
   element('room-size-answer').textContent =
-    'Up to 10 people can watch together, including the host. If calls are enabled, you can hear everyone and see up to four cameras per page.';
+    'Up to 10 people can watch together, including the host. The Railway preview supports synced playback and text chat.';
   element('lobby-help').hidden = true;
 } else {
   element('hero-join').closest<HTMLElement>('.hero-cta')!.hidden = false;

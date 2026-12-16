@@ -20,7 +20,6 @@ export const ERROR_AREAS = {
   J: 'Joining and seshes',
   N: 'Connection',
   P: 'Video and the player',
-  C: 'Voice and video',
   E: 'Extension and browser',
   S: 'Something unexpected',
 } as const;
@@ -88,7 +87,7 @@ export const ERRORS = {
   },
   J14: {
     message: 'The host removed you from this sesh.',
-    cause: 'The host ended your membership and call access.',
+    cause: 'Your seat in this room has been released.',
     fix: 'Ask the host before joining again.',
   },
   J15: {
@@ -171,70 +170,9 @@ export const ERRORS = {
     cause: 'The tab connected to this sesh went to another site.',
     fix: 'Go back to your video service in that tab to keep watching together.',
   },
-  C01: {
-    message: "Voice and video aren't available.",
-    cause: "This WatchSesh server isn't set up for calls.",
-    fix: 'Chat still works.',
-  },
-  C02: {
-    message: 'Voice and video are at capacity right now.',
-    cause: 'WatchSesh has reached its limit for calls, or can’t check it at the moment.',
-    fix: 'Chat and syncing still work. Calls come back on their own soon.',
-  },
-  C03: {
-    message: "WatchSesh can't use your microphone.",
-    cause: 'The browser blocked the microphone or camera for WatchSesh.',
-    fix: "Allow the microphone (and camera) for WatchSesh in your browser's site settings, then try again.",
-  },
-  C04: {
-    message: "Couldn't find a microphone or camera.",
-    cause: 'The browser found no microphone, or no camera for a video call.',
-    fix: 'Connect one, or check that another app is not using it.',
-  },
-  C05: {
-    message: 'Your microphone stopped working.',
-    cause: 'The microphone was unplugged or taken over by another app.',
-    fix: 'Reconnect it and choose Retry microphone.',
-  },
-  C06: {
-    message: "Couldn't reach the call service.",
-    cause: "Cloudflare's call service didn't answer.",
-    fix: 'Try joining the call again in a moment.',
-  },
-  C07: {
-    message: 'Too many call reconnects.',
-    cause: 'This browser rejoined the call more times than a sesh allows.',
-    fix: 'Leave the sesh and join it again.',
-  },
-  C08: {
-    message: 'Call connection dropped. Reconnecting…',
-    cause: 'The connection to the call service was interrupted.',
-    fix: 'Nothing to do. It reconnects on its own.',
-  },
-  C09: {
-    message: 'Join the sesh before joining the call.',
-    cause: 'The call was opened without a current sesh membership.',
-    fix: 'Join the sesh again, then join the call.',
-  },
-  C10: {
-    message: 'This call belongs to someone else.',
-    cause: 'This browser tried to change a call connection that another person opened.',
-    fix: 'Leave the call and join it again.',
-  },
-  C11: {
-    message: 'Video is at capacity right now. Voice works.',
-    cause: 'WatchSesh has reached its limit for video in calls.',
-    fix: 'Keep talking with voice. Video comes back on its own soon.',
-  },
-  C12: {
-    message: 'Calls are paused right now.',
-    cause: 'Voice and video are temporarily disabled by the service owner.',
-    fix: 'Keep watching and chatting. Try the call again later.',
-  },
   E01: {
     message: "This page can't control WatchSesh.",
-    cause:
-      "The extension only takes commands from your connected WatchSesh site, or the call came from a page that isn't WatchSesh.",
+    cause: 'The extension only accepts requests from your connected WatchSesh site.',
     fix: 'Open your connected site, and make sure the extension is the latest version.',
   },
   E02: {
@@ -275,12 +213,33 @@ export const ERRORS = {
   },
 } as const satisfies Record<`${keyof typeof ERROR_AREAS}${number}`, ErrorEntry>;
 
-export type ErrorCode = keyof typeof ERRORS;
+// Preserve the full wire vocabulary. Only entries in ERRORS belong in help.
+const reservedCodes = [
+  'C01',
+  'C02',
+  'C03',
+  'C04',
+  'C05',
+  'C06',
+  'C07',
+  'C08',
+  'C09',
+  'C10',
+  'C11',
+  'C12',
+] as const;
+export type ErrorCode = keyof typeof ERRORS | (typeof reservedCodes)[number];
 
-export const ERROR_CODES = Object.keys(ERRORS) as [ErrorCode, ...ErrorCode[]];
+const helpCodes = Object.keys(ERRORS) as (keyof typeof ERRORS)[];
+export const ERROR_CODES = [...helpCodes, ...reservedCodes];
+const knownCodes = new Set<string>(ERROR_CODES);
+
+export function hasHelp(code: ErrorCode): code is keyof typeof ERRORS {
+  return Object.hasOwn(ERRORS, code);
+}
 
 export function isErrorCode(value: unknown): value is ErrorCode {
-  return typeof value === 'string' && Object.hasOwn(ERRORS, value);
+  return typeof value === 'string' && knownCodes.has(value);
 }
 
 /**
@@ -291,7 +250,7 @@ export class WatchSeshError extends Error {
   readonly code: ErrorCode;
 
   constructor(code: ErrorCode, options?: ErrorOptions) {
-    super(ERRORS[code].message, options);
+    super(userError(code).message, options);
     this.name = 'WatchSeshError';
     this.code = code;
   }
@@ -300,7 +259,7 @@ export class WatchSeshError extends Error {
 export type UserError = { readonly code: ErrorCode; readonly message: string };
 
 export function userError(code: ErrorCode): UserError {
-  return { code, message: ERRORS[code].message };
+  return { code, message: hasHelp(code) ? ERRORS[code].message : ERRORS.S01.message };
 }
 
 /**

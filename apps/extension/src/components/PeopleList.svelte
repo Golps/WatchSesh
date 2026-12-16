@@ -1,6 +1,5 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { Mic, MicOff, Video } from '@lucide/svelte';
   import type { MemberView } from '@watchsesh/shared';
   import { onBackdrop, openModal } from '../utils/dialog';
   import { rise, sink } from '../utils/motion';
@@ -16,7 +15,6 @@
     if (member.wait === 'ad') return 'Ad break';
     if (member.wait === 'buffering') return 'Buffering';
     if (member.behind) return 'Catching up';
-    if (member.call) return `In the ${member.call.video ? 'video' : 'voice'} call`;
     return 'Watching';
   }
 </script>
@@ -32,7 +30,6 @@
             <strong title={member.name}>{member.name}{member.id === me ? ' (you)' : ''}</strong>
             <small>{member.id === hostId ? 'Host · ' : ''}{status(member)}</small>
           </span>
-          {#if member.call}<span class="call" aria-hidden="true">{#if member.call.video}<Video size={14} />{:else if member.call.muted}<MicOff size={14} />{:else}<Mic size={14} />{/if}</span>{/if}
         </button>
       </li>
     {/each}
@@ -75,7 +72,6 @@
   .who { display: grid; grid-template-columns: minmax(0, 1fr); flex: 1; min-width: 0; }
   .who strong { overflow: hidden; font-weight: 700; text-overflow: ellipsis; white-space: nowrap; }
   .who small { color: var(--muted); font-size: 12px; }
-  .call { display: inline-flex; color: var(--success); }
   .close { flex: none; width: 100%; margin-top: 14px; padding: 9px 12px; border-radius: 12px; font: 700 14px var(--font-body); }
   @media (prefers-reduced-motion: reduce) { .row:active { scale: 1; } }
 </style>

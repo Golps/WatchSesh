@@ -8,12 +8,6 @@ html[data-phone] .panel.docked {
 html[data-phone] .resize-handle {
   display: none;
 }
-html[data-phone] .panel .call-region {
-  max-height: none;
-  overflow: clip;
-  overscroll-behavior: auto;
-  transition: none;
-}
 /* Present the two most recent entries. The full conversation stays in the
    mounted extension, and is available again when the layout widens. */
 html[data-phone] .panel .messages {

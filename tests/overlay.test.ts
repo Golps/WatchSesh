@@ -415,10 +415,7 @@ for (const kind of ['start', 'launcher'] as const) {
     assert.match(h.frame.style.cssText, /width: 1px/);
     assert.match(h.frame.style.cssText, /opacity: 0/);
     assert.match(h.frame.style.cssText, /pointer-events: none/);
-    assert.deepEqual(
-      { ...h.button?.view },
-      kind === 'launcher' ? { kind, unread: 3, incomingCall: false } : { kind },
-    );
+    assert.deepEqual({ ...h.button?.view }, kind === 'launcher' ? { kind, unread: 3 } : { kind });
     assert.equal(h.button?.ready, true);
     h.pressButton();
     const placed = h.placements.at(-1) as { revealStart?: boolean; revealChat?: boolean };
@@ -429,11 +426,11 @@ for (const kind of ['start', 'launcher'] as const) {
   });
 }
 
-test('an incoming call is shown on the chat button', () => {
+test('old call metadata cannot replace the unread chat count', () => {
   const h = overlay();
   h.mount();
-  h.layout({ kind: 'launcher', unread: 0, incomingCall: true });
-  assert.deepEqual({ ...h.button?.view }, { kind: 'launcher', unread: 0, incomingCall: true });
+  h.layout({ kind: 'launcher', unread: 3, incomingCall: true });
+  assert.deepEqual({ ...h.button?.view }, { kind: 'launcher', unread: 3 });
   h.invalidate();
 });
 
@@ -618,15 +615,14 @@ test('a refused play shows a hint over the video that lets clicks through to it'
   h.invalidate();
 });
 
-test('legacy fullscreen keeps chat interactive and defers the return move during a call', () => {
+test('legacy fullscreen restores chat even if an older frame reports an active call', () => {
   const h = overlay();
   h.mount();
   h.layout({ kind: 'launcher', calling: true });
   h.fullscreen('player');
   assert.equal(h.reloads.length, 1);
   h.fullscreen(null);
-  assert.equal(h.reloads.length, 1, 'exiting fullscreen need not reload the call');
-  h.layout({ kind: 'launcher', calling: false });
+  assert.equal(h.reloads.length, 2);
   assert.equal((h.reloads.at(-1) as { name: string }).name, 'body');
   h.invalidate();
 });

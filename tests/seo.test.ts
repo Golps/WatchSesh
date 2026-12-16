@@ -8,14 +8,14 @@ const html =
 const headers =
   '/*\n  X-Content-Type-Options: nosniff\n/check\n  Content-Type: text/html; charset=utf-8\n  Content-Disposition: inline\n';
 
-test('demo frames retain their own titles and noindex directive', async () => {
+test('the demo chat frame keeps its own title and noindex directive', async () => {
   const transform = seoPlugin('https://watch.example').transformIndexHtml;
   assert.ok(typeof transform === 'function');
-  for (const name of ['chat', 'call']) {
-    const path = `/demo/${name}.html`;
-    const frame = `<head><meta name="robots" content="noindex" /><title>${name}</title></head>`;
-    assert.equal(await transform(frame, { path, filename: path }), frame);
-  }
+  const path = '/demo/chat.html';
+  const frame = readFileSync(new URL('../apps/web/demo/chat.html', import.meta.url), 'utf8');
+  assert.match(frame, /name="robots" content="noindex"/);
+  assert.match(frame, /<title>WatchSesh chat<\/title>/);
+  assert.equal(await transform(frame, { path, filename: path }), frame);
   const homepage = await transform(html, { path: '/index.html', filename: 'index.html' });
   assert.ok(typeof homepage === 'string');
   assert.ok(homepage.includes('<title>WatchSesh — Movie night. From anywhere.</title>'));
@@ -129,6 +129,11 @@ test('the public hosting page never links to a speculative template or offers br
       /id="host-description">You’ll need a Railway account for this preview\.<\/p>/,
     );
     assert.match(page, /On Cloudflare, the key/);
+    assert.doesNotMatch(page, /older-versions\.txt|errors-older|older extensions/i);
+    assert.doesNotMatch(
+      page,
+      /owner-calls|enable calls|voice and video|join voice|camera and microphone/i,
+    );
     assert.doesNotMatch(page, /runs in its host’s Railway account|data-railway|data-standard/);
     assert.match(page, /Railway account/);
     assert.match(page, /id="direct-limits">[\s\S]*?\$5/);
@@ -161,8 +166,15 @@ test('the built Railway variant is a host, with both entry points and no provisi
   const built = await transform(markup, { path: '/index.html', filename: 'index.html' });
   assert.ok(typeof built === 'string');
   assert.match(built, /This site runs in its host’s Railway account/);
-  assert.match(built, /Voice and video calling are unavailable here/);
-  assert.doesNotMatch(built, /Cloudflare|command-line helper|data-standard|data-railway/);
+  assert.match(built, /Demo messages stay in this tab/);
+  assert.doesNotMatch(
+    built,
+    /owner-calls|enable calls|voice and video|join voice|camera and microphone/i,
+  );
+  assert.doesNotMatch(
+    built,
+    /Cloudflare|command-line helper|data-standard|data-railway|older-versions\.txt/,
+  );
   const host = renderSeo(built, '/host', false, '').match(
     /<section id="host"[\s\S]*?<\/section>/,
   )?.[0];
@@ -223,4 +235,25 @@ test('the legacy Cloudflare release and account-scope warnings stay pinned for e
   assert.match(guide, /every Worker in that account/);
   assert.match(guide, /GitHub or GitLab/);
   assert.match(guide, /## Manual deployment and local development/);
+});
+
+test('current privacy, release and help docs describe the current product', () => {
+  for (const path of [
+    'README.md',
+    'PRIVACY.md',
+    'docs/reliability.md',
+    'docs/session-quality.md',
+    'docs/youtube.md',
+    'docs/railway.md',
+    'docs/self-hosting.md',
+    'docs/release-notes.md',
+  ]) {
+    const doc = readFileSync(new URL('../' + path, import.meta.url), 'utf8');
+    const current = path === 'docs/release-notes.md' ? doc.split('\n# WatchSesh ')[0] : doc;
+    assert.doesNotMatch(
+      current,
+      /older-versions\.txt|compatibility-for-server-operators|microphone|voice (?:and|or) video|video calls?|legacy-calls|call access|setCalls/i,
+      path,
+    );
+  }
 });

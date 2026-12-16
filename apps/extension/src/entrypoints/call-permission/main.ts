@@ -1,7 +1,6 @@
 // oxlint-disable-next-line import/no-unassigned-import
 import '../../styles/theme.css';
 import { browser } from 'wxt/browser';
-import { ERRORS } from '@watchsesh/shared';
 import { holdPresses } from '@watchsesh/shared/press';
 import { initTheme } from '../../styles/theme.svelte';
 
@@ -28,7 +27,7 @@ async function request(): Promise<void> {
     const tab = await browser.tabs.getCurrent();
     if (tab?.id !== undefined) setTimeout(() => void browser.tabs.remove(tab.id!), 1_200);
   } catch {
-    detail.textContent = `${ERRORS.C03.message} ${ERRORS.C03.fix} (C03)`;
+    detail.textContent = 'Permission was not granted.';
     allow.textContent = 'Try again';
   }
 }

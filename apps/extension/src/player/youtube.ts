@@ -59,7 +59,7 @@ export function youtubeService(reloadHint?: (visible: boolean) => void): PlayerS
     async navigate(mediaId) {
       const app = document.querySelector('ytd-app');
       if (!app || location.hostname !== 'www.youtube.com') return false;
-      // The native router keeps the player page and extension call document
+      // The native router keeps the player page and extension chat document
       // alive. Confirm URL adoption; unsupported layouts use normal navigation.
       app.dispatchEvent(
         new CustomEvent('yt-navigate', {

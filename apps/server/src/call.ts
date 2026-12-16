@@ -1,6 +1,12 @@
 import { SESSION_OWNER_PREFIX } from './call-retirement';
 import { routePartyTracksRequest } from 'partytracks/server';
-import { ERRORS, memberCallSchema, type ErrorCode, type MemberCall } from '@watchsesh/shared';
+import {
+  ERRORS,
+  hasHelp,
+  memberCallSchema,
+  type ErrorCode,
+  type MemberCall,
+} from '@watchsesh/shared';
 
 /**
  * Voice and video run through Cloudflare Realtime SFU. The room is the only
@@ -234,8 +240,25 @@ export function bearerToken(request: Request): string | null {
   return /^Bearer (\S{1,128})$/.exec(request.headers.get('Authorization') ?? '')?.[1] ?? null;
 }
 
+// Preserve the provider endpoint’s response descriptions outside browser bundles.
+const callMessages = {
+  C01: "Voice and video aren't available.",
+  C02: 'Voice and video are at capacity right now.',
+  C03: "WatchSesh can't use your microphone.",
+  C04: "Couldn't find a microphone or camera.",
+  C05: 'Your microphone stopped working.',
+  C06: "Couldn't reach the call service.",
+  C07: 'Too many call reconnects.',
+  C08: 'Call connection dropped. Reconnecting…',
+  C09: 'Join the sesh before joining the call.',
+  C10: 'This call belongs to someone else.',
+  C11: 'Video is at capacity right now. Voice works.',
+  C12: 'Calls are paused right now.',
+} as const satisfies Record<Exclude<ErrorCode, keyof typeof ERRORS>, string>;
+
 // partytracks reads every response as JSON, errors included.
 /** Same shape as Realtime's own errors, with a catalog code the call page shows. */
 export function callError(status: number, code: ErrorCode): Response {
-  return Response.json({ errorCode: code, errorDescription: ERRORS[code].message }, { status });
+  const errorDescription = hasHelp(code) ? ERRORS[code].message : callMessages[code];
+  return Response.json({ errorCode: code, errorDescription }, { status });
 }

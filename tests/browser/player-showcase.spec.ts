@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { withInterruptions, expectNoScenarios } from './showcase-fixture';
+import { withInterruptions, expectNoScenarios, expectChatOnly } from './showcase-fixture';
 
 async function playClip(page: Page): Promise<void> {
   await page.emulateMedia({ reducedMotion: 'no-preference' });
@@ -57,7 +57,7 @@ test.describe('small touch player', () => {
     await playClip(page);
     const chat = page.frameLocator('.demo-chat');
     const input = chat.getByRole('textbox', { name: 'Message', exact: true });
-    await expect(chat.locator('.call-region.ready')).toBeVisible({ timeout: 20_000 });
+    await expectChatOnly(page);
     await expectNoScenarios(page);
     await input.fill('Ready to watch');
     await input.press('Enter');
@@ -81,7 +81,7 @@ test.describe('small touch player', () => {
       await expect
         .poll(() =>
           chat.locator('html').evaluate((root) => {
-            const frames = [root, ...root.querySelectorAll('.messages, .call-region, .panel')];
+            const frames = [root, ...root.querySelectorAll('.messages, .panel')];
             return frames.every(
               (el) =>
                 el.scrollHeight <= el.clientHeight + 1 && el.scrollWidth <= el.clientWidth + 1,

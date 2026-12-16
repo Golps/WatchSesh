@@ -5,7 +5,7 @@ import type { ErrorCode, RoomView, ServiceId } from '@watchsesh/shared';
 export type Membership = {
   readonly code: string;
   readonly memberId: string;
-  /** Reclaims the membership on reconnect; also authorises the call. */
+  /** Reclaims the membership on reconnect. */
   readonly token: string;
 };
 
@@ -24,7 +24,7 @@ export type Rejoin = {
 };
 
 /**
- * Everything the popup, the chat and the call page show, written only by the
+ * Everything the popup and chat show, written only by the
  * background. Kept in extension storage so it survives the service worker
  * being suspended, and so every view updates the moment it changes.
  */

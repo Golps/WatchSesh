@@ -20,6 +20,8 @@ test('the static site has no pairing, owner, admission, rooms or missing downloa
     '/owner',
     '/parties/rooms/ABC234DEFG',
     '/downloads/missing.zip',
+    '/demo/call.html',
+    '/older-versions.txt',
     '/api/setup/start',
   ]) {
     expect((await request.get(url(path))).status(), path).toBe(404);
@@ -181,6 +183,14 @@ test('phone and two-pane visitors see both choices before scrolling and join wit
       await dialog.locator('.railway-limits summary').tap();
       await expect(dialog.locator('#direct-limits')).toBeVisible();
       await expect(dialog.locator('#direct-limits')).toContainText('$5');
+      await expect(dialog.locator('#direct-limits')).toContainText('up to 12 hours');
+      await expect(dialog.locator('#direct-limits')).toContainText(
+        'watch in sync and chat by text',
+      );
+      await expect(dialog).not.toContainText(/voice|video calls?|microphone|camera|call hours/i);
+      await expect(dialog.locator('#direct-limits')).not.toContainText(
+        /monthly (?:watch time|movie hours)|hours? estimate/i,
+      );
       await expect(dialog).toContainText('30-day trial');
       await expect(dialog).toContainText('Services pause');
       await expect(page.locator('#continue-host')).toBeHidden();

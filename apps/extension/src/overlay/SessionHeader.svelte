@@ -190,7 +190,7 @@
 <style>
   * { box-sizing: border-box; margin: 0; }
   button { padding: 0; font: inherit; color: inherit; -webkit-tap-highlight-color: transparent; }
-  header { flex: none; display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; padding: 12px 14px 0 16px; }
+  header { flex: none; display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; padding: 12px 14px 13px 16px; border-bottom: 1px solid var(--line); }
   .top, .people { display: flex; align-items: center; min-width: 0; }
   .top { gap: 6px; }
   .people { gap: 12px; min-height: 38px; }

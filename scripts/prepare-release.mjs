@@ -37,6 +37,31 @@ function checkForRetiredAnalytics(directory) {
       throw new Error('Retired analytics in generated file: ' + file.name);
   }
 }
+// Check all three browser packages, including hosted builds and any stale output.
+function checkTextChat(directory, manifest) {
+  const embedded = manifest.web_accessible_resources.flatMap((entry) =>
+    typeof entry === 'string' ? [entry] : entry.resources,
+  );
+  if (
+    !embedded.includes('chat.html') ||
+    embedded.some((resource) => /^call(?:-permission)?\.html$/.test(resource)) ||
+    [...manifest.permissions, ...(manifest.optional_permissions ?? [])].some((permission) =>
+      ['audioCapture', 'videoCapture'].includes(permission),
+    )
+  )
+    throw new Error('Review extension chat resources and permissions.');
+  for (const file of readdirSync(directory, { recursive: true, withFileTypes: true })) {
+    if (!file.isFile()) continue;
+    if (
+      /^call(?:-permission)?\.html$/.test(file.name) ||
+      (/\.m?js$/.test(file.name) &&
+        /\b(?:getUserMedia|RTCPeerConnection|microphone|voice and video|call access)\b/i.test(
+          readFileSync(resolve(file.parentPath, file.name), 'utf8'),
+        ))
+    )
+      throw new Error('Unexpected call code in extension file: ' + file.name);
+  }
+}
 function checkLicenseNotices(directory, website = false) {
   const notice = readFileSync(resolve(directory, 'THIRD-PARTY-LICENSES.txt'), 'utf8');
   const required = [
@@ -83,6 +108,7 @@ for (const [browser, directory, output] of [
   } else if (!manifest.content_scripts.some((script) => script.matches.includes(`${origin}/*`))) {
     throw new Error(`The ${browser} build does not match the deployed website.`);
   }
+  checkTextChat(source, manifest);
   checkForRetiredAnalytics(source);
   checkLicenseNotices(source);
   copyFileSync(resolve(root, 'LICENSE'), resolve(source, 'LICENSE'));

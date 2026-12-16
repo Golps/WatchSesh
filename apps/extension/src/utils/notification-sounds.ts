@@ -1,7 +1,6 @@
 /** Gentle local-only tones. Browsers require a prior interaction to unlock audio. */
 export class NotificationSounds {
   #context: AudioContext | null = null;
-  #ringTimer: ReturnType<typeof setInterval> | null = null;
   #lastMessage = -Infinity;
 
   unlock(): void {
@@ -20,25 +19,7 @@ export class NotificationSounds {
     this.#tone(988, 0.07, 0.22);
   }
 
-  ring(): void {
-    this.stopRing();
-    let count = 0;
-    const pulse = () => {
-      this.#tone(523, 0, 0.22);
-      this.#tone(659, 0.16, 0.3);
-      if (++count >= 3) this.stopRing();
-    };
-    pulse();
-    this.#ringTimer = setInterval(pulse, 2_400);
-  }
-
-  stopRing(): void {
-    if (this.#ringTimer !== null) clearInterval(this.#ringTimer);
-    this.#ringTimer = null;
-  }
-
   close(): void {
-    this.stopRing();
     void this.#context?.close().catch(() => undefined);
     this.#context = null;
   }

@@ -150,7 +150,6 @@ function joiningSession() {
         savedName: value,
         savedAvatar: value,
         savedAvatarColor: value,
-        callIntent: value,
         recallWait: async () => null,
         rememberWait: noop,
       },

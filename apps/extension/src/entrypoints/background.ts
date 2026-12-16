@@ -11,7 +11,7 @@ import {
   type SiteCommand,
 } from '@watchsesh/shared';
 import { onMessage } from '../messaging';
-import { communityBuild, hostRevision, loadHost, removeRetiredPasses } from '../storage/host';
+import { communityBuild, hostRevision, loadHost, removeRetiredSettings } from '../storage/host';
 import { configurePairing } from '../storage/pairing';
 import { appendActivity } from '../sesh/chat-log';
 import { Sesh } from '../sesh/sesh';
@@ -88,7 +88,7 @@ function reloadTabsOnInstall(): void {
         }
       }
     } else if (reason === 'update') {
-      await removeRetiredPasses();
+      await removeRetiredSettings();
       const { tabId, membership } = await readSesh();
       if (membership && tabId !== null) {
         await browser.tabs.reload(tabId).catch(() => undefined);

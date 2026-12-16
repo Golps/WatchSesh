@@ -26,12 +26,10 @@ People with the invite link or room code can join an open room on its host’s s
 
 The host’s server stores the latest 50 chat messages, including quoted text in replies, for extension users who join or reconnect. It deletes the room’s chat when the room closes. A website lobby tab keeps up to 100 entries in memory. The extension saves up to 150 messages and activity entries on the device and clears them when you explicitly leave. Chat is encrypted in transit. The host’s server can read it.
 
-## Voice and video
-
-Voice and video calling are unavailable on the Railway preview. If a Cloudflare host enables calls, their Worker uses their Cloudflare API credentials to set up media connections. Those credentials are kept out of browser downloads and room invites. Joining a call requests microphone access. Turning on video requests camera access. Cloudflare Realtime forwards your published tracks to other participants and may use a TURN relay. Calls are encrypted in transit. They have no end-to-end encryption between participants. The room tracks call membership, mute status, and track identifiers to connect participants. Leaving a call stops local capture. WatchSesh does not record calls.
+The extension and demo use text chat. Demo messages stay in this tab and are never sent to a room. The people in the demo are fictional.
 
 ## Room lifetime and diagnostics
 
 A new room waits up to 30 minutes for its first player. Once the last player leaves, the room closes after two minutes unless someone rejoins. Connected players can keep a room open for up to 12 hours from creation.
 
-The published software sends no visitor analytics or playback diagnostics to the maintainers. Your host’s provider processes network requests and may retain request logs and usage metrics. Optional Cloudflare Worker logs are off in the supplied configuration. Hosts control their own logging settings. When calls are enabled, the call budget uses the host’s aggregate Cloudflare bandwidth usage.
+The published software sends no visitor analytics or playback diagnostics to the maintainers. Your host’s provider processes network requests and may retain request logs and usage metrics. Optional Cloudflare Worker logs are off in the supplied configuration. Hosts control their own logging settings.

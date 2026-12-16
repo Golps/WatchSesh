@@ -1,6 +1,6 @@
 # In-player chat button
 
-Every service shows the same chat button inside its player: a plain outline chat bubble in the player's own control row. Before a sesh it starts one (labelled "Watch together"); in a sesh with the chat hidden it shows the chat again, with the unread count or a waiting call on a small badge. The chat frame itself only ever shows the open panel, toasts, the autoplay hint and the way back to the show.
+Every service shows the same chat button inside its player: a plain outline chat bubble in the player's own control row. Before a sesh it starts one (labelled "Watch together"); in a sesh with the chat hidden it shows the chat again, with the unread count on a small badge. The chat frame itself only ever shows the open panel, toasts, the autoplay hint and the way back to the show.
 
 The launcher sits in the native control row and uses a neighboring control as its reference.
 

@@ -2,14 +2,13 @@
   import { onMount } from 'svelte';
   import { toUserError } from '@watchsesh/shared';
   import { rise, sink, slide } from '../utils/motion';
-  import MemberVolume from './MemberVolume.svelte';
   import { openModal } from '../utils/dialog';
   import type { Avatar as AvatarValue, AvatarColor } from '@watchsesh/shared';
   import Avatar from './Avatar.svelte';
-  const { name, avatar = null, color = null, status, host = false, inCall = false, muted = false, video = false, code, memberId, onremove, onclose }: {
+  const { name, avatar = null, color = null, status, host = false, onremove, onclose }: {
     name: string; avatar?: AvatarValue | null; color?: AvatarColor | null; status: string;
-    code?: string | undefined; memberId?: string | undefined; onremove?: (() => Promise<void>) | undefined;
-    host?: boolean; inCall?: boolean; muted?: boolean; video?: boolean; onclose: () => void;
+    onremove?: (() => Promise<void>) | undefined;
+    host?: boolean; onclose: () => void;
   } = $props();
   let dialog = $state<HTMLDialogElement | null>(null);
   let confirming = $state(false);
@@ -27,11 +26,9 @@
   <h3>{name}</h3>
   <p>{status}</p>
   {#if host}<p class="tag">Sesh host</p>{/if}
-  {#if inCall}<p>In the {video ? 'video' : 'voice'} call · {muted ? 'Microphone muted' : 'Microphone on'}</p>{/if}
-  {#if code && memberId}<MemberVolume {code} {memberId} {name} />{/if}
   {#if onremove}
     {#if confirming}
-      <div class="confirmation" transition:slide><p>Remove {name} from this sesh and its call?</p><p>They can join again if invited.</p><div class="actions"><button type="button" class="raised" disabled={busy} onclick={() => confirming = false}>Keep in sesh</button><button class="raised tomato" type="button" disabled={busy} onclick={remove}>{busy ? 'Removing…' : 'Remove'}</button></div></div>
+      <div class="confirmation" transition:slide><p>Remove {name} from this sesh?</p><p>They can join again if invited.</p><div class="actions"><button type="button" class="raised" disabled={busy} onclick={() => confirming = false}>Keep in sesh</button><button class="raised tomato" type="button" disabled={busy} onclick={remove}>{busy ? 'Removing…' : 'Remove'}</button></div></div>
     {:else}<button class="raised danger" type="button" onclick={() => confirming = true}>Remove from sesh</button>{/if}
   {/if}
   {#if error}<p role="alert">{error}</p>{/if}

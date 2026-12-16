@@ -31,7 +31,7 @@ export function createYouTubePageAction(owner: () => Element | null) {
         });
       }
       const starting = layout.kind === 'start';
-      const label = starting ? 'Watch together' : layout.incomingCall ? 'Answer call' : 'Open chat';
+      const label = starting ? 'Watch together' : 'Open chat';
       if (button.dataset['action'] !== `${layout.kind}:${label}`) {
         button.dataset['action'] = `${layout.kind}:${label}`;
         button.innerHTML = starting

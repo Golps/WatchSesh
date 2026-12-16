@@ -12,7 +12,7 @@ The website and the extension share one palette and one motion language. Use the
 | Svelte transitions (rise, sink, slide) | `apps/extension/src/utils/motion.ts`                |
 | Opening a dialog without a focus ring  | `apps/extension/src/utils/dialog.ts`                |
 | On/off setting                         | `apps/extension/src/components/Switch.svelte`       |
-| Any volume (movie, voice, profile)     | `apps/extension/src/components/VolumeSlider.svelte` |
+| Movie volume                           | `apps/extension/src/components/VolumeSlider.svelte` |
 | Host-only settings (control, password) | `apps/extension/src/components/HostSettings.svelte` |
 
 ## Colors
@@ -64,7 +64,7 @@ Timings come from `brand.css`: `--press-in` 70 ms, `--hover` 160 ms, `--enter` 2
 
 - Appear: `rise`. Disappear: `sink`. Rows that push content: `slide` (220 ms). Small marks: `pop`.
 - Animate `transform`, `opacity`, `translate` and `scale`. Avoid animating the height of something that is centered, because it moves both edges at once and looks like it drops frames.
-- A frame (chat, call) reports its new height once and the page animates the frame; don't also slide the content inside it.
+- The chat reports its new height once. The page animates the frame, so keep the content inside it still.
 - Reduce Motion: nothing travels or scales. `theme.css` cuts every transition to near zero, and the Svelte transitions fall back to quick fades.
 
 ## Things to avoid

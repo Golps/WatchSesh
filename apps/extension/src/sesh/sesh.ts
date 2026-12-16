@@ -25,7 +25,6 @@ import {
   savedAvatar,
   savedAvatarColor,
   saveName,
-  callIntent,
   rememberWait,
   recallWait,
 } from '../storage/settings';
@@ -832,7 +831,6 @@ export class Sesh {
     void rememberWait(null);
     this.#unsent = null;
     this.#rejoinFailures = 0;
-    await callIntent.setValue(null);
     const { tabId } = await readSesh();
     await this.tab.stop(tabId);
     await updateSesh(() => endedState(why, rejoin));

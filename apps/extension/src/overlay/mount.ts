@@ -53,8 +53,7 @@ export function mountChatOverlay(
       wrapper.style.cssText =
         'position: fixed; inset: 0 auto auto 0; width: 0; height: 0; margin: 0; padding: 0; border: 0; overflow: visible; background: transparent; z-index: 2147483647; isolation: isolate; pointer-events: none;';
       iframe.setAttribute('aria-label', 'WatchSesh chat');
-      // Voice and video run in a frame inside this one.
-      iframe.allow = 'microphone; camera; autoplay';
+      iframe.allow = 'autoplay';
     },
   });
   ui.mount();
@@ -102,12 +101,10 @@ export function mountChatOverlay(
   const showControls = (view: ChatButtonView | null): void => {
     const ready = adapter.controlsReady?.() ?? hasPlayed();
     chatButton.render(view, ready, () => open(view?.kind === 'start'));
-    adapter.pageAction?.(
-      view?.kind === 'launcher'
-        ? { kind: 'launcher', unread: view.unread, incomingCall: view.incomingCall }
-        : (view ?? { kind: 'hidden' }),
-      { ready, open: () => open(view?.kind === 'start') },
-    );
+    adapter.pageAction?.(view ?? { kind: 'hidden' }, {
+      ready,
+      open: () => open(view?.kind === 'start'),
+    });
   };
 
   const render = (): void => {
@@ -138,7 +135,7 @@ export function mountChatOverlay(
     // so clicking it starts the video the way the browser requires.
     if (layout.kind === 'hint') {
       // An autoplay hint must not remove the user's way back into chat.
-      showControls({ kind: 'launcher', unread: 0, incomingCall: layout.incomingCall === true });
+      showControls({ kind: 'launcher', unread: 0 });
       const box = adapter.video()?.getBoundingClientRect();
       const centerX = box && box.width > 0 ? box.left + box.width / 2 : innerWidth / 2;
       const centerY = box && box.height > 0 ? box.top + box.height / 2 : innerHeight / 2;
@@ -174,7 +171,6 @@ export function mountChatOverlay(
           ? {
               kind: 'launcher',
               unread: layout.unread ?? 0,
-              incomingCall: layout.incomingCall === true,
             }
           : null,
     );
@@ -308,9 +304,7 @@ export function mountChatOverlay(
     if (!next) return;
     const previous = layout;
     layout = next;
-    // A call that ended frees the frame to join a fullscreen player it stayed out of.
-    if (previous.calling && !next.calling && !('showPopover' in ui.wrapper)) follow();
-    else render();
+    render();
     animatePanel(previous);
   });
   ctx.addEventListener(window, 'resize', (event) => {
@@ -428,7 +422,7 @@ export function mountChatOverlay(
       full && full !== document.documentElement && full !== document.body ? full : preferred;
     if (wrapper.parentElement !== host && !(full && full.contains?.(wrapper))) {
       if ('moveBefore' in Element.prototype && wrapper.isConnected) host.moveBefore(wrapper, null);
-      else if (!layout.calling || !wrapper.isConnected || full) host.append(wrapper);
+      else host.append(wrapper);
     }
     if (typeof wrapper.showPopover !== 'function') return;
     if (wrapper.parentElement !== document.body) {

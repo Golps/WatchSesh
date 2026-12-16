@@ -1,11 +1,26 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
+  callError,
   forwardToRealtime,
   parseCallRequest,
   withLayerFallback,
   type CallEnv,
 } from '../apps/server/src/call';
+
+test('the provider endpoint preserves its own responses and ordinary room errors', async () => {
+  const stopped = callError(503, 'C12');
+  assert.equal(stopped.status, 503);
+  assert.deepEqual(await stopped.json(), {
+    errorCode: 'C12',
+    errorDescription: 'Calls are paused right now.',
+  });
+  const denied = callError(503, 'J19');
+  assert.deepEqual(await denied.json(), {
+    errorCode: 'J19',
+    errorDescription: 'WatchSesh is taking a break.',
+  });
+});
 
 // Transactions serialize like DO storage; upstream fetch deliberately yields.
 function memoryStorage() {

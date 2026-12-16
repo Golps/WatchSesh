@@ -17,11 +17,11 @@
 <a href="https://watchsesh.com/#inside">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/watch-party-dark.webp">
-    <img src="docs/screenshots/watch-party-light.webp" alt="WatchSesh playing Tears of Steel with a four-person video call and chat beside the movie">
+    <img src="docs/screenshots/watch-party-light.webp" alt="WatchSesh playing Tears of Steel with four viewers in the chat beside the movie">
   </picture>
 </a>
 
-The demo uses the extension’s chat and call controls with fictional participants. Pause the movie, rewind or send a message on desktop or mobile. Your camera and microphone stay off.
+Try the movie controls and the extension’s chat on desktop or mobile. The demo uses fictional participants and keeps messages in your tab.
 
 ## Host a group or join a friend
 
@@ -87,7 +87,7 @@ Availability varies by region and plan. The [support matrix](docs/support-matrix
 ## Inside a room
 
 - **Room size.** Up to 10 people can watch together, including the host. Self-hosted sites with browser chat have 10 separate lobby spots. Everyone watching can control playback by default. The room host can restrict controls, set a room password or remove a participant.
-- **Voice and video** are optional on Cloudflare. The Railway preview supports synced playback and text chat only. After the owner [sets up Cloudflare Realtime](docs/self-hosting.md#optional-voice-and-video), all ten players can join a call. Four video tiles fit on each page, and audio continues across pages.
+- **Text chat.** Send messages and replies beside the movie. Profile pictures show who’s watching and who sent each message.
 - **Room lifetime.** The room holds your seat for up to a minute after a disconnect. A new room waits 30 minutes for its first player. An empty room closes two minutes after the last player leaves. Rooms last at most 12 hours.
 - **Privacy.** Your movie streams directly from the provider. The host’s server can read chat and keeps the latest 50 messages until the room closes. [What WatchSesh stores and shares](PRIVACY.md)
 
@@ -99,7 +99,7 @@ The [Railway build and template checklist](docs/railway.md) covers the isolated 
 
 The [Worker](apps/server/src/worker.ts) serves the site and routes room WebSockets. Each [room](apps/server/src/sesh-room.ts) has a SQLite-backed Durable Object. The [shared room logic](packages/shared/src/room.ts) orders commands and schedules starts. It checks which seek each player is ready for, so a late response to an old seek can’t restart playback.
 
-The [extension](apps/extension/src/player/player-sync.ts) compares its player with the room clock. It adjusts playback speed for small differences and seeks for larger ones. Buffering and detected ads can hold the room for a limited time. A viewer who falls behind can catch up when their player is ready. [Playback and call behavior](docs/session-quality.md) · [Regression tests](docs/reliability.md)
+The [extension](apps/extension/src/player/player-sync.ts) compares its player with the room clock. It adjusts playback speed for small differences and seeks for larger ones. Buffering and detected ads can hold the room for a limited time. A viewer who falls behind can catch up when their player is ready. [Playback and chat behavior](docs/session-quality.md) · [Regression tests](docs/reliability.md)
 
 ### Build and test locally
 

@@ -21,27 +21,25 @@ These requirements apply equally to UI cleanups and backend work. Keep the exten
 
 - Only the server owner can authorize creating a new room. Bind that authorization to the individual room and give it a short lifetime.
 - A guest can join an existing room with its code and any room password. A code from another instance, an unknown code, and a closed room do not create a room.
-- Member reconnect and call authorization still require their scoped credentials. Keep owner keys, creation proofs, room passwords and reconnect tokens out of invite links and logs.
+- A member needs their own token to reconnect. Keep owner keys, creation proofs, room passwords and reconnect tokens out of invite links and logs.
 - Keep per-address connection and join limits in place. A public download or a failed room lookup confers no hosting privileges.
 - Failed joins must clear partially saved membership and release the server seat without waiting for a goodbye acknowledgement. Cleanup errors must not replace the original failure.
 - A terminal socket close must end offline departure retries; it must never spin on an immediately resolved promise. Website joins must retain explicit access and maintenance refusal codes.
 - Restoring a saved session while offline must recover when connectivity returns. Terminal socket refusals settle pending joins promptly and stop reconnect loops.
 - A rejoin whose answer was lost must work again with the same token; only tokens from before the last rejoin are refused. A rejoin cut off by another drop must not restart the socket that is already reconnecting.
 - A join that cannot be stored leaves the connection, and the member's other connections, as they were.
-- Whoever is no longer in the room has their call sessions queued for closure, whether they left, were removed or timed out.
 - A full room makes space for a new connection by dropping one that never joined, and website viewers are capped so returning players fit.
 - Rooms are told when access changes and otherwise re-check rarely. Room policy and maintenance remain the operator’s responsibility across hibernation. Do not reintroduce per-wake or timed polling of the control plane: each ask is a billed request.
 - A room with people connected stays open past its idle time, never past its lifetime.
-- One usage report the call budget never answered must not end a call, also after hibernation; calls stop once the budget has been silent for longer than two reports.
 
 ## Regression coverage
 
-| User action                                                                                | Automated evidence                                                                                                                                                                                                                   |
-| ------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Owner creates a room, guests join by invite, and members reclaim seats after disconnecting | Local Worker and WebSocket journeys in `tests/self-host.integration.ts`                                                                                                                                                              |
-| Join a playing room or seek across an ad                                                   | `tests/join-speed.test.ts` and the three installed viewers in `tests/browser/installed-extension.spec.ts`                                                                                                                            |
-| Open chat, type spaces, send with Enter, enter fullscreen and return                       | `tests/browser/player-overlay.spec.ts` covers focus, native controls and draft continuity. The three-viewer test also checks the room timeline.                                                                                      |
-| Speak, listen, mute and leave                                                              | `tests/call-lifecycle.test.ts` covers device errors and cleanup. `tests/browser/call-audio.spec.ts` sends synthetic audio over WebRTC, plays the returned audio in the installed extension and exercises fullscreen during the call. |
+| User action                                                                                | Automated evidence                                                                                                                              |
+| ------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| Owner creates a room, guests join by invite, and members reclaim seats after disconnecting | Local Worker and WebSocket journeys in `tests/self-host.integration.ts`                                                                         |
+| Join a playing room or seek across an ad                                                   | `tests/join-speed.test.ts` and the three installed viewers in `tests/browser/installed-extension.spec.ts`                                       |
+| Open chat, type spaces, send with Enter, enter fullscreen and return                       | `tests/browser/player-overlay.spec.ts` covers focus, native controls and draft continuity. The three-viewer test also checks the room timeline. |
+| Send a message and adjust the movie volume                                                 | `tests/browser/chat-only.spec.ts` checks delivery and volume controls. `tests/browser/popup-settings.spec.ts` covers profiles and reloads.      |
 
 A bug fix should add a test that fails for the original symptom. Run both room and installed-browser checks even if the change appeared cosmetic when it touches one of these actions. Record live service and physical-device checks separately from local fixtures.
 
@@ -63,10 +61,10 @@ The regular CI run keeps 512 fixed peer schedules, known regressions and 2,048 s
 Two GitHub Actions jobs must pass before a pull request can merge into main.
 
 - `community` checks formatting, types, unit tests, the release build, a Worker deployment dry run, room integration, and website and demo interactions.
-- `browser-regressions` builds the browser packages and exercises the Chrome extension against isolated Workers. It tests multiple viewers, the eight service layouts, fullscreen keyboard behavior, and a voice call with a simulated microphone and local WebRTC peer.
+- `browser-regressions` builds the browser packages and exercises the Chrome extension against isolated Workers. It tests multiple viewers, the eight service layouts, fullscreen keyboard behavior and text chat.
 
 To run the same checks locally, install Chromium with `pnpm exec playwright install chromium`, then run `pnpm check`, `pnpm test`, `pnpm build`, `pnpm run deploy --dry-run`, `pnpm test:integration`, `pnpm test:community`, and `pnpm test:community:browser`. The release build produces all three browser archives.
 
-The installed-extension tests use actual background messaging and a local Worker with controlled watch pages for every catalog service. The [support matrix](support-matrix.md) lists the signed-in checks and playback limits for each provider. They cover multiple viewers, seeks, ads, buffering, reloads, access restoration, and departures. They do not certify every native Safari behavior, real subscription-service ad transition, or live voice/video media path.
+The installed-extension tests use actual background messaging and a local Worker with controlled watch pages for every catalog service. The [support matrix](support-matrix.md) lists the signed-in checks and playback limits for each provider. They cover multiple viewers, seeks, ads, buffering, reloads, access restoration, and departures. They do not certify every native Safari behavior, or real subscription-service ad transition.
 
 Before publication, review source and built artifacts for private data, verify the approved Git identities, and inspect screenshots. After deployment, verify the live build identifier and all three downloadable archives. Keep one canonical checkout; record current status in the ignored local handoff, not in a new project copy. Use GitHub PRs and this document for shareable decisions, not private session transcripts.

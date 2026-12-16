@@ -1,34 +1,12 @@
-// The homepage demo runs the extension's real chat and call frames, with the
-// WatchSesh background replaced by a script. This page plays the part of the
-// browser: extension storage lives here, and the frames reach it through
-// their parents (see browser.ts).
+// The real chat frame and the homepage share one in-memory browser.
 
 type Changes = Record<string, { oldValue?: unknown; newValue?: unknown }>;
 type Listener = (changes: Changes, area: string) => void;
-
-export interface CallMember {
-  id: string;
-  name: string;
-  video: MediaStreamTrack | null;
-}
-
-/** What the demo's call frame shows: who is on video, and who is talking. */
-export interface CallFeed {
-  /** This viewer's own camera; null until they join. */
-  me: CallMember | null;
-  /** Everyone else on the call. */
-  members: CallMember[];
-  speaking: string[];
-}
 
 export interface DemoHost {
   browser: ReturnType<typeof fakeBrowser>;
   /** Messages the chat sends to the background ("sesh:chat" and so on). */
   send(type: string, data: unknown): Promise<unknown>;
-  call: {
-    read(): CallFeed;
-    watch(listener: () => void): () => void;
-  };
 }
 
 declare global {
@@ -97,10 +75,10 @@ function fakeBrowser() {
   };
 }
 
-/** Sets up the browser stand-in on this page; the frames find it with demoHost(). */
-export function installHost(send: DemoHost['send'], call: DemoHost['call']): DemoHost['browser'] {
+/** Sets up the browser stand-in on this page; the chat frame finds it with demoHost(). */
+export function installHost(send: DemoHost['send']): DemoHost['browser'] {
   const browser = fakeBrowser();
-  window.watchseshDemo = { browser, send, call };
+  window.watchseshDemo = { browser, send };
   return browser;
 }
 
