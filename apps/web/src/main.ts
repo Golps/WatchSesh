@@ -157,7 +157,11 @@ function showError(target: HTMLElement, error: unknown, fallback: ErrorCode): vo
   tag.textContent = 'Get help';
   tag.setAttribute('aria-label', 'Get help with this error');
   target.dataset['supportCode'] = code;
-  target.replaceChildren(`${message} `, tag);
+  const next =
+    target.id === 'form-error' && (code === 'J01' || code === 'J08')
+      ? ' Ask your host for a fresh invite.'
+      : '';
+  target.replaceChildren(`${message}${next} `, tag);
 }
 function notifyError(error: unknown, fallback: ErrorCode): void {
   notify('');

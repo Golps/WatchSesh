@@ -182,7 +182,21 @@ async function start() {
       });
     }
   }
-  process.once('SIGTERM', () => close(0));
+  process.once('SIGTERM', () => {
+    if (ending) return;
+    const began = performance.now();
+    // Railway can mark a deployment removed after either a clean exit or a forced kill.
+    process.once('exit', (code) => {
+      if (code === 0 && child.exitCode === 0 && !child.signalCode)
+        fs.writeSync(
+          1,
+          'WatchSesh stopped cleanly after SIGTERM in ' +
+            Math.round(performance.now() - began) +
+            ' ms\n',
+        );
+    });
+    close(0);
+  });
   process.once('SIGINT', () => close(0));
   child.on('error', () => close(1));
   child.on('exit', () => close(1));
