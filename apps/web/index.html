@@ -94,7 +94,7 @@
             </h1>
             <p class="lede">
               <span>Watch in sync with up to nine friends.</span>
-              <span>Pause, rewind and chat together, wherever you are.</span>
+              <span>Pause, rewind and chat together.</span>
             </p>
             <div class="hero-links">
               <a class="button button-accent host-own" href="/host"
@@ -109,7 +109,7 @@
             </div>
             <p class="hero-note">Friends join with your invite link.</p>
             <p class="hero-note" id="official-note" hidden>
-              Joining a friend? Open their invite on a computer with WatchSesh installed.
+              <span>Joining a friend? Open their invite link.</span>
               <a href="#inside">Try the demo</a>
             </p>
           </div>
@@ -793,10 +793,7 @@
           <h1 id="host-title" tabindex="-1">Host or <span>join?</span></h1>
           <article class="host-start" aria-labelledby="host-start-title">
             <h2 id="host-start-title">Host a movie night</h2>
-            <p id="host-description">
-              Railway hosting is in preview. You’ll need a Railway account. Free includes $5 in
-              monthly usage.
-            </p>
+            <p id="host-description">You’ll need a Railway account for this preview.</p>
             <div class="host-actions">
               <a id="start-host" class="button button-accent" href="#direct-guide"
                 >How hosting works</a
@@ -830,30 +827,107 @@
             Manage your site in your own Railway account. Guests only need your invite and the
             extension.
           </p>
-          <ol id="direct-limits">
-            <li>
-              Railway Free covers one project and one volume. Your workspace shares $5 in usage each
-              month. Services pause at the limit until it resets or you upgrade.
-            </li>
-            <li>
-              The 30-day trial ends early if you use its one-time $5. When it ends, switch to Free
-              and redeploy the same service. Keep your volume, address and password.
-            </li>
-            <li>
-              Idle sites can take a moment to wake. Railway hosting is for synced video and text
-              chat. Calls are unavailable.
-            </li>
-          </ol>
-          <a
-            id="direct-pricing"
-            class="text-link"
-            href="https://docs.railway.com/pricing/free-plan"
-            target="_blank"
-            rel="noopener noreferrer"
-            >Check Railway’s Free plan</a
-          >
+          <template id="hosting-instructions">
+            <ol class="hosting-steps" role="list">
+              <li>
+                <details name="host-guide" open>
+                  <summary>
+                    <svg viewBox="0 0 24 24" aria-hidden="true">
+                      <path
+                        d="M7 18H6a4 4 0 0 1-.5-8A6.5 6.5 0 0 1 18 8a5 5 0 0 1 0 10h-1M12 21V10m-4 4 4-4 4 4"
+                      />
+                    </svg>
+                    Set up your site
+                  </summary>
+                  <p>Sign in to Railway. Choose a workspace and select <strong>Deploy</strong>.</p>
+                  <p>Already hosting? Open your site instead.</p>
+                </details>
+              </li>
+              <li>
+                <details name="host-guide">
+                  <summary>
+                    <svg viewBox="0 0 24 24" aria-hidden="true">
+                      <path d="M14 15a6 6 0 1 0-5-5l-6 6v5h5v-3h3v-2z" />
+                      <circle cx="16" cy="8" r="1" />
+                    </svg>
+                    Save your key
+                  </summary>
+                  <p>
+                    In Railway, open <strong>WatchSesh → Variables</strong>. Save the value of
+                    <code>SERVICE_ADMIN_KEY</code> privately. It’s your dashboard password.
+                  </p>
+                  <p>Bookmark the site Railway gives you.</p>
+                </details>
+              </li>
+              <li>
+                <details name="host-guide">
+                  <summary>
+                    <svg viewBox="0 0 24 24" aria-hidden="true">
+                      <path
+                        d="M8 5h2a2.5 2.5 0 1 1 5 0h4v5a2.5 2.5 0 1 1 0 5v5h-5a2.5 2.5 0 1 0-5 0H4v-5a2.5 2.5 0 1 0 0-5V5z"
+                      />
+                    </svg>
+                    Connect WatchSesh
+                  </summary>
+                  <p>
+                    On a computer, open your new site. Choose
+                    <strong>Host your own → Connect this site</strong>.
+                  </p>
+                  <p>Install the extension if needed, then confirm your site’s address.</p>
+                </details>
+              </li>
+              <li>
+                <details name="host-guide">
+                  <summary>
+                    <svg viewBox="0 0 24 24" aria-hidden="true">
+                      <path d="M3 5h18v4a3 3 0 0 0 0 6v4H3v-4a3 3 0 0 0 0-6z" />
+                      <path d="m10 9 5 3-5 3z" fill="currentColor" />
+                    </svg>
+                    Invite friends
+                  </summary>
+                  <p>
+                    Open <strong>Host dashboard</strong>. Enter your key in
+                    <strong>Owner key</strong> and choose <strong>Unlock</strong>.
+                  </p>
+                  <p>
+                    Create a room, connect your video, then choose
+                    <strong>Copy invite link</strong>.
+                  </p>
+                </details>
+              </li>
+            </ol>
+          </template>
+          <details class="railway-limits" name="host-guide">
+            <summary>Free plan and limits</summary>
+            <ul id="direct-limits">
+              <li>
+                <strong>Free.</strong> One project, one volume and $5 of monthly usage per
+                workspace. Services pause at the limit until the next cycle.
+              </li>
+              <li>
+                <strong>Trial.</strong> When your 30-day trial or its $5 ends, switch to Free and
+                redeploy the same service. Keep your volume, address and key.
+              </li>
+              <li>
+                <strong>Movie nights.</strong> Idle sites can take a moment to wake. Sync and text
+                chat work on Railway. Calls are unavailable.
+              </li>
+            </ul>
+            <a
+              id="direct-pricing"
+              class="text-link"
+              href="https://docs.railway.com/pricing/free-plan"
+              target="_blank"
+              rel="noopener noreferrer"
+              >Check Railway’s Free plan</a
+            >
+          </details>
           <form id="direct-actions" method="dialog" hidden>
-            <button class="button button-paper" value="close">Close</button>
+            <button type="submit" value="close" aria-label="Close">
+              <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M6 6l12 12M18 6 6 18" />
+              </svg>
+            </button>
           </form>
         </div>
       </section>

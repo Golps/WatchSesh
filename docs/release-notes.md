@@ -1,3 +1,8 @@
+# WatchSesh 1.5.1 · A shorter setup guide
+
+- The homepage gives each sentence its own line on phones. **Host your own** keeps the Railway account requirement up front. Open **Setup guide** to see one illustrated step at a time or expand **Free plan and limits**.
+- On a paired Railway dashboard, the updated extension offers [help starting a room](railway.md#if-you-cant-start-a-room) when it can’t reach the service. Only Railway can confirm a usage limit. No new permissions are needed.
+
 # WatchSesh 1.5.0 · Railway hosting preview and a simpler demo
 
 - The 1.5.0 packages use the same site permissions as 1.4.0. Existing invitations and self-hosted servers keep working.

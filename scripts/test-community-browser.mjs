@@ -73,11 +73,13 @@ async function runBrowserChecks() {
   const manifest = JSON.parse(await readFile(manifestPath, 'utf8'));
   assert.ok(manifest.optional_host_permissions.includes('https://*/*'));
   assert.ok(!manifest.host_permissions.includes('https://*/*'));
-  // Browser chrome owns the permission dialog. Pre-grant only the two synthetic
+  // Browser chrome owns the permission dialog. Pre-grant only the synthetic
   // origins in this disposable copy so the installed popup can run unattended.
   const names = native ? ['watchsesh.com'] : ['alpha.localhost', 'bravo.localhost'];
+  const railwayName = 'watchsesh-local-fixture.up.railway.app';
   if (!native) {
     manifest.host_permissions.push(...names.map((name) => 'https://' + name + '/*'));
+    if (!livePlayer) manifest.host_permissions.push('https://' + railwayName + '/*');
     await writeFile(manifestPath, JSON.stringify(manifest));
   }
   // Optional previous release. Keep the production archive untouched and
@@ -195,7 +197,9 @@ async function runBrowserChecks() {
   }
 
   const selected = (req) =>
-    instances.find((item) => item.hostname === req.headers.host?.split(':')[0]);
+    !native && !livePlayer && req.headers.host === railwayName
+      ? instances[0]
+      : instances.find((item) => item.hostname === req.headers.host?.split(':')[0]);
   server = createServer({ cert: await readFile(cert), key: await readFile(key) }, (req, res) => {
     const instance = selected(req);
     if (!instance) {
@@ -300,7 +304,13 @@ async function runBrowserChecks() {
       `--load-extension=${extension}`,
       '--ignore-certificate-errors',
       '--no-proxy-server',
-      '--host-resolver-rules=MAP *.localhost 127.0.0.1',
+      livePlayer
+        ? '--host-resolver-rules=MAP *.localhost 127.0.0.1'
+        : '--host-resolver-rules=MAP *.localhost 127.0.0.1, MAP ' +
+          railwayName +
+          ':443 127.0.0.1:' +
+          port +
+          ', MAP * ~NOTFOUND, EXCLUDE localhost',
     ],
   });
   const worker = browser.serviceWorkers()[0] ?? (await browser.waitForEvent('serviceworker'));
@@ -447,6 +457,10 @@ async function runBrowserChecks() {
         (index + 1) +
         ' from the installed popup and verified the exact invite and bridge.',
     );
+  }
+  if (!livePlayer) {
+    const { railwayDashboard } = await import('../tests/browser/railway-dashboard.mjs');
+    await railwayDashboard(browser, pop, 'https://' + railwayName, instances[0].owner);
   }
   await browser.close();
   browser = undefined;

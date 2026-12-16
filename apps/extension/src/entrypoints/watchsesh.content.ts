@@ -12,6 +12,7 @@ import {
 import type { ContentScriptContext } from 'wxt/utils/content-script-context';
 import { loadHost, pairingItem } from '../storage/host';
 import { sendMessage } from '../messaging';
+import { watchRailwayDashboard } from '../utils/railway-dashboard';
 
 // Hosted editions have a static bridge. Community editions register it only
 // for an explicitly paired host. Match patterns can span ports, so compare origins too.
@@ -31,6 +32,7 @@ export default defineContentScript({
       const ready = await sendMessage('site:command', { do: 'status' }).catch(() => null);
       if (!ready?.ok || ctx.isInvalid) return;
       recoverInvite(ctx);
+      watchRailwayDashboard(ctx);
     }
     ctx.addEventListener(window, 'message', async (event: MessageEvent) => {
       if (event.source !== window || event.origin !== origin) return;

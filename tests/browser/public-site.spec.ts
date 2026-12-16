@@ -162,10 +162,9 @@ test('phone and two-pane visitors see both choices before scrolling and join wit
         expect((await link.boundingBox())?.height).toBeGreaterThanOrEqual(44);
       }
       await expect(page.locator('#guest-install')).toHaveCount(0);
-      await expect(page.locator('#host-description')).toContainText(
-        'Railway hosting is in preview',
+      await expect(page.locator('#host-description')).toHaveText(
+        'You’ll need a Railway account for this preview.',
       );
-      await expect(page.locator('#host-description')).toContainText('$5');
       await expect(page.locator('.guest-start')).not.toContainText(
         /agent|Cloudflare|GitHub|Railway/,
       );
@@ -178,6 +177,10 @@ test('phone and two-pane visitors see both choices before scrolling and join wit
       await page.locator('#start-host').tap();
       const dialog = page.getByRole('dialog', { name: 'Hosting with Railway' });
       await expect(dialog).toBeVisible();
+      await expect(dialog.locator('#direct-limits')).toBeHidden();
+      await dialog.locator('.railway-limits summary').tap();
+      await expect(dialog.locator('#direct-limits')).toBeVisible();
+      await expect(dialog.locator('#direct-limits')).toContainText('$5');
       await expect(dialog).toContainText('30-day trial');
       await expect(dialog).toContainText('Services pause');
       await expect(page.locator('#continue-host')).toBeHidden();

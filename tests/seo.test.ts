@@ -124,11 +124,14 @@ test('the public hosting page never links to a speculative template or offers br
     if (source) assert.ok(result.includes('href="' + source + '"'));
     assert.match(page, /id="guest-join"[^>]*href="\/join"/);
     assert.match(page, /id="guest-install"[^>]*href="\/install"/);
-    assert.match(page, /Railway hosting is in preview/);
+    assert.match(
+      page,
+      /id="host-description">You’ll need a Railway account for this preview\.<\/p>/,
+    );
     assert.match(page, /On Cloudflare, the key/);
     assert.doesNotMatch(page, /runs in its host’s Railway account|data-railway|data-standard/);
     assert.match(page, /Railway account/);
-    assert.match(page, /\$5/);
+    assert.match(page, /id="direct-limits">[\s\S]*?\$5/);
     assert.match(page, /https:\/\/docs\.railway\.com\/pricing\/free-plan/);
     assert.doesNotMatch(
       page,

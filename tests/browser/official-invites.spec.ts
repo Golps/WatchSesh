@@ -149,8 +149,10 @@ test('the official host guide opens by keyboard and uses only the reviewed Railw
   await expect(deploy).toHaveAttribute('target', '_blank');
   await expect(page.locator('.guest-start')).not.toContainText(/Railway|Cloudflare/);
   await expect(page.locator('#guest-join')).toHaveAttribute('href', '/install');
-  await expect(page.locator('#host-description')).toContainText('Railway account');
-  await expect(page.locator('#host-description')).toContainText('$5');
+  await expect(page.locator('#host-description')).toHaveText(
+    'You’ll need a Railway account for this preview.',
+  );
+  await expect(page.locator('#host')).not.toContainText('$5', { useInnerText: true });
   await expect(page.locator('#host')).not.toContainText(/Cloudflare|AI agent|install a token/);
   await expect(
     page.locator(
@@ -175,9 +177,27 @@ test('the official host guide opens by keyboard and uses only the reviewed Railw
     await expect(guide).toContainText('Already hosting?');
     await expect(guide).toContainText('Connect this site');
     await expect(guide).toContainText('Copy invite link');
+    const steps = guide.locator('.hosting-steps details');
+    const visible = guide.locator('.hosting-steps details[open]');
     const limits = guide.locator('.railway-limits summary');
+    await expect(guide.locator('#direct-limits')).toBeHidden();
+    await expect(visible).toContainText('Sign in to Railway');
+    for (const [index, instruction] of [
+      'SERVICE_ADMIN_KEY',
+      'Connect this site',
+      'Copy invite link',
+    ].entries()) {
+      const step = steps.nth(index + 1).locator('summary');
+      expect((await step.boundingBox())?.height).toBeGreaterThanOrEqual(44);
+      await step.press('Space');
+      await expect(visible).toHaveCount(1);
+      await expect(visible).toContainText(instruction);
+      await expect(step).toBeFocused();
+    }
     await limits.press('Enter');
+    await expect(visible).toHaveCount(0);
     await expect(guide.locator('#direct-limits')).toBeVisible();
+    await expect(guide.locator('#direct-limits')).toContainText('$5');
     await expect(guide).toContainText('30-day trial');
     await expect(guide).toContainText('Services pause');
     await expect(guide.getByRole('link')).toHaveAttribute(
@@ -185,7 +205,8 @@ test('the official host guide opens by keyboard and uses only the reviewed Railw
       'https://docs.railway.com/pricing/free-plan',
     );
     expect(await guide.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
-    await limits.press('Enter');
+    await steps.first().locator('summary').press('Enter');
+    await expect(guide.locator('#direct-limits')).toBeHidden();
     await page.keyboard.press('Escape');
     await expect(guide).toBeHidden();
     await expect(open).toBeFocused();
@@ -348,6 +369,62 @@ test.describe('phone handoff', () => {
     isMobile: true,
     userAgent: 'Mozilla/5.0 (iPhone) AppleWebKit/605.1.15 Mobile/15E148 Safari/604.1',
   });
+  test('the mobile introduction fits two lines and the invite hint fits one', async ({ page }) => {
+    await page.goto(official + '/');
+    await expect(page.locator('#official-note')).toBeVisible();
+    await page.evaluate(() => document.fonts.ready);
+    for (const width of [320, 352, 359, 360, 375, 379, 380, 390, 408, 430, 540]) {
+      await page.setViewportSize({ width, height: 780 });
+      const lines = await page
+        .locator('.hero-pitch .lede, #official-note span')
+        .evaluateAll((elements) =>
+          elements.map((el) =>
+            Math.round(
+              el.getBoundingClientRect().height / parseFloat(getComputedStyle(el).lineHeight),
+            ),
+          ),
+        );
+      expect(lines, 'intro and invite at ' + width + 'px').toEqual([2, 1]);
+      const buttons = await page.locator('.hero-links .button').evaluateAll((elements) =>
+        elements.map((button) => {
+          // A line can have multiple text runs, including the decorative arrow.
+          const range = document.createRange();
+          range.selectNodeContents(button);
+          const text = range.getBoundingClientRect();
+          const bounds = button.getBoundingClientRect();
+          const line = parseFloat(getComputedStyle(button).lineHeight);
+          return {
+            label: button.textContent,
+            height: text.height,
+            line,
+            contained: text.left >= bounds.left && text.right <= bounds.right,
+          };
+        }),
+      );
+      expect(buttons).toHaveLength(2);
+      for (const button of buttons) {
+        const message = button.label + ' at ' + width + 'px';
+        expect(button.height, message).toBeGreaterThan(0);
+        expect(button.height, message).toBeLessThanOrEqual(button.line + 1);
+        expect(button.contained, message).toBe(true);
+      }
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+        width + 1,
+      );
+    }
+    await page.setViewportSize({ width: 360, height: 740 });
+    await page.locator('.host-own').tap();
+    await page.getByRole('link', { name: 'Setup guide' }).tap();
+    const guide = page.getByRole('dialog');
+    await expect(guide.locator('.hosting-steps details[open]')).toHaveCount(1);
+    await guide.getByText('Save your key', { exact: true }).tap();
+    await expect(guide.locator('code')).toBeVisible();
+    await expect(guide.locator('#direct-limits')).toBeHidden();
+    await guide.locator('.railway-limits summary').tap();
+    await expect(guide.locator('#direct-limits')).toBeVisible();
+    await expect(guide.locator('code')).toBeHidden();
+  });
+
   test('copy and manual fallback carry only the active invite, never a password or stale link', async ({
     page,
     context,

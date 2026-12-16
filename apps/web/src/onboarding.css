@@ -502,7 +502,12 @@
   margin-block: 12px 8px;
 }
 #official-note {
-  max-width: 42ch;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 16px;
+}
+#official-note span {
   text-wrap: balance;
 }
 #official-note a {
@@ -511,8 +516,9 @@
   text-underline-offset: 3px;
   font-weight: 700;
 }
-@media (max-width: 700px) {
+@media (max-width: 720px) {
   #official-note {
+    display: block;
     margin-inline: auto;
   }
   #official-note a {
