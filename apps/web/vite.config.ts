@@ -140,6 +140,10 @@ export default defineConfig({
     __STORE_LINKS__: JSON.stringify(stores),
   },
   build: {
+    // Keep official output away from the deployment directory until the public template matches.
+    ...(community && !staticSite && origin === 'https://watchsesh.com'
+      ? { outDir: here('../../dist/official/site'), emptyOutDir: true }
+      : {}),
     ...(railway ? { outDir: here('../../dist/railway-site'), emptyOutDir: true } : {}),
     ...(staticSite ? { outDir: here('../../dist/site'), emptyOutDir: true } : {}),
     // Icons get hashed /assets/ names so browsers pick up a new logo; never inline them as data URLs.

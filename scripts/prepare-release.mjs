@@ -13,6 +13,13 @@ const origin = community
   ? null
   : JSON.parse(readFileSync(resolve(root, 'package.json'), 'utf8')).watchsesh?.hostedOrigin;
 if (!community && !origin) throw new Error('This edition builds for self-hosted servers only.');
+const domain = process.env.WATCHSESH_PUBLIC_SITE_URL;
+if (
+  community &&
+  domain &&
+  new URL(domain.includes('://') ? domain : 'https://' + domain).origin === 'https://watchsesh.com'
+)
+  throw new Error('Use pnpm prepare:release for the official website and Railway together.');
 const env = { ...process.env, WATCHSESH_EDITION: edition, CI: 'true' };
 delete env.WATCHSESH_TEST_LOOPBACK;
 delete env.WATCHSESH_STATIC_SITE;
