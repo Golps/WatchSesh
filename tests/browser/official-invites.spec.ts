@@ -201,7 +201,9 @@ test('the official host guide opens by keyboard and uses only the reviewed Railw
     await expect(guide.locator('#direct-limits')).toContainText('up to 12 hours');
     await expect(guide.locator('#direct-limits')).toContainText('watch in sync and chat by text');
     await expect(guide).not.toContainText(/voice|video calls?|microphone|camera|call hours/i);
-    await expect(guide.locator('#direct-limits')).toContainText('no fixed monthly watch time');
+    await expect(guide.locator('#direct-limits')).not.toContainText(
+      /monthly (?:watch time|movie hours)|hours? estimate/i,
+    );
     await expect(guide).toContainText('30-day trial');
     await expect(guide).toContainText('Services pause');
     await expect(guide.getByRole('link')).toHaveAttribute(

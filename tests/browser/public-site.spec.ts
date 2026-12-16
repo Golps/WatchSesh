@@ -187,7 +187,9 @@ test('phone and two-pane visitors see both choices before scrolling and join wit
         'watch in sync and chat by text',
       );
       await expect(dialog).not.toContainText(/voice|video calls?|microphone|camera|call hours/i);
-      await expect(dialog.locator('#direct-limits')).toContainText('no fixed monthly watch time');
+      await expect(dialog.locator('#direct-limits')).not.toContainText(
+        /monthly (?:watch time|movie hours)|hours? estimate/i,
+      );
       await expect(dialog).toContainText('30-day trial');
       await expect(dialog).toContainText('Services pause');
       await expect(page.locator('#continue-host')).toBeHidden();
