@@ -39,6 +39,11 @@ export async function expectChatOnly(page: Page) {
   await expect(
     chat.locator('.join-actions, .incoming-call, .call-region, iframe, video, audio'),
   ).toHaveCount(0);
+  await expect(
+    chat.getByRole('button', {
+      name: /join voice|join video|answer call|hang up|camera|microphone/i,
+    }),
+  ).toHaveCount(0);
   await expect(chat.locator('.messages')).not.toContainText(
     /camera|video tonight|up for video|video call|voice call/i,
   );

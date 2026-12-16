@@ -902,10 +902,6 @@
                 Rooms last up to 12 hours from creation. Idle sites can take a moment to wake.
               </li>
               <li>
-                <strong>Voice and video calls</strong> are unavailable with this template on any
-                plan.
-              </li>
-              <li>
                 <strong>Free.</strong> One project, one volume and $5 of monthly usage per
                 workspace. There’s no fixed monthly watch time. Services pause at the limit until
                 the next cycle.
@@ -976,19 +972,6 @@
               aria-describedby="owner-rooms-help"
             >
               Create a room
-            </button>
-          </section>
-          <section class="card" id="owner-legacy-calls" aria-labelledby="owner-calls-title" hidden>
-            <h2 id="owner-calls-title">Calls on older extensions</h2>
-            <p id="owner-calls-help" class="help"></p>
-            <button
-              type="button"
-              id="owner-calls-toggle"
-              class="button button-paper"
-              aria-describedby="owner-calls-help"
-              disabled
-            >
-              Enable calls
             </button>
           </section>
           <button class="text-link" type="button" id="lock-owner">Lock owner settings</button>
@@ -1891,6 +1874,10 @@
           />
         </label>
         <div id="errors-list" class="errors-list"></div>
+        <p id="errors-older" class="muted" role="status" hidden>
+          This code is from an older version of WatchSesh.
+          <a href="/install">Get the current extension</a> and reopen your invite.
+        </p>
         <p id="errors-empty" class="muted" hidden>No error has that code.</p>
       </section>
 
@@ -1967,21 +1954,9 @@
             150 messages and activity entries on the device and clears them when you explicitly
             leave. Chat is encrypted in transit. The host’s server can read it.
           </p>
-          <h2>Camera and microphone</h2>
           <p>
-            The current extension and the demo use text chat. Neither asks for camera or microphone
-            access. The demo uses fictional participants.
-          </p>
-          <p data-railway>Voice and video calling are unavailable here.</p>
-          <p data-standard>
-            Older extensions can still make calls on a host that enabled them. In that case, the
-            host’s Worker uses their Cloudflare API credentials to set up media connections. Those
-            credentials are kept out of browser downloads and room invites. Joining a call requests
-            microphone access. Turning on video requests camera access. Cloudflare Realtime forwards
-            your published tracks to other participants and may use a TURN relay. Calls are
-            encrypted in transit. They have no end-to-end encryption between participants. The room
-            tracks call membership, mute status, and track identifiers to connect participants.
-            Leaving a call stops local capture. WatchSesh does not record calls.
+            The extension and demo use text chat. Demo messages stay in this tab and are never sent
+            to a room. The people in the demo are fictional.
           </p>
           <h2>Room lifetime and diagnostics</h2>
           <p>
@@ -1995,9 +1970,11 @@
             and usage metrics.
             <span data-standard
               >Optional Cloudflare Worker logs are off in the supplied configuration. Hosts control
-              their own logging settings. For legacy calls, the call budget uses the host’s
-              aggregate Cloudflare bandwidth usage.</span
+              their own logging settings.</span
             >
+          </p>
+          <p data-standard>
+            <a href="/older-versions.txt">Privacy details for older extensions</a>
           </p>
         </div>
       </section>

@@ -95,7 +95,7 @@ export async function setup({
       (previous ? 'Continue only this empty reservation' : 'Create one new site') +
         ' at ' +
         plan.host +
-        '. Includes private rooms, text chat and downloads. Calls stay off.',
+        '. Includes private rooms, synced playback, text chat and downloads.',
     );
     if (!(await ui.confirm('Confirm this exact account, address and Workers Free plan?', 'FREE')))
       return;

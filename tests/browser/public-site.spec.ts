@@ -184,8 +184,9 @@ test('phone and two-pane visitors see both choices before scrolling and join wit
       await expect(dialog.locator('#direct-limits')).toContainText('$5');
       await expect(dialog.locator('#direct-limits')).toContainText('up to 12 hours');
       await expect(dialog.locator('#direct-limits')).toContainText(
-        'Voice and video calls are unavailable with this template on any plan.',
+        'watch in sync and chat by text',
       );
+      await expect(dialog).not.toContainText(/voice|video calls?|microphone|camera|call hours/i);
       await expect(dialog.locator('#direct-limits')).toContainText('no fixed monthly watch time');
       await expect(dialog).toContainText('30-day trial');
       await expect(dialog).toContainText('Services pause');

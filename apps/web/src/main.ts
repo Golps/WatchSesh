@@ -4,6 +4,7 @@ import { addReveal, concealPassword } from './reveal';
 import {
   ERROR_AREAS,
   ERRORS,
+  isErrorCode,
   PLAYER_LIMIT,
   SERVICES,
   positionAt,
@@ -1448,7 +1449,9 @@ document.addEventListener('visibilitychange', () => {
 /* ---------- Error codes ---------- */
 
 function renderErrorCodes(): void {
-  const groups = Object.entries(ERROR_AREAS).map(([prefix, area]) => {
+  // Old extensions may still link here. The current help page covers playback and chat.
+  const current = Object.entries(ERROR_AREAS).filter(([prefix]) => prefix !== 'C');
+  const groups = current.map(([prefix, area]) => {
     const group = document.createElement('section');
     group.className = 'errors-group';
     const heading = document.createElement('h2');
@@ -1487,14 +1490,15 @@ function filterErrorCodes(): void {
     group.hidden = groupShown === 0;
     shown += groupShown;
   }
-  element('errors-empty').hidden = shown > 0;
+  const older = query.startsWith('C') && isErrorCode(query);
+  element('errors-older').hidden = !older;
+  element('errors-empty').hidden = shown > 0 || older;
 }
 input('errors-filter').addEventListener('input', filterErrorCodes);
-/** `/errors#C08` opens the page showing just that code. */
+/** `/errors#N02` opens the page showing just that code. */
 function filterErrorCodesFromHash(): void {
   const requested = location.hash.slice(1).toUpperCase();
-  if (!(requested in ERRORS)) return;
-  input('errors-filter').value = requested;
+  input('errors-filter').value = isErrorCode(requested) ? requested : '';
   filterErrorCodes();
 }
 

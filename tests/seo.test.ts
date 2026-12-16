@@ -129,6 +129,11 @@ test('the public hosting page never links to a speculative template or offers br
       /id="host-description">You’ll need a Railway account for this preview\.<\/p>/,
     );
     assert.match(page, /On Cloudflare, the key/);
+    assert.match(page, /href="\/older-versions\.txt"/);
+    assert.doesNotMatch(
+      page,
+      /owner-calls|enable calls|voice and video|join voice|camera and microphone/i,
+    );
     assert.doesNotMatch(page, /runs in its host’s Railway account|data-railway|data-standard/);
     assert.match(page, /Railway account/);
     assert.match(page, /id="direct-limits">[\s\S]*?\$5/);
@@ -161,8 +166,15 @@ test('the built Railway variant is a host, with both entry points and no provisi
   const built = await transform(markup, { path: '/index.html', filename: 'index.html' });
   assert.ok(typeof built === 'string');
   assert.match(built, /This site runs in its host’s Railway account/);
-  assert.match(built, /Voice and video calling are unavailable here/);
-  assert.doesNotMatch(built, /Cloudflare|command-line helper|data-standard|data-railway/);
+  assert.match(built, /Demo messages stay in this tab/);
+  assert.doesNotMatch(
+    built,
+    /owner-calls|enable calls|voice and video|join voice|camera and microphone/i,
+  );
+  assert.doesNotMatch(
+    built,
+    /Cloudflare|command-line helper|data-standard|data-railway|older-versions\.txt/,
+  );
   const host = renderSeo(built, '/host', false, '').match(
     /<section id="host"[\s\S]*?<\/section>/,
   )?.[0];

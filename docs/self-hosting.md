@@ -5,7 +5,7 @@
 ## Guided setup
 
 - **New hosts** can open [Host your own](https://watchsesh.com/host) and choose **Deploy on Railway**. Sign in to Railway and review one service and its volume before confirming **Deploy**. Save the generated `SERVICE_ADMIN_KEY` privately from **WatchSesh → Variables**. Open and bookmark the new site, then choose **Host your own → Connect this site**. The [Railway preview](railway.md) supports synced playback and text chat. [Free](https://docs.railway.com/pricing/free-plan) includes $5 of shared monthly usage and stops at the limit. Check the workspace has room for one project and one volume. Trial limits differ.
-- **Already have a site?** Open `/install#host` on that exact HTTPS address, then [finish your first room](#finish-your-first-room). An existing Cloudflare server keeps its dashboard, room storage, invitations, browser chat, extension pairing and any existing call settings for older clients. No migration is needed.
+- **Already have a site?** Open `/install#host` on that exact HTTPS address, then [finish your first room](#finish-your-first-room). An existing Cloudflare server keeps its dashboard, room storage, invitations, browser chat and extension pairing. No migration is needed.
 - **WatchSesh.com** offers downloads and guided setup. Official guest invitations open the desktop extension or guide guests through installation. Phones can copy the full invite for a computer. The dashboard there belongs to the site operator.
 
 ### Finish your first room
@@ -30,7 +30,7 @@ The local helper is experimental. A build check does not verify that a new site 
 2. [Wrangler](https://developers.cloudflare.com/workers/wrangler/commands/general/) opens Cloudflare device authorization. Review the account-read and Workers script permissions. They can reach multiple accounts. Approve only your own request. Never share the code. Select the intended account by name and ID. Verify **Workers Free** in your dashboard. This tool has no billing permission and cannot check your plan. Stop on a paid or unclear plan.
 3. If the address is missing, open [Workers & Pages](https://dash.cloudflare.com/?to=/:account/workers-and-pages) for the same account. Check **Account details → Subdomain** and wait for the address to settle. Set a first free `workers.dev` address only if prompted. Keep any existing one. The helper rechecks this value without changing it.
 4. Confirm the exact account, plan and proposed address. Save a new random dashboard password of 32–256 letters and digits in your password manager. Enter it twice at the local masked prompt. Use a separate password from your Cloudflare login.
-5. The helper reserves a new Worker called `watchsesh`. It checks the Worker ID and ownership tag, uploads the assets and deploys the first version with your password as an encrypted Worker secret. Three SQLite Durable Object classes and three rate limit bindings support playback and chat. Calls stay off. An existing site blocks creation. Only the confirmed account receives deployment requests.
+5. The helper reserves a new Worker called `watchsesh`. It checks the Worker ID and ownership tag, uploads the assets and deploys the first version with your password as an encrypted Worker secret. Three SQLite Durable Object classes and three rate limit bindings support playback and chat. An existing site blocks creation. Only the confirmed account receives deployment requests.
 6. Wait for matching site, access policy, build, dashboard, invitation, setup and download checks. Bookmark your HTTPS link ending in `/install#host`. Reopen that link for another device without deploying again.
 
 ### Interrupted setup
@@ -56,7 +56,7 @@ This developer route can request broad permissions. Stop if the intended account
 3. Bookmark the HTTPS address Cloudflare shows after deployment. The default address ends in `workers.dev`. On your site, open `/owner`, unlock it with your owner key and start a room. Keep this key in your password manager for future rooms.
 4. Send the room’s invite link to your friends. A friend already on your WatchSesh site can enter just the room code. If you set a room password, share it privately too. Guests choose a display name and join. Each invite belongs to one room on one host.
 
-Cloudflare provisions the room storage using the template’s SQLite Durable Object migrations. The default installation needs one owner-provided secret. Chat and playback use the host’s Workers allowance. No voice or video service is required. [Cloudflare deployment flow](https://developers.cloudflare.com/workers/platform/deploy-buttons/)
+Cloudflare provisions the room storage using the template’s SQLite Durable Object migrations. The default installation needs one owner-provided secret. Chat and playback use the host’s Workers allowance. [Cloudflare deployment flow](https://developers.cloudflare.com/workers/platform/deploy-buttons/)
 
 ### If the dashboard won't unlock
 
@@ -111,16 +111,6 @@ If you install multiple independent copies in one Cloudflare account, give each 
 Each room has ten playback seats including the host. The first person to connect a player becomes the room host. On self-hosted 1.4.0 sites, website chat has ten separate places. A disconnected viewer has up to a minute to reclaim their seat. Those sites can still accept a website chat guest when all playback seats are taken if chat has space.
 
 Upgrade the Worker and install the new extension on each viewer’s device to get the new capacity and room-specific playback controls. Older servers still admit four players. Downloading an extension does not upgrade a self-hosted server.
-
-## Optional voice and video
-
-**Older extensions only.** Version 1.5.2 uses text chat on every host. No server setting can enable calls in this version. If a Cloudflare server already has a calling provider configured, the owner can manage older clients under **Calls on older extensions**. The Railway template has no calling provider.
-
-The legacy Cloudflare bindings are `REALTIME_SFU_APP_ID`, `REALTIME_SFU_APP_TOKEN`, `REALTIME_TURN_KEY_ID`, `REALTIME_TURN_KEY_TOKEN`, `REALTIME_ACCOUNT_ID`, and `REALTIME_ANALYTICS_TOKEN`. Leave all six unset for playback and chat. The legacy usage check reads aggregate bandwidth and can lag behind actual usage.
-
-In an older extension with more than four callers, the player requests the smaller video layer for at most four visible cameras. Audio stays connected across pages. The movie still comes from each viewer’s streaming service. If playback stalls, incoming call video can pause to protect playback.
-
-For planning, the server conservatively estimates a two-hour call with ten microphones and ten cameras at about 19.4 GB of outbound traffic if every track reaches every other viewer. The estimate allows for older clients. Actual usage varies with page selection, network conditions, retries and relays. Check [Cloudflare Realtime pricing](https://developers.cloudflare.com/realtime/sfu/platform/pricing/) and monitor the account’s combined SFU and TURN usage. WatchSesh applies a rolling 31-day allowance, cutting video first at 900 GB and voice at 950 GB. These checks cannot guarantee a zero bill.
 
 ## Publishing a template or store package
 

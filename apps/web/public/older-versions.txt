@@ -1,0 +1,16 @@
+WatchSesh privacy for older extensions
+
+This notice applies only to older extensions on Cloudflare hosts that already enabled
+calling. It does not apply to the current extension or Railway sites.
+
+The host’s Worker uses its Cloudflare API credentials to set up media connections. Those
+credentials are kept out of browser downloads and room invites.
+
+Older versions request microphone access when joining a call and camera access when sharing
+video. Cloudflare Realtime forwards your published tracks to other participants and may use
+a TURN relay. Calls are encrypted in transit. They have no end-to-end encryption between
+participants.
+
+The room tracks call membership, mute status, and track identifiers to connect participants.
+Leaving a call stops local capture. WatchSesh does not record calls. The usage check reads
+aggregate bandwidth for the host’s Cloudflare account.

@@ -14,7 +14,7 @@ Use [Host your own](https://watchsesh.com/host) to set up **one site for your gr
 
 Up to 10 people can watch in sync and use text chat. Each room can stay open for [up to 12 hours from creation](../packages/shared/src/room.ts). Railway meters the resources your site uses, so there’s no fixed monthly number of movie hours. Each viewer streams the movie directly from their provider.
 
-The WatchSesh Railway template doesn’t include voice or video calls on any plan. Guests keep using the full invite from the site that issued it. A fresh deployment cannot serve an old site’s room codes.
+Guests use the full invite from the site that issued it. A fresh deployment cannot serve an old site’s room codes.
 
 ### If you can’t start a room
 

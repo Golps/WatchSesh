@@ -19,7 +19,11 @@ Each participant plays a separate copy of the stream. The room coordinates the s
 - The player adapts to the window, chat width and fullscreen mode while preserving aspect ratio. Sound settings control the movie volume and away-tab chat pings.
 - Profile pictures identify people in the header, roster and messages. Your own picture opens the editor. Other profiles show name, picture, presence and host status. The crown and Host label follow changes of host. A departed member without a current profile uses their initial.
 
-For older extensions on configured Cloudflare sites, the existing call service and its budget checks remain in place. See [legacy call settings](self-hosting.md#optional-voice-and-video).
+### Compatibility for server operators
+
+The dashboard creates rooms and leaves existing server policies unchanged. On Cloudflare servers that previously enabled calling, older installations may still use the configured provider and incur bandwidth charges. This does not affect the current text-only client. [Privacy details for older extensions](../apps/web/public/older-versions.txt)
+
+To turn off the old service on a server you manage, send an authenticated POST to that server’s [owner endpoint](../apps/server/src/access-http.ts) at `/api/admin/access` with JSON `{"do":"setCalls","enabled":false}`. Use the existing owner key as a bearer credential over HTTPS and keep it out of logs and command history. Verify `calls` is false at `/api/instance`. The command leaves the room mode and stored rooms intact. The server rejects this change in maintenance mode.
 
 ## Verification boundary
 

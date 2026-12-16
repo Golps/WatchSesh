@@ -87,7 +87,7 @@ Availability varies by region and plan. The [support matrix](docs/support-matrix
 ## Inside a room
 
 - **Room size.** Up to 10 people can watch together, including the host. Self-hosted sites with browser chat have 10 separate lobby spots. Everyone watching can control playback by default. The room host can restrict controls, set a room password or remove a participant.
-- **Text chat.** Send messages and replies beside the movie. Profile photos identify people in the room. The extension and demo don’t use your microphone or camera.
+- **Text chat.** Send messages and replies beside the movie. Profile pictures show who’s watching and who sent each message.
 - **Room lifetime.** The room holds your seat for up to a minute after a disconnect. A new room waits 30 minutes for its first player. An empty room closes two minutes after the last player leaves. Rooms last at most 12 hours.
 - **Privacy.** Your movie streams directly from the provider. The host’s server can read chat and keeps the latest 50 messages until the room closes. [What WatchSesh stores and shares](PRIVACY.md)
 

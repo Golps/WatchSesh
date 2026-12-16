@@ -104,7 +104,8 @@ function checkSite({ stamp, version }) {
   checkHost(text(join(site, 'host.html')), stamp);
   const privacy = text(join(site, 'privacy.html'));
   assert.match(privacy, /This site runs in its host’s Railway account/);
-  assert.match(privacy, /Voice and video calling are unavailable here/);
+  assert.match(privacy, /Demo messages stay in this tab/);
+  assert.doesNotMatch(privacy, /owner-calls|older-versions\.txt|voice and video|join voice/i);
   assert.doesNotMatch(privacy, /Cloudflare|data-standard|data-railway/);
   assert.ok(
     text(join(site, 'install.html')).includes('data-first-room="1"'),
