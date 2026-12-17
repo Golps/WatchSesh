@@ -8,6 +8,10 @@ Use [Host your own](https://watchsesh.com/host) to set up **one site for your gr
 2. Save the generated `SERVICE_ADMIN_KEY` privately from that service’s Variables. Open the service’s generated HTTPS address. Keep that address for future movie nights.
 3. Choose **Host your own → Connect this site**. Use the computer where you watch, install the extension if needed and confirm that same address in the popup. Open **Host dashboard**, unlock with the key and [create a room](self-hosting.md#finish-your-first-room). Share only the full invite and, separately, any room password.
 
+![Connect to your site with an example server address, a Copy link action and a Check connection button](screenshots/railway-pair.webp)
+
+_The 1.5.2 Railway setup page at an example address. Open WatchSesh in your browser toolbar and check that both addresses match. If the extension is blank, use **Copy link** here and paste the link into the extension._
+
 ## Free plan and limits
 
 [Railway Free](https://docs.railway.com/pricing/free-plan) includes $5 of usage per billing cycle across the workspace. Free allows one project and one volume. CPU, memory, egress and storage all count. Services stop when the allowance runs out until it resets or you upgrade. Free containers may sleep after 5–10 minutes without outbound traffic and use a Railway-generated address. The 30-day trial gives a separate one-time $5 and has different limits. When the trial ends or its $5 runs out, switch to Free on the Plans page and redeploy the existing service. Keep the same volume, site address and key.
