@@ -1,6 +1,6 @@
 # WatchSesh 1.5.2 · Text chat beside the movie
 
-- The extension and [demo](https://watchsesh.com/#inside) show synced playback, text messages, replies and profile pictures. The host dashboard focuses on creating a room.
+- The [extension sidebar](../README.md#inside-a-room) and [demo](https://watchsesh.com/#inside) show synced playback, text messages, replies and profile pictures. The host dashboard focuses on creating a room.
 - New [Railway installations](railway.md#what-the-preview-covers) use 1.5.2 and serve the same three extension downloads as WatchSesh.com.
 - Existing invites still work. The update keeps your paired host and room. The player tab may reload.
 - [Update a ZIP installation](self-hosting.md#install-the-extension) to get the new interface. Existing installs and independent servers keep their own versions.
@@ -26,4 +26,4 @@
 - On a phone, choose **Copy invite link** and open it on your computer. [Help with invitations](self-hosting.md#if-an-invitation-wont-open)
 - Only the official website’s guest experience changes. Existing independent servers and new sites installed by **Copy AI setup prompt** from [v1.4.0](https://github.com/Golps/WatchSesh/releases/tag/v1.4.0) keep browser chat and room codes on their own addresses.
 
-Cloudflare hosts each site after [setup](self-hosting.md#guided-setup). The setup computer can be switched off. Hosts keep their dashboards, rooms and existing invitations. Guests can use the same 1.4.0 extension. No room migration or new permissions are required.
+Those [1.4.0 sites](self-hosting.md#existing-cloudflare-sites-and-developer-tools) run on Cloudflare. The setup computer can be switched off. Hosts keep their dashboards, rooms and existing invitations. Guests can use the same 1.4.0 extension. No room migration or new permissions are required.
