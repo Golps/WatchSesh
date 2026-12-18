@@ -286,7 +286,11 @@ export const joinedSchema = z.object({
   photos: z.record(z.string(), avatarSchema),
 });
 
-export const timeSchema = z.object({ now: z.number() });
+export const timeSchema = z.object({
+  now: z.number(),
+  /** Server clock when the request arrived, before it waited behind other room work. Older servers omit it. */
+  received: z.number().optional(),
+});
 
 export type MemberView = z.output<typeof memberViewSchema>;
 export type RoomView = z.output<typeof roomViewSchema>;

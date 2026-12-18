@@ -1964,3 +1964,15 @@ function exerciseRoom(t: TestContext, seed: number): void {
     for (const peer of players) peer.sync.stop();
   }
 }
+
+test('a clock reading that waited behind room work keeps the room clock unbiased', () => {
+  // 20 ms each way, then 400 ms queued on the server before it read its clock.
+  const clock = new RoomClock();
+  clock.observe(10_420, 1_000, 1_440, 10_020);
+  assert.equal(clock.roundTrip, 40);
+  assert.equal(clock.offset, 9_000);
+  // Without the arrival stamp the same reading is 200 ms off and looks like a slow network.
+  const unstamped = new RoomClock();
+  unstamped.observe(10_420, 1_000, 1_440);
+  assert.equal(unstamped.offset, 9_200);
+});

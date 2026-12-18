@@ -126,7 +126,7 @@ export class RoomLink {
       const sentAt = Date.now();
       const reply = await this.send('time');
       if (!reply.ok) return;
-      this.clock.observe(reply.value.now, sentAt, Date.now());
+      this.clock.observe(reply.value.now, sentAt, Date.now(), reply.value.received);
     }
   }
 
