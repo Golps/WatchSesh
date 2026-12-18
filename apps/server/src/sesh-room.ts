@@ -429,6 +429,7 @@ export class SeshRoom extends Server<Env> {
             ? {
                 replyTo: {
                   id: parent.id,
+                  from: parent.from,
                   name: parent.name,
                   text: parent.text,
                 },

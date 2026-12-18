@@ -266,7 +266,15 @@ export const roomViewSchema = z.object({
 
 export const chatLineSchema = z.object({
   id: z.string(),
-  replyTo: z.object({ id: z.string(), name: z.string(), text: z.string() }).optional(),
+  replyTo: z
+    .object({
+      id: z.string(),
+      // The quoted sender's member id, so a viewer can tell their own message. Older rooms omit it.
+      from: z.string().nullable().optional(),
+      name: z.string(),
+      text: z.string(),
+    })
+    .optional(),
   // The sender's member id; null for someone chatting from the website lobby.
   from: z.string().nullable(),
   name: z.string(),

@@ -505,3 +505,17 @@ test('the mobile preview saves avatar choices locally and discards cancelled edi
   await expect(robot).toHaveAttribute('aria-pressed', 'false');
   await profile.press('Escape');
 });
+
+test('replying to your own message names you, not your profile name', async ({ page }) => {
+  await page.goto('/#inside');
+  const panel = page.frameLocator('.demo-chat');
+  const input = panel.getByRole('textbox', { name: 'Message', exact: true });
+  await input.fill('Grabbing snacks');
+  await input.press('Enter');
+  await panel.getByRole('button', { name: 'Reply to your message: Grabbing snacks' }).click();
+  await expect(panel.locator('.reply-preview')).toContainText('Replying to yourself');
+  await input.fill('Back now');
+  await input.press('Enter');
+  const quote = panel.locator('.quoted-message', { hasText: 'Grabbing snacks' });
+  await expect(quote.locator('strong')).toHaveText('You');
+});

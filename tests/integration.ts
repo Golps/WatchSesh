@@ -673,12 +673,14 @@ try {
   const threadReply = (await privateHost.next('chat')).line;
   assert.deepEqual(threadReply.replyTo, {
     id: threadRoot.id,
+    from: threadRoot.from,
     name: threadRoot.name,
     text: threadRoot.text,
   });
   await reconnected.ok('chat', { text: 'Nested reply', replyTo: threadReply.id });
   assert.deepEqual((await privateHost.next('chat')).line.replyTo, {
     id: threadReply.id,
+    from: threadReply.from,
     name: threadReply.name,
     text: threadReply.text,
   });
