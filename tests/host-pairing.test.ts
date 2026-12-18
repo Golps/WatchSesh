@@ -19,6 +19,9 @@ const hostFile = new URL('../apps/extension/src/storage/host.ts', import.meta.ur
 test('pairing accepts only secure WatchSesh entry pages, with explicit development loopback', () => {
   assert.equal(policy.pairingUrl(a + '/join#room=ABC234DEFG')?.hash, '#room=ABC234DEFG');
   assert.equal(policy.pairingUrl(b + '/install/')?.origin, b);
+  // A full stop or quotes from the message it was pasted from.
+  assert.equal(policy.pairingUrl(a + '/join#room=ABC234DEFG.')?.hash, '#room=ABC234DEFG');
+  assert.equal(policy.pairingUrl(`“${a}/join#room=ABC234DEFG”`)?.origin, a);
   for (const address of [
     'javascript:alert(1)',
     'file:///',

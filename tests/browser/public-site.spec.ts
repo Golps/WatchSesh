@@ -79,6 +79,14 @@ test('full invites are reviewed locally, while stale links and short codes stop 
       'https://friend.example/join#room=ABC234DEFG',
     );
     await page.keyboard.press('Escape');
+    // Copied with the full stop of the sentence it was sent in.
+    await field.fill('https://friend.example/join#room=ABC234DEFG.');
+    await field.press('Enter');
+    await expect(page.locator('#open-host-invite')).toHaveAttribute(
+      'href',
+      'https://friend.example/join#room=ABC234DEFG',
+    );
+    await page.keyboard.press('Escape');
   }
   for (const path of ['/#room=ABC234DEFG', '/join#room=ABC234DEFG', '/install#room=ABC234DEFG']) {
     await page.goto(url(path));

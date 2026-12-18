@@ -8,6 +8,7 @@ import {
   SERVICES,
   positionAt,
   readSeshCode,
+  trimPasted,
   servicePage,
   toneFor as toneIndex,
   toUserError,
@@ -355,7 +356,7 @@ function roomCode(raw: string): string {
   return code;
 }
 function parseInvite(raw: string): { origin: string; code: string } {
-  const candidate = raw.trim();
+  const candidate = trimPasted(raw);
   if (!URL.canParse(candidate)) return { origin: location.origin, code: roomCode(candidate) };
   const url = new URL(candidate);
   // Check the raw form too: URL normalizes backslashes, dot segments and empty credentials.
@@ -377,7 +378,7 @@ function localInviteCode(raw: string): string | null {
   if (origin === location.origin) {
     if (__STATIC_SITE__)
       throw new Error(
-        URL.canParse(raw.trim())
+        URL.canParse(trimPasted(raw))
           ? expiredInvite
           : 'Paste the full invite link to your friend’s site here.',
       );

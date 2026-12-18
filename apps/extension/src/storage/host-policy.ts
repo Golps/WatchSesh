@@ -1,9 +1,11 @@
+import { trimPasted } from '@watchsesh/shared';
+
 export type PairedHost = { origin: string; calls: boolean };
 
 /** Only an explicit HTTP loopback test build may connect without TLS. */
 export function pairingUrl(input: string, allowLoopback = false): URL | null {
   try {
-    const url = new URL(input.trim());
+    const url = new URL(trimPasted(input));
     const loopback = url.hostname === 'localhost' || url.hostname === '127.0.0.1';
     if (url.protocol !== 'https:' && !(allowLoopback && loopback && url.protocol === 'http:'))
       return null;

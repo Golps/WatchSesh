@@ -16,10 +16,23 @@ export function newSeshCode(): string {
 }
 
 /**
+ * Drops what a message or sentence wraps around a pasted link or code:
+ * spaces, quotes, brackets and closing punctuation such as a full stop.
+ * Invite links and codes never start or end with any of these.
+ */
+export function trimPasted(input: string): string {
+  return input
+    .trim()
+    .replace(/^[(<[{"'“‘]+/u, '')
+    .replace(/[)>\]}"'”’.,;:!?…]+$/u, '');
+}
+
+/**
  * The sesh code in whatever someone pasted: the code itself (any case, with
  * spaces or dashes), or a whole invite link carrying `room=CODE`.
  */
-export function readSeshCode(input: string): string | null {
+export function readSeshCode(pasted: string): string | null {
+  const input = trimPasted(pasted);
   const fromLink = /[#?&]room=([\w -]+)/.exec(input)?.[1];
   const candidate = (fromLink ?? input).toUpperCase().replace(/[\s-]/g, '');
   return isSeshCode(candidate) ? candidate : null;
