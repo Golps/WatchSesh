@@ -416,7 +416,8 @@ export class SeshRoom extends Server<Env> {
       case 'join':
         return this.#join(connection, seat, request.args, now, receivedAt);
       case 'time':
-        return done({ now: Date.now() });
+        // Queued room work and access checks are server time, not network delay.
+        return done({ now: Date.now(), received: receivedAt });
       case 'chat': {
         if (!room || (!me && seat.lobbyName === null)) return refuse('J09');
         const parent = request.args.replyTo
@@ -428,6 +429,7 @@ export class SeshRoom extends Server<Env> {
             ? {
                 replyTo: {
                   id: parent.id,
+                  from: parent.from,
                   name: parent.name,
                   text: parent.text,
                 },

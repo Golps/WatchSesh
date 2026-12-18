@@ -39,6 +39,10 @@ test('sesh codes are found in pasted links and loosely typed codes', () => {
   assert.equal(readSeshCode(' abcd-2345 ef '), 'ABCD2345EF');
   assert.equal(readSeshCode('https://watchsesh.com/join#room=ABCD2345EF'), 'ABCD2345EF');
   assert.equal(readSeshCode('Join me! https://watchsesh.com/?room=abcd2345ef'), 'ABCD2345EF');
+  // Pasted from a sentence or a chat bubble.
+  assert.equal(readSeshCode('ABCD2345EF.'), 'ABCD2345EF');
+  assert.equal(readSeshCode('“ABCD-2345-EF”'), 'ABCD2345EF');
+  assert.equal(readSeshCode('(https://watchsesh.com/join#room=ABCD2345EF).'), 'ABCD2345EF');
   assert.equal(readSeshCode('ABCD2345E'), null);
   assert.equal(readSeshCode('ABCD2345E0'), null);
   assert.equal(readSeshCode('https://www.netflix.com/watch/81234567'), null);

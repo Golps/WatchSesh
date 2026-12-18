@@ -101,10 +101,20 @@
   const entries = $derived(
     session && chatLog.current.code === session.code ? chatLog.current.entries : [],
   );
-  let replyingTo = $state<{ id: string; name: string; text: string } | null>(null);
-  function replyToMessage(message: { id: string; name: string; text: string }): void {
-    replyingTo = { id: message.id, name: message.name, text: message.text };
+  let replyingTo = $state<{ id: string; mine: boolean; name: string; text: string } | null>(null);
+  function replyToMessage(message: { id: string; from: string | null; name: string; text: string }): void {
+    replyingTo = { id: message.id, mine: mine(message.from), name: message.name, text: message.text };
     void tick().then(() => input?.focus());
+  }
+  // A member's name stays theirs everywhere else; in their own panel it reads "You".
+  function mine(from: string | null | undefined): boolean {
+    return !!session && from === session.memberId;
+  }
+  // Rooms before the quote carried its sender: find the quoted line locally.
+  function quotedMine(quote: { id: string; from?: string | null | undefined }): boolean {
+    if (quote.from !== undefined) return mine(quote.from);
+    const line = entries.find((entry) => entry.id === quote.id);
+    return line?.kind === 'message' && mine(line.from);
   }
   const members = $derived(room?.members ?? []);
   const me = $derived(members.find((member) => member.id === session?.memberId));
@@ -481,8 +491,8 @@
                 </div>
               {/if}
               <p>
-                {#if entry.replyTo}<span class="quoted-message"><strong>{entry.replyTo.name}</strong><span>{entry.replyTo.text}</span></span>{/if}
-                <button type="button" class="message-text" aria-label={`Reply to ${entry.name}: ${entry.text}`} onclick={() => replyToMessage(entry)}>{entry.text}</button>
+                {#if entry.replyTo}<span class="quoted-message"><strong>{quotedMine(entry.replyTo) ? 'You' : entry.replyTo.name}</strong><span>{entry.replyTo.text}</span></span>{/if}
+                <button type="button" class="message-text" aria-label={mine(entry.from) ? `Reply to your message: ${entry.text}` : `Reply to ${entry.name}: ${entry.text}`} onclick={() => replyToMessage(entry)}>{entry.text}</button>
               </p>
             {/if}
           </li>
@@ -491,7 +501,7 @@
 
       <form onsubmit={send}>
         {#if replyingTo}
-          <div class="reply-preview" transition:slide><div><strong>Replying to {replyingTo.name}</strong><span>{replyingTo.text}</span></div><button type="button" class="icon quiet" aria-label="Cancel reply" onclick={() => replyingTo = null}><X size={14} aria-hidden="true" /></button></div>
+          <div class="reply-preview" transition:slide><div><strong>{replyingTo.mine ? 'Replying to yourself' : `Replying to ${replyingTo.name}`}</strong><span>{replyingTo.text}</span></div><button type="button" class="icon quiet" aria-label="Cancel reply" onclick={() => replyingTo = null}><X size={14} aria-hidden="true" /></button></div>
         {/if}
         {#if sendError}
           <p class="error" role="alert" transition:slide>

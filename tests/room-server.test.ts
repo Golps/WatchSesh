@@ -689,3 +689,20 @@ for (const event of ['close', 'restart'] as const) {
     assert.equal(stored.has('sesh'), false);
   });
 }
+
+test('a clock reading says when it arrived, so time spent behind room work is not counted as network delay', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: 100_000 });
+  // The control plane answers slowly while the request waits for it.
+  const slow: Inspect = async () => {
+    t.mock.timers.tick(400);
+    return allowed();
+  };
+  const { server, socket } = await roomWith({ now: slow });
+  const answer = (await send(server, socket, 'time')) as {
+    ok: boolean;
+    value: { now: number; received?: number };
+  };
+  assert.equal(answer.ok, true);
+  assert.equal(answer.value.received, 100_000);
+  assert.ok(answer.value.now >= answer.value.received + 400);
+});

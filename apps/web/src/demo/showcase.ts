@@ -128,7 +128,7 @@ export async function startShowcase(
         ME,
         text,
         entry && entry.kind === 'message'
-          ? { id: entry.id, name: entry.name, text: entry.text }
+          ? { id: entry.id, from: entry.from, name: entry.name, text: entry.text }
           : undefined,
       );
       const version = ++turn;
