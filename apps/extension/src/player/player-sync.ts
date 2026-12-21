@@ -173,7 +173,8 @@ export class PlayerSync {
   #awaiting: {
     seq: number;
     since: number;
-    seek?: { pos: number; paused: boolean };
+    /** Where the viewer put the player. Lines from before the room heard of it are not for them. */
+    seek?: { id: string; pos: number; playing: boolean; paused: boolean };
     press?: {
       id: string;
       playing: boolean;
@@ -260,11 +261,11 @@ export class PlayerSync {
     if (changedSource || previous?.mayControl !== next.mayControl) this.#discardViewerSeek();
     if (
       changedSource ||
-      (next.declinedPressId && next.declinedPressId === pending?.press?.id) ||
+      (next.declinedPressId && next.declinedPressId === (pending?.press ?? pending?.seek)?.id) ||
       !next.mayControl
     ) {
       this.#awaiting = null;
-    } else if (pending && changed) {
+    } else if (pending && changed && (!pending.seek || pending.seek.id === next.line.pressId)) {
       this.#awaiting = null;
       const press = pending.press;
       if (
@@ -398,18 +399,21 @@ export class PlayerSync {
     // A shortcut during an ad must not claim the next movie clock as a scrub.
     if (!video) return;
     this.#needsGroupAlignment = false;
-    const line = this.#follow?.line;
-    // A cued start and a service's scrub gesture can pause the element without
-    // changing the room's play intention. An outstanding viewer pause wins.
     this.#viewerSeekMayPublish = !!this.#follow?.mayControl;
-    this.#viewerSeekPlaying = this.#awaiting
-      ? !video.paused
-      : !video.paused || !!line?.hold || line?.rate === 1;
+    this.#viewerSeekPlaying = this.#meansToPlay(video);
     const at = Date.now();
     this.#viewerSeekFrom = { pos: video.currentTime, at, phase: 'pending' };
     this.#viewerSeekUntil = at + SEEK_GIVE_UP_MS;
     this.#seekingSince = null;
-    this.#awaiting = null;
+  }
+
+  // A cued start and a service's scrub gesture can pause the element without
+  // changing the room's play intention. What the viewer asked for last wins,
+  // even if the room has yet to answer.
+  #meansToPlay(video: VideoState): boolean {
+    if (this.#awaiting) return this.#awaiting.seek?.playing ?? !video.paused;
+    const line = this.#follow?.line;
+    return !video.paused || !!line?.hold || line?.rate === 1;
   }
 
   // A native seek can finish while the tab is asleep. Start the short event
@@ -492,17 +496,7 @@ export class PlayerSync {
         this.tick();
         return;
       }
-      this.#awaiting = {
-        seq: follow.line.seq,
-        since: Date.now(),
-        seek: { pos: video.currentTime, paused: video.paused },
-      };
-      this.hooks.intent({
-        pos: video.currentTime,
-        playing: seekPlaying,
-        rolling: playing,
-        at: Date.now() + follow.offset,
-      });
+      this.#sendSeek(follow, video, seekPlaying);
       return;
     }
     if (event === 'seeked' && this.#seekingSince !== null) {
@@ -539,31 +533,22 @@ export class PlayerSync {
     if (event === 'seeked' && this.#returning) return;
 
     // A superseded native seek and a trusted scrub can both deliver seeked
-    // before the room answers. A new trusted gesture clears this pending seek.
+    // before the room answers.
     const pending = this.#awaiting;
-    if (pending?.seek) {
-      const movement = video.currentTime - pending.seek.pos;
-      if (event === 'seeked') {
-        if (movement === 0) return;
-        const elapsed = Date.now() - pending.since;
-        if (
-          playing &&
-          elapsed <= SEEK_EVENT_GRACE_MS &&
-          movement > 0 &&
-          movement <= (elapsed * (1 + NUDGE.maxChange)) / 1000
-        ) {
-          return;
-        }
-      }
+    const seek = pending?.seek;
+    if (seek) {
       // If the first completion already sampled the scrub's temporary pause,
       // the queued pause still describes that same state.
-      if (event === 'pause' && pending.seek.paused && movement === 0) return;
-      if (event === 'play') pending.seek.paused = false;
+      if (event === 'pause' && seek.paused && video.currentTime === seek.pos) return;
+      if (event === 'play') seek.paused = false;
     }
 
     const now = Date.now() + follow.offset;
     const want = targetAt(follow.line, now);
-    const jumped = Math.abs(video.currentTime - want.pos) > SEEK_SEC;
+    // The line can still be from before the room heard of the viewer's own seek.
+    const jumped = seek
+      ? jumpedSince(video, seek.pos, playing ? Date.now() - pending.since : 0)
+      : Math.abs(video.currentTime - want.pos) > SEEK_SEC;
     // A service pause can arrive after the scrub landed but before seeked.
     // A gesture without a seek must still allow ordinary playback controls.
     if (event !== 'seeked' && this.#viewerSeekUntil > Date.now()) {
@@ -594,6 +579,7 @@ export class PlayerSync {
     if (event === 'play' && cancelling && waitsForStart(follow.line, now)) return;
     let changed: boolean;
     if (event === 'seeked') changed = jumped;
+    else if (seek) changed = playing !== seek.playing;
     else if (this.#awaiting?.press) changed = playing !== this.#awaiting.press.latest;
     else if (playing === want.playing) changed = false;
     // A player waiting for a scheduled start that plays early is only early.
@@ -621,8 +607,25 @@ export class PlayerSync {
       } else this.#sendPress(follow, video);
       return;
     }
-    this.#awaiting = { seq: follow.line.seq, since: Date.now() };
-    this.hooks.intent({ pos: video.currentTime, playing, rolling: playing, at: now });
+    this.#sendSeek(follow, video, this.#meansToPlay(video));
+  }
+
+  #sendSeek(follow: Follow, video: VideoState, playing: boolean): void {
+    const now = Date.now();
+    const id = crypto.randomUUID();
+    const pos = video.currentTime;
+    this.#awaiting = {
+      seq: follow.line.seq,
+      since: now,
+      seek: { id, pos, playing, paused: video.paused },
+    };
+    this.hooks.intent({
+      pos,
+      playing,
+      rolling: !video.paused,
+      at: now + follow.offset,
+      pressId: id,
+    });
   }
 
   #sendPress(

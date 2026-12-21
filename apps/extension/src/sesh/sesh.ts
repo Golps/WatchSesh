@@ -38,6 +38,7 @@ import {
 import { describeRoomChange, describeStreamStop } from './room-activity';
 import { requireServiceAccess } from '../utils/service-access';
 import { hostRevision } from '../storage/host';
+import { Pace } from './pace';
 import { RoomLink } from './room-link';
 import {
   endedState,
@@ -64,6 +65,11 @@ const REJOIN_TRIES = 5;
 // How long leaving by mistake can be undone from the popup.
 const REJOIN_FOR = 10 * 60_000;
 const SKIP_SEC = 10;
+// Tapping or holding a skip key can make dozens of seeks in a few seconds, and
+// each one costs two of the frames a room takes from one connection: the seek
+// and the player's `ready`. The first few go straight out. After that only the
+// newest goes, once every step, which also spares everyone the stops between.
+const SEEK_PACE = { burst: 5, stepMs: 1_500 } as const;
 
 export type RemotePress = 'play' | 'pause' | 'back' | 'forward';
 
@@ -116,6 +122,9 @@ export class Sesh {
   // playback instruction as soon as its frame has arrived.
   #heardSeq = 0;
   #intentVersion = 0;
+  #pace = new Pace(SEEK_PACE.burst, SEEK_PACE.stepMs);
+  /** The newest press or seek the room has answered, and the revision it answered with. */
+  #answered: { pressId: string; seq: number } | null = null;
   #unsent: PendingPress | null = null;
   #rejoinFailures = 0;
 
@@ -292,12 +301,18 @@ export class Sesh {
     }
     // A newer command takes precedence even while an earlier replay reads the tab.
     this.#unsent = null;
+    if (via === 'tab' && this.#pace.wait > 0) {
+      await new Promise((resolve) => setTimeout(resolve, this.#pace.wait));
+      if (version !== this.#intentVersion || link !== this.#link) return;
+    }
+    this.#pace.count();
     const reply =
       this.#admitted === link
         ? await link.send('intent', { ...args, source })
         : ({ ok: false, code: 'N04' } as const);
     if (link !== this.#link) return;
     if (reply.ok) {
+      if (args.pressId) this.#answered = { pressId: args.pressId, seq: reply.value.timeline.seq };
       await this.#show(reply.value);
       if (args.mediaId !== reply.value.timeline.mediaId) await this.#steer(true);
     }
@@ -776,8 +791,14 @@ export class Sesh {
   }
 
   #followFor(room: RoomView, me: string): Follow {
+    const line = room.timeline;
+    const answered = this.#answered;
+    // A later change can replace the line that carried the receipt before the
+    // tab has seen it. Its player must not keep waiting for that one.
+    const passed = answered && line.seq >= answered.seq && line.pressId !== answered.pressId;
     return {
-      line: room.timeline,
+      line,
+      ...(passed && { declinedPressId: answered.pressId }),
       source: playbackSource(room),
       offset: this.#link?.clock.offset ?? 0,
       mayControl: room.control === 'everyone' || room.hostId === me,
@@ -830,6 +851,7 @@ export class Sesh {
     this.#wait = null;
     void rememberWait(null);
     this.#unsent = null;
+    this.#answered = null;
     this.#rejoinFailures = 0;
     const { tabId } = await readSesh();
     await this.tab.stop(tabId);

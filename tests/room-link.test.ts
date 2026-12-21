@@ -27,15 +27,18 @@ function setup() {
     },
   );
   let refused = '';
+  let drops = 0;
   const link = new Link('QA234DEFGH', {
     opened() {},
-    dropped() {},
+    dropped() {
+      drops++;
+    },
     refused(code) {
       refused = code;
     },
     event() {},
   });
-  return { link, socket: sockets[0]!, refused: () => refused };
+  return { link, socket: sockets[0]!, refused: () => refused, drops: () => drops };
 }
 for (const [code, reason] of [
   [1008, 'J18'],
@@ -61,6 +64,25 @@ for (const [code, reason] of [
     socket.dispatchEvent(Object.assign(new Event('close'), { code, reason }));
     assert.deepEqual(await admission, { ok: false, code: reason });
     assert.deepEqual(await link.send('join', args), { ok: false, code: reason });
+  });
+}
+// The room keeps the member's spot after either, so the link comes back for it.
+for (const reason of ['N05', 'N06'] as const) {
+  test(`${reason} closes one connection, not the sesh`, async () => {
+    const { link, socket, refused, drops } = setup();
+    socket.readyState = WebSocket.OPEN;
+    socket.dispatchEvent(new Event('open'));
+    const seek = link.send('time');
+    socket.readyState = WebSocket.CLOSED;
+    socket.dispatchEvent(Object.assign(new Event('close'), { code: 1008, reason }));
+    assert.deepEqual(await seek, { ok: false, code: 'N02' });
+    assert.equal(drops(), 1);
+    assert.equal(refused(), '');
+    assert.equal(socket.closed, false);
+    socket.readyState = WebSocket.OPEN;
+    socket.dispatchEvent(new Event('open'));
+    assert.deepEqual(await link.opened(), { ok: true, value: null });
+    link.close();
   });
 }
 test('a transient drop still reports a lost request and allows a new opening', async () => {

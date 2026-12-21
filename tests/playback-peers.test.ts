@@ -33,7 +33,19 @@ test('a short scrub after a stall settles even when a seek would miss the start'
   exercise(t, 756_102_925, 1.5, true);
 });
 
-function exercise(t: TestContext, seed: number, distance?: number, fastRecovery = false) {
+test('quick skips keep the player where its viewer put it and take everyone along', (t) => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: 0 });
+  for (const seed of playbackSeeds('SYNC', 128, 512))
+    exercise(t, seed, undefined, false, 2 + (seed % 6));
+});
+
+function exercise(
+  t: TestContext,
+  seed: number,
+  distance?: number,
+  fastRecovery = false,
+  skips = 0,
+) {
   let state = seed;
   function draw(n: number) {
     state = (Math.imul(state, 1664525) + 1013904223) >>> 0;
@@ -48,6 +60,8 @@ function exercise(t: TestContext, seed: number, distance?: number, fastRecovery 
   );
   const pending: { due: number; run: () => void }[] = [];
   let expected: { id: string; pos: number; playing: boolean } | null = null;
+  // Where a run of quick skips has landed so far, while one is under way.
+  let stops: number[] | null = null;
 
   function send(input: RoomInput) {
     const seq = room.timeline.seq;
@@ -104,6 +118,8 @@ function exercise(t: TestContext, seed: number, distance?: number, fastRecovery 
         pause: () => transport(true),
         setRate: (rate) => later(25, () => (video.playbackRate = rate)),
         seek: (pos) => {
+          if (stops && id === '0')
+            assert.ok(Math.abs(pos - stops.at(-1)!) < 1.5, `taken back to ${pos} from ${stops}`);
           video.seeking = true;
           const seek = ++link.seek;
           function land(): void {
@@ -120,7 +136,13 @@ function exercise(t: TestContext, seed: number, distance?: number, fastRecovery 
         ready: (seq) => publish({ kind: 'ready', id, seq }),
         intent: (intent) => {
           const { pos, playing } = intent;
-          assert.deepEqual({ id, pos, playing }, expected, 'unexpected playback command');
+          if (stops) {
+            assert.ok(id === '0' && playing, 'unexpected command during a run of skips');
+            assert.ok(
+              stops.some((stop) => pos >= stop && pos - stop < 1),
+              `${pos} is not a stop in ${stops}`,
+            );
+          } else assert.deepEqual({ id, pos, playing }, expected, 'unexpected playback command');
           expected = null;
           publish({
             kind: 'intent',
@@ -210,6 +232,34 @@ function exercise(t: TestContext, seed: number, distance?: number, fastRecovery 
       advance(250);
       assert.equal(expected, null, 'viewer scrub was lost');
     }
+    /** Taps a skip key several times, faster than the room can answer. */
+    function skip(taps: number): number {
+      const { sync, video } = actor;
+      const landed: number[] = (stops = []);
+      const from = video.currentTime;
+      const began = Date.now();
+      for (let tap = 0; tap < taps; tap++) {
+        sync.userSeeking();
+        actor.link.seek++;
+        video.seeking = true;
+        video.currentTime += 10;
+        landed.push(video.currentTime);
+        advance(25 * draw(4));
+        video.seeking = false;
+        actor.observe('seeked');
+        advance(25 * (1 + draw(16)));
+      }
+      // Lining up between two taps can land up to 1.1 s off here. A lost tap is ten.
+      const played = (Date.now() - began) / 1000;
+      const off = landed.at(-1)! - from - 10 * taps;
+      assert.ok(off > -1.1 * taps && off < played + 1.1 * taps, `${off}s off after ${taps} taps`);
+      advance(5_000);
+      stops = null;
+      const late = room.timeline.pos - landed.at(-1)!;
+      // The room keeps positions to the millisecond.
+      assert.ok(late > -0.001 && late < 1, `the room is ${late}s off the last skip`);
+      return room.timeline.pos;
+    }
     const target = 100 + draw(1_000);
     scrub(target);
     advance(250 + 25 * draw(20));
@@ -234,11 +284,15 @@ function exercise(t: TestContext, seed: number, distance?: number, fastRecovery 
     assert.equal(room.timeline.rate, 1);
     assert.equal(room.timeline.pos, target);
     for (const p of peers) assert.equal(p.video.paused, false, p.id);
-    const final =
-      distance === undefined
-        ? target + 90
-        : Math.round((actor.video.currentTime + distance) * 1000) / 1000;
-    scrub(final);
+    let final: number;
+    if (skips) final = skip(skips);
+    else {
+      final =
+        distance === undefined
+          ? target + 90
+          : Math.round((actor.video.currentTime + distance) * 1000) / 1000;
+      scrub(final);
+    }
     advance(20_000);
     assert.equal(room.timeline.pos, final);
     assert.equal(room.timeline.rate, 1);
