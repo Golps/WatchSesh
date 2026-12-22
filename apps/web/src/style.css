@@ -560,7 +560,7 @@ code {
   height: 36px;
   border-radius: 50%;
   background: var(--tone, var(--tone-0));
-  color: var(--ink);
+  color: var(--text);
   font-weight: 700;
   font-size: 14px;
   line-height: 1;
@@ -2482,6 +2482,8 @@ body:is([data-view='install'], [data-view='setup'][data-setup-mode='join'], [dat
   display: flex;
   flex-direction: column;
   gap: 14px;
+  /* One long name mustn't widen the chat for everyone. */
+  overflow-wrap: anywhere;
 }
 .messages-empty {
   padding: 24px 20px 0;
@@ -2508,16 +2510,15 @@ body:is([data-view='install'], [data-view='setup'][data-setup-mode='join'], [dat
 }
 .message-meta strong {
   font-weight: 600;
-  color: var(--tone);
 }
 .message-meta time {
+  flex: none;
   color: var(--muted);
   font-size: 13px;
 }
 .message p {
   font-size: 15px;
   line-height: 1.45;
-  overflow-wrap: anywhere;
   white-space: pre-wrap;
 }
 .event {
@@ -3203,6 +3204,10 @@ body:is([data-view='install'], [data-view='setup'][data-setup-mode='join'], [dat
 }
 
 /* ---------- Privacy ---------- */
+.privacy {
+  padding-top: clamp(48px, 7vw, 88px);
+  padding-bottom: clamp(72px, 9vw, 120px);
+}
 .privacy-body {
   max-width: 680px;
   margin: 0 auto;
@@ -3216,6 +3221,9 @@ body:is([data-view='install'], [data-view='setup'][data-setup-mode='join'], [dat
   color: var(--muted);
   font-size: 17px;
   line-height: 1.6;
+}
+.privacy-body p + p {
+  margin-top: 12px;
 }
 
 @media (max-width: 480px) {
@@ -3885,4 +3893,7 @@ body[data-view='host']
 
 #owner-site {
   overflow-wrap: anywhere;
+}
+#owner-status:not(:empty) {
+  margin-block-start: 1.25rem;
 }

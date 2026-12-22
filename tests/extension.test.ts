@@ -1524,6 +1524,42 @@ test('a hold names the waiting player and only an announced wait gets a resume m
   assert.deepEqual(say(seeked, lined, 5_600), []);
 });
 
+test('someone watching alone is told about their own skips, not about the room following them', () => {
+  // The room opened where the video was when hosting began, and it played on since.
+  const alone = play(step(sesh(), { kind: 'leave', id: 'sam' }, 0), 'me', 40, 1_000);
+  const move = (pos: number, press: { pressId?: string }) =>
+    step(
+      alone,
+      {
+        kind: 'intent',
+        id: 'me',
+        intent: { mediaId: MOVIE, pos, playing: true, rolling: true, at: 20_000, ...press },
+      },
+      20_000,
+    );
+  for (const pos of [90, 40]) assert.deepEqual(say(alone, move(pos, {}), 20_000), []);
+  assert.deepEqual(say(alone, move(90, { pressId: 'skip' }), 20_000), [
+    'You skipped ahead to 1:30',
+  ]);
+});
+
+test('a friend joining someone alone in an ad or a stall is a wait, not a jump back', () => {
+  for (const [wait, told] of [
+    ['ad', 'Waiting for your ad to finish'],
+    ['buffering', 'Waiting for you to catch up'],
+  ] as const) {
+    const playing = play(step(sesh(), { kind: 'leave', id: 'sam' }, 0), 'me', 40, 1_000);
+    const alone = step(playing, { kind: 'wait', id: 'me', wait }, 20_000);
+    const joined = step(alone, { kind: 'join', id: 'ana', name: 'Ana', key: 'ana' }, 30_000);
+    // The room holds where the wait began, ten seconds back.
+    assert.equal(joined.timeline.pos, positionAt(alone.timeline, 20_000));
+    assert.deepEqual(say(alone, joined, 30_000), ['Ana joined', told]);
+    // Going back while waiting is still told as one.
+    const back = play(joined, 'me', 5, 31_000);
+    assert.deepEqual(say(joined, back, 31_000), ['You went back to 0:05']);
+  }
+});
+
 test('a second wait ending does not hide a player who already timed out', () => {
   let room = step(sesh(), { kind: 'join', id: 'ana', name: 'Ana', key: 'ana' }, 0);
   room = play(room, 'me', 40, 1_000);

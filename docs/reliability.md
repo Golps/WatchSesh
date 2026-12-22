@@ -7,6 +7,8 @@ These requirements apply equally to UI cleanups and backend work. Keep the exten
 - A seek issued by synchronization belongs to that command. A service landing on a nearby keyframe must not become another room-wide viewer command.
 - After positioning a paused player, allow playback to start even if the decoder lands outside the drift tolerance. Repeated correction must not prevent `play()` from being reached.
 - A slow native seek must finish as the correction that initiated it. A late completion cannot become a fresh room seek. A new user gesture can still take control.
+- A viewer's newest seek wins. The answer to an earlier one must not take their player back, and seeking again while the room lines everyone up is not a pause.
+- A tapped, held or dragged seek control can seek many times a second. Send the first few at once and then only the newest, and let the room accept that pace.
 - Use the actual seekable window when it is known. A moving window can temporarily exclude the room timestamp. Recheck availability as it moves and avoid repeated impossible seeks.
 - A player may decline small playback-rate adjustments. Repeating an unchanged adjustment every tick can itself interrupt playback.
 - Trusted native seek gestures take precedence over automatic correction, including gestures overlapping a correction. Exclude chat inputs and browser shortcuts.
@@ -27,6 +29,9 @@ These requirements apply equally to UI cleanups and backend work. Keep the exten
 - A terminal socket close must end offline departure retries; it must never spin on an immediately resolved promise. Website joins must retain explicit access and maintenance refusal codes.
 - Restoring a saved session while offline must recover when connectivity returns. Terminal socket refusals settle pending joins promptly and stop reconnect loops.
 - A rejoin whose answer was lost must work again with the same token; only tokens from before the last rejoin are refused. A rejoin cut off by another drop must not restart the socket that is already reconnecting.
+- Being closed for sending too much is a drop to recover from, not a departure.
+- Sleep, a locked phone or a new network can kill a connection without closing it. The extension and the website check theirs with keep-alives, and reconnect when the room doesn't answer. The new connection replaces the dead one at once. When nobody comes back, the room drops a member whose keep-alives stopped two and a half minutes ago. It looks when something else wakes it and needs no timer of its own. A silent website page may only be asleep and still gets its chat when it wakes, so the room keeps it until another viewer needs the place.
+- A browser can put a hidden watch tab to sleep. Neither leaving nor the rest of the sesh waits for it to wake.
 - A join that cannot be stored leaves the connection, and the member's other connections, as they were.
 - A full room makes space for a new connection by dropping one that never joined, and website viewers are capped so returning players fit.
 - Rooms are told when access changes and otherwise re-check rarely. Room policy and maintenance remain the operator’s responsibility across hibernation. Do not reintroduce per-wake or timed polling of the control plane: each ask is a billed request.
@@ -39,6 +44,8 @@ These requirements apply equally to UI cleanups and backend work. Keep the exten
 | Owner creates a room, guests join by invite, and members reclaim seats after disconnecting | Local Worker and WebSocket journeys in `tests/self-host.integration.ts`                                                                         |
 | Join a playing room or seek across an ad                                                   | `tests/join-speed.test.ts` and the three installed viewers in `tests/browser/installed-extension.spec.ts`                                       |
 | Open chat, type spaces, send with Enter, enter fullscreen and return                       | `tests/browser/player-overlay.spec.ts` covers focus, native controls and draft continuity. The three-viewer test also checks the room timeline. |
+| Tap, hold or drag a seek control                                                           | `tests/seek-burst.test.ts` and `tests/sesh-recovery.test.ts`, plus runs of quick skips in `tests/playback-peers.test.ts`                        |
+| Lose the connection without it closing, on the website or in the extension                 | `tests/room-client.test.ts`, `tests/room-link.test.ts`, `tests/room-ownership.test.ts` and `tests/room-server.test.ts`                          |
 | Send a message and adjust the movie volume                                                 | `tests/browser/chat-only.spec.ts` checks delivery and volume controls. `tests/browser/popup-settings.spec.ts` covers profiles and reloads.      |
 
 A bug fix should add a test that fails for the original symptom. Run both room and installed-browser checks even if the change appeared cosmetic when it touches one of these actions. Record live service and physical-device checks separately from local fixtures.

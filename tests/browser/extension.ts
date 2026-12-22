@@ -108,7 +108,7 @@ export async function saveSettings(
     },
     Object.fromEntries(
       Object.entries(settings).map(([key, value]) => [
-        ['name', 'sesh'].includes(key)
+        ['name', 'sesh', 'watchsesh-chat'].includes(key)
           ? 'host:' + encodeURIComponent(fixtureOrigin()) + ':' + key
           : key,
         value,

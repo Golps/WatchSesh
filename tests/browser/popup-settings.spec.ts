@@ -105,6 +105,7 @@ test('the popup opens with nothing lit and keeps host settings in one dialog', a
     await expect(dialog).toBeVisible();
     await page.mouse.click(box.x + box.width / 2, box.y + box.height + 40);
     await expect(dialog).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Sesh settings' })).toBeFocused();
   });
 });
 
@@ -157,7 +158,8 @@ test('legacy call metadata and a saved call cannot interrupt a chat draft or reo
     await expectTextOnly();
     for (const surface of ['sidebar', 'popup']) {
       if (surface === 'popup') await openPopup(page, id);
-      await page.getByRole('button', { name: /View Alex/ }).click();
+      const view = page.getByRole('button', { name: /View Alex/ });
+      await view.click();
       const profile = page.getByRole('dialog', { name: /Alex/ });
       await expect(profile).toContainText('Watching with you');
       await expect(profile.getByRole('slider')).toHaveCount(0);
@@ -166,6 +168,8 @@ test('legacy call metadata and a saved call cannot interrupt a chat draft or reo
       await expect(profile).toContainText('Remove Alex from this sesh?');
       await profile.getByRole('button', { name: 'Keep in sesh' }).click();
       await profile.getByRole('button', { name: 'Close' }).click();
+      await expect(profile).toHaveCount(0);
+      await expect(view).toBeFocused();
     }
   });
 });
@@ -179,7 +183,15 @@ test('a full room keeps chat usable and every profile reachable', async () => {
       call: i === 9 ? { muted: true, audio: null, video: null } : null,
     }));
     const room = { ...fixture.room, members, playerLimit: 10 };
-    await saveSettings(context, id, { sesh: { ...fixture, room } });
+    const unbroken = 'W'.repeat(64);
+    const entries = [
+      { kind: 'activity', id: 'joined', text: `${unbroken} joined`, at: now },
+      { kind: 'message', id: 'hello', from: 'm3', name: unbroken, text: 'Hello', at: now },
+    ];
+    await saveSettings(context, id, {
+      sesh: { ...fixture, room },
+      'watchsesh-chat': { code: 'ABC234DEFG', entries },
+    });
     const page = await context.newPage();
     await openPopup(page, id);
     await expect(page.locator('#members')).toContainText('9 watching');
@@ -193,6 +205,11 @@ test('a full room keeps chat usable and every profile reachable', async () => {
     // Drive the packaged chat with a watch page's presentation flags, without a live room.
     await page.setViewportSize({ width: 270, height: 420 });
     await openChat(page, id);
+    // The longest name wraps, so nothing runs off the panel.
+    const messages = page.locator('.messages');
+    await expect(messages.getByText('Hello', { exact: true })).toBeVisible();
+    await expect(messages.locator('time')).toBeInViewport({ ratio: 1 });
+    expect(await messages.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);
     const input = page.getByRole('textbox', { name: 'Message' });
     await input.fill('Keep my draft');
     const everyone = page.getByRole('button', { name: /Show everyone in this sesh/ });
@@ -210,6 +227,14 @@ test('a full room keeps chat usable and every profile reachable', async () => {
     await expect(close).toBeInViewport();
     await close.click();
     await expect(people).toHaveCount(0);
+    await expect(everyone).toBeFocused();
+    // A profile opened from the list leads back to the same place.
+    await everyone.click();
+    await last.click();
+    const profile = page.getByRole('dialog', { name: /Viewer 10/ });
+    await profile.getByRole('button', { name: 'Close' }).click();
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    await expect(everyone).toBeFocused();
     await expect(input).toHaveValue('Keep my draft');
     await expect(input).toBeInViewport();
   });

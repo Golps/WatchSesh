@@ -2,6 +2,7 @@ import { PartySocket } from 'partysocket';
 import { railwayHost, SOCKET_RETRY } from '@watchsesh/shared';
 import {
   isErrorCode,
+  KEEPALIVE,
   readServerFrame,
   Requests,
   WatchSeshError,
@@ -12,6 +13,11 @@ import {
   type ReplyOf,
   type RoomView,
 } from '@watchsesh/shared';
+
+// A keep-alive the room doesn't answer this fast means a dead connection that the
+// browser still calls open. After a phone is unlocked or changes network, it can
+// take minutes to notice.
+const ANSWER_WITHIN = 5_000;
 
 // PartySocket 1.2.0 clones its synthetic handshake failure in browsers as
 // new SocketCloseEvent('close', inner). Native close events stay flat.
@@ -38,6 +44,7 @@ export class RoomClient {
   readonly #opening = new Set<(error?: WatchSeshError) => void>();
   #room: RoomView | null = null;
   #password: string | undefined;
+  #unanswered: ReturnType<typeof setTimeout> | undefined;
 
   constructor(
     readonly code: string,
@@ -58,6 +65,7 @@ export class RoomClient {
     });
     this.#requests = new Requests((frame) => this.#socket.send(frame));
     this.#socket.addEventListener('message', (event: MessageEvent) => {
+      this.#heard();
       const frame = readServerFrame(event.data);
       if (!frame || this.#closed) return;
       if ('re' in frame) this.#requests.settle(frame);
@@ -68,6 +76,7 @@ export class RoomClient {
       else if (frame.ev === 'closed') this.#end('J08');
     });
     this.#socket.addEventListener('close', (event: CloseEvent) => {
+      this.#heard();
       this.#generation++;
       this.#requests.failAll('N02');
       if (this.#closed) return;
@@ -96,12 +105,27 @@ export class RoomClient {
   }
 
   async chat(text: string): Promise<void> {
+    this.keepAlive();
     await this.#ask('chat', { text });
+  }
+
+  /** Checks that the room still answers, and reconnects if it doesn't. */
+  keepAlive(): void {
+    if (this.#closed || this.#socket.readyState !== WebSocket.OPEN) return;
+    this.#socket.send(KEEPALIVE.ping);
+    this.#unanswered ??= setTimeout(() => this.#socket.reconnect(), ANSWER_WITHIN);
+  }
+
+  /** Anything from the room proves the connection works. */
+  #heard(): void {
+    clearTimeout(this.#unanswered);
+    this.#unanswered = undefined;
   }
 
   close(): void {
     if (this.#closed) return;
     this.#closed = true;
+    this.#heard();
     for (const finish of this.#opening) finish(new WatchSeshError(this.#endReason ?? 'N02'));
     this.#socket.close();
     this.#requests.failAll('N02');

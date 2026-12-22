@@ -3,8 +3,9 @@ import test from 'node:test';
 import * as shared from '../packages/shared/src/index';
 import { deferred, flush, loadRuntime } from './helpers/runtime';
 import type { LinkEvents } from '../apps/extension/src/sesh/room-link';
-import type { PlayerState } from '../apps/extension/src/messaging';
+import type { Follow, PlayerState } from '../apps/extension/src/messaging';
 import type { SeshState } from '../apps/extension/src/sesh/state';
+import type { ChatLog } from '../apps/extension/src/sesh/chat-log';
 import type { Sesh } from '../apps/extension/src/sesh/sesh';
 
 test('a saved session retries admission after waking offline without duplicating sockets', async () => {
@@ -59,7 +60,7 @@ test('a saved session retries admission after waking offline without duplicating
 
 const noop = async () => {};
 
-function joiningSession() {
+function joiningSession(chatLog: Record<string, unknown> = {}) {
   const blank: SeshState = {
     link: 'off',
     membership: null,
@@ -92,7 +93,7 @@ function joiningSession() {
   );
   const io = {
     messages: [] as string[],
-    follow: async () => {},
+    follow: async (_room?: shared.RoomView, _follow?: Follow) => {},
     read: async (): Promise<PlayerState | null> => null,
     leave: async (): Promise<unknown> => ({ ok: true, value: null }),
     opened: async (): Promise<shared.Outcome<null>> => ({ ok: true, value: null }),
@@ -161,6 +162,7 @@ function joiningSession() {
           io.messages.push(line.text);
         },
         clearChatLog: noop,
+        ...chatLog,
       },
       './state': {
         readSesh: async () => state,
@@ -180,8 +182,8 @@ function joiningSession() {
           }
           reset() {}
           async stop() {}
-          follow() {
-            return io.follow();
+          follow(view: shared.RoomView, follow: Follow) {
+            return io.follow(view, follow);
           }
         },
       },
@@ -475,6 +477,59 @@ test('playback and chat received during tab selection follow the admission snaps
   assert.equal(h.state.membership, null);
 });
 
+test('a reconnect keeps the chat in order on a computer whose clock is wrong', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: 10_000_000 });
+  let saved: ChatLog = { code: null, entries: [] };
+  const h = joiningSession(
+    loadRuntime(new URL('../apps/extension/src/sesh/chat-log.ts', import.meta.url), {
+      '../storage/host': {
+        hostItem: () => ({
+          getValue: async () => saved,
+          setValue: async (log: ChatLog) => {
+            saved = log;
+          },
+        }),
+      },
+    }),
+  );
+  // This computer runs three minutes fast. The room stamps messages with its own time.
+  const fast = 180_000;
+  const roomNow = () => Date.now() - fast;
+  const chat: shared.ChatLine[] = [];
+  let room = h.room;
+  h.io.send = async (op, link) => {
+    link.clock = { roundTrip: 1, offset: -fast, now: roomNow };
+    const value = { memberId: 'viewer', token: 'synthetic', room, photos: {}, chat: [...chat] };
+    return { ok: true, value: op === 'join' ? value : null };
+  };
+  const say = (text: string, heard = true) => {
+    t.mock.timers.tick(5_000);
+    const line = { id: text, from: null, name: 'Sam', text, at: roomNow() };
+    chat.push(line);
+    if (heard) h.links[0]!.events.event({ ev: 'chat', line });
+  };
+  const said = () => saved.entries.map((entry) => entry.text);
+  await h.session.join(h.room.code, async () => 7);
+  say('one');
+  t.mock.timers.tick(5_000);
+  room = {
+    ...room,
+    rev: 2,
+    timeline: { ...room.timeline, seq: 2, rate: 1, at: roomNow(), by: 'viewer' },
+  };
+  h.links[0]!.events.event({ ev: 'timeline', rev: 2, timeline: room.timeline });
+  say('two');
+  await flush();
+  const before = said();
+  assert.deepEqual(before, ['You joined. Say hi!', 'one', 'You pressed play', 'two']);
+
+  h.links[0]!.events.dropped();
+  say('missed', false);
+  h.links[0]!.events.opened();
+  await flush();
+  assert.deepEqual(said(), [...before, 'missed']);
+});
+
 test('a socket reopened during tab selection uses the newly saved token once', async () => {
   const h = joiningSession();
   const tab = deferred<number>();
@@ -653,4 +708,119 @@ test('a host-only refusal reaches the lobby while a native press restores the pl
     at: Date.now(),
   });
   assert.equal(restored, 1);
+});
+
+/** A viewer's skip, as the watch tab reports it. */
+const skip = (room: shared.RoomView, pos: number, pressId?: string) => ({
+  source: shared.playbackSource(room),
+  mediaId: room.timeline.mediaId,
+  at: Date.now(),
+  pos,
+  playing: true,
+  rolling: true,
+  ...(pressId && { pressId }),
+});
+
+test('a held skip key stays within what a room takes, and its last stop always arrives', async (t) => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: 0 });
+  const h = joiningSession();
+  await h.session.join(h.room.code, async () => 7);
+  h.io.send = (op) => (op === 'intent' ? Promise.resolve({ ok: true, value: h.room }) : null);
+  const sent: { at: number; pos: number }[] = [];
+  const seen = h.links[0]!.sent;
+  const collect = () => {
+    for (const { op, args } of seen.splice(0))
+      if (op === 'intent') sent.push({ at: Date.now(), pos: (args as shared.Intent).pos });
+  };
+  // One skip on its own, then the key is held for twenty seconds.
+  void h.session.intent(skip(h.room, 5));
+  await flush();
+  collect();
+  assert.deepEqual(sent, [{ at: 0, pos: 5 }]);
+  for (let n = 1; n <= 200; n++) {
+    t.mock.timers.tick(100);
+    void h.session.intent(skip(h.room, 5 + n));
+    await flush();
+    collect();
+  }
+  // The first few taps go out at once.
+  assert.deepEqual(
+    sent.slice(0, 5).map(({ at }) => at),
+    [0, 100, 200, 300, 400],
+  );
+  for (let n = 0; n < 20; n++) {
+    t.mock.timers.tick(100);
+    await flush();
+    collect();
+  }
+  assert.equal(sent.at(-1)!.pos, 205);
+  assert.ok(sent.at(-1)!.at <= 20_000 + 1_500);
+  // Hosts still on 1.5.2 or older take 30 frames in ten seconds, and a skip costs two.
+  for (const { at } of sent) {
+    const frames = 2 * sent.filter((other) => other.at >= at && other.at < at + 10_000).length;
+    assert.ok(frames <= 24, `${frames} frames in the ten seconds from ${at} ms`);
+  }
+});
+
+test('a pause during a held skip key takes its place in line', async (t) => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: 0 });
+  const h = joiningSession();
+  await h.session.join(h.room.code, async () => 7);
+  h.io.send = (op) => (op === 'intent' ? Promise.resolve({ ok: true, value: h.room }) : null);
+  for (let n = 1; n <= 8; n++) void h.session.intent(skip(h.room, n));
+  void h.session.intent({ ...skip(h.room, 9), playing: false, rolling: false });
+  await flush();
+  // Setting the computer's clock back must not leave the viewer waiting for it.
+  t.mock.timers.setTime(0);
+  t.mock.timers.tick(1_500);
+  await flush();
+  const intents = h.links[0]!.sent.filter(({ op }) => op === 'intent');
+  const last = intents.at(-1)!.args as shared.Intent;
+  assert.equal(intents.length, 6);
+  assert.deepEqual([last.pos, last.playing], [9, false]);
+});
+
+test('a skip still waiting its turn is not sent into a sesh the viewer has left', async (t) => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: 0 });
+  const h = joiningSession();
+  await h.session.join(h.room.code, async () => 7);
+  h.io.send = (op) => (op === 'intent' ? Promise.resolve({ ok: true, value: h.room }) : null);
+  for (let n = 1; n <= 6; n++) void h.session.intent(skip(h.room, n));
+  await flush();
+  await h.session.leave();
+  await h.session.join('QB234DEFGH', async () => 8);
+  t.mock.timers.tick(1_500);
+  await flush();
+  assert.equal(h.links[0]!.sent.filter(({ op }) => op === 'intent').length, 5);
+  assert.equal(h.links[1]!.sent.filter(({ op }) => op === 'intent').length, 0);
+});
+
+test('the tab learns that its skip was answered even when a later change hid the answer', async () => {
+  const h = joiningSession();
+  await h.session.join(h.room.code, async () => 7);
+  const pressId = '3105ef86-7be4-45b1-90fd-a8063ea186ba';
+  const lines: Follow[] = [];
+  h.io.follow = async (_room, follow) => {
+    lines.push(follow!);
+  };
+  const link = h.links[0]!;
+  const at = (seq: number, change: Partial<shared.Timeline>) => ({
+    ...h.room,
+    rev: seq,
+    timeline: { ...h.room.timeline, seq, ...change },
+  });
+  const reply = deferred<unknown>();
+  h.io.send = (op) => (op === 'intent' ? reply.promise : null);
+  const pending = h.session.intent(skip(h.room, 90, pressId));
+  // Someone else's change that the room made before it heard the skip.
+  link.events.event({ ev: 'timeline', rev: 2, timeline: at(2, { pos: 40 }).timeline });
+  await flush();
+  assert.equal(lines.at(-1)!.declinedPressId, undefined);
+  // The skip is taken as revision 3, and a friend's pause follows on its heels.
+  reply.resolve({ ok: true, value: at(3, { pos: 90, pressId }) });
+  link.events.event({ ev: 'timeline', rev: 4, timeline: at(4, { pos: 90 }).timeline });
+  await pending;
+  await flush();
+  assert.equal(lines.at(-1)!.line.seq, 4);
+  assert.equal(lines.at(-1)!.declinedPressId, pressId);
 });

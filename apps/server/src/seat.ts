@@ -21,8 +21,16 @@ export const JOIN_TRIES = 4;
 export const PASSWORD_TRIES = 5;
 /** How long a fresh connection may stay anonymous. */
 export const ADMIT_WITHIN = 15_000;
-/** Each connection may send BURST.limit frames per BURST.window. */
-export const BURST = { window: 10_000, limit: 30 } as const;
+/**
+ * How long a connection that sends keep-alives may go without one before it
+ * counts as dead. Browsers send several a minute, one when they slow a hidden tab.
+ */
+export const SILENT_AFTER = 150_000;
+/**
+ * Each connection may send BURST.limit frames per BURST.window. Every skip costs
+ * its viewer two, and people tap a skip key or button several times a second.
+ */
+export const BURST = { window: 10_000, limit: 100 } as const;
 /** Open sockets a room accepts: players reconnecting plus website viewers. */
 export const SOCKETS_PER_ROOM = PLAYER_LIMIT * 3;
 /** Of those, how many may be website viewers, so players coming back always fit. */

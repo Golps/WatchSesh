@@ -10,6 +10,8 @@ export class FakeSocket {
   state: Seat;
   readonly sent: Array<Record<string, unknown>> = [];
   closed: string | null = null;
+  /** When its last keep-alive was answered; null for a client that sends none. */
+  answeredAt: number | null = null;
   constructor(
     seat: Seat,
     readonly id = 'socket',
@@ -57,6 +59,8 @@ export async function roomWith(
     readonly ctx = {
       storage,
       setWebSocketAutoResponse: () => undefined,
+      getWebSocketAutoResponseTimestamp: ({ answeredAt }: FakeSocket) =>
+        answeredAt === null ? null : new Date(answeredAt),
       waitUntil: (work: Promise<unknown>) => {
         pending.push(work);
       },

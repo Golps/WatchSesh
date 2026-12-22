@@ -1,6 +1,6 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, type Locator } from '@playwright/test';
 import { DROP_OUT_AFTER, openRoom, step, viewOf } from '../../packages/shared/src/room';
-import type { RoomView } from '../../packages/shared/src/wire';
+import { KEEPALIVE, type RoomView } from '../../packages/shared/src/wire';
 
 const base = new URL(process.env['TEST_URL'] ?? 'http://127.0.0.1:8788');
 const key = process.env['TEST_SERVICE_ADMIN_KEY'];
@@ -16,6 +16,23 @@ test.beforeEach(async ({ request, page }) => {
 });
 // Keep owner keys and room invitations out of browser reports.
 test.use({ screenshot: 'off', trace: 'off', video: 'off' });
+
+/** WCAG contrast between an element's text and whatever is painted behind it. */
+const contrastOf = (text: Locator) =>
+  text.evaluate((el) => {
+    let behind = el;
+    while (getComputedStyle(behind).backgroundColor === 'rgba(0, 0, 0, 0)' && behind.parentElement)
+      behind = behind.parentElement;
+    const colors = [getComputedStyle(el).color, getComputedStyle(behind).backgroundColor];
+    const values = colors.map((rgb) => {
+      const linear = Array.from(rgb.matchAll(/\d+(?:\.\d+)?/g), ([value]) => {
+        const s = Number(value) / 255;
+        return s <= 0.04045 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
+      });
+      return linear[0]! * 0.2126 + linear[1]! * 0.7152 + linear[2]! * 0.0722;
+    });
+    return (Math.max(...values) + 0.05) / (Math.min(...values) + 0.05);
+  });
 
 for (const width of [390, 1280]) {
   test(
@@ -708,18 +725,7 @@ test('privacy covers current chat without retired support links or files', async
 test('primary action text meets the contrast target in both themes', async ({ page }) => {
   await page.goto('/');
   const button = page.locator('.host-own');
-  const contrast = () =>
-    button.evaluate((el) => {
-      const style = getComputedStyle(el);
-      const values = [style.color, style.backgroundColor].map((rgb) => {
-        const linear = Array.from(rgb.matchAll(/\d+(?:\.\d+)?/g), ([value]) => {
-          const s = Number(value) / 255;
-          return s <= 0.04045 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
-        });
-        return linear[0]! * 0.2126 + linear[1]! * 0.7152 + linear[2]! * 0.0722;
-      });
-      return (Math.max(...values) + 0.05) / (Math.min(...values) + 0.05);
-    });
+  const contrast = () => contrastOf(button);
   for (const theme of ['light', 'dark']) {
     await page.evaluate((t) => {
       document.documentElement.dataset.theme = t;
@@ -1018,6 +1024,8 @@ test('host-only lobby controls follow the paired video tab and handle a change o
   const active = step(joined, { kind: 'join', id: 'guest', name: 'Viewer', key: 'guest' }, 0);
   await page.routeWebSocket('**/*', (socket) => {
     socket.onMessage((message) => {
+      // Coming back to the page checks the connection.
+      if (message === KEEPALIVE.ping) return socket.send(KEEPALIVE.pong);
       const { id, op } = JSON.parse(String(message));
       if (op === 'watch')
         socket.send(JSON.stringify({ re: id, ok: true, value: viewOf(active, 2, 0) }));
@@ -1107,6 +1115,39 @@ test('a wide mobile invite leads to chat and keeps playback on desktop', async (
   await expect(page.locator('#chat-input')).toBeInViewport({ ratio: 1 });
   await page.locator('#leave').click();
   await expect(page.locator('#room')).toBeHidden();
+});
+
+test('room chat keeps names readable in both themes and long ones inside its column', async ({
+  page,
+}) => {
+  const name = 'W'.repeat(64);
+  const video = { service: 'youtube', mediaId: 'aqz-KE-bpKQ', title: 'Film' } as const;
+  let room = openRoom('ABC234DEFG', { ...video, playing: true, pos: 0, control: 'everyone' }, 0);
+  room = step(room, { kind: 'join', id: 'long', name, key: 'long' }, 0);
+  await page.routeWebSocket('**/*', (socket) => {
+    socket.onMessage((message) => {
+      const { id, op } = JSON.parse(String(message));
+      if (op !== 'watch') return;
+      socket.send(JSON.stringify({ re: id, ok: true, value: viewOf(room, 1, 0) }));
+      const line = { id: 'one', from: 'long', name, text: 'Ready when you are', at: Date.now() };
+      socket.send(JSON.stringify({ ev: 'chat', line }));
+    });
+  });
+  await page.goto('/join#room=' + room.code);
+  await page.locator('#member-name').fill('Guest');
+  await page.locator('#submit-room').click();
+  const message = page.locator('.message');
+  await expect(message).toContainText('Ready when you are');
+  expect((await page.locator('#chat-panel').boundingBox())!.width).toBeLessThanOrEqual(380);
+  // The time stays on one line beside the name.
+  expect((await message.locator('time').boundingBox())!.height).toBeLessThan(28);
+  for (const theme of ['light', 'dark']) {
+    await page.evaluate((t) => {
+      document.documentElement.dataset.theme = t;
+    }, theme);
+    for (const text of ['.message-meta strong', '.avatar'])
+      await expect.poll(() => contrastOf(message.locator(text))).toBeGreaterThanOrEqual(4.5);
+  }
 });
 
 test('the lobby distinguishes automatic restarts from play presses', async ({ page }) => {

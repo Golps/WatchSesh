@@ -1442,7 +1442,11 @@ setInterval(() => {
   if (snapshot && !document.hidden) void checkExtension();
 }, 5000);
 setInterval(updateClock, 1000);
+// Locking a phone or changing networks can end the room connection without a word.
+setInterval(() => client?.keepAlive(), 30_000);
+window.addEventListener('online', () => client?.keepAlive());
 document.addEventListener('visibilitychange', () => {
+  if (!document.hidden) client?.keepAlive();
   if (!document.hidden && (snapshot || view === 'install' || (view === 'setup' && mode === 'join')))
     void checkExtension();
 });

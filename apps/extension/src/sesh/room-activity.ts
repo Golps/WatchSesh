@@ -58,10 +58,18 @@ export function describeRoomChange(
   const now = next.timeline;
   if (now.seq === old.seq || now.by === null) return lines;
   const who = nameOf(now.by);
+  // Nobody chose these jumps. The room follows someone watching alone from where
+  // their video was, and through every stall; only their own presses carry an id.
+  // Once a friend joins during their ad or stall, it holds where that began.
+  const followed = next.members.length === 1 && !now.pressId;
+  const heldBack =
+    now.hold &&
+    old.rate === 1 &&
+    was.members.some((each) => each.id === now.by && each.wait !== null);
 
   if (now.mediaId !== old.mediaId) {
     lines.push(`${who} started ${showTitle(now.title, 'something new', next.service)}`);
-  } else if (Math.abs(now.pos - positionAt(old, now.at)) >= SKIP_SEC) {
+  } else if (!followed && !heldBack && Math.abs(now.pos - positionAt(old, now.at)) >= SKIP_SEC) {
     // Seeking can also pause/cue the room. Describe the destination before
     // considering rate/hold transitions, or those hide the actual jump.
     const direction = now.pos > positionAt(old, now.at) ? 'skipped ahead to' : 'went back to';

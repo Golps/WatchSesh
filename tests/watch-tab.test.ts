@@ -30,6 +30,8 @@ function loadSource(
     },
     Date,
     console,
+    setTimeout,
+    clearTimeout,
     ...globals,
   });
   return exports;
@@ -217,6 +219,54 @@ test('leave waits for an already sent follow before delivering stop', async () =
   assert.deepEqual(
     h.messages.map((m) => m.name),
     ['sync:follow', 'sync:stop'],
+  );
+});
+
+// A browser can put a hidden tab to sleep. Its page answers nothing until it wakes.
+test('a sleeping tab cannot hold up the sesh or keep anyone from leaving it', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  for (const url of [movie, 'https://www.youtube.com/watch?v=aqz-KE-bpKQ']) {
+    const h = harness(url);
+    h.io.send = (name, data, target) => {
+      h.messages.push({ name, data, ...target });
+      return new Promise(() => {});
+    };
+    const playing = url === movie ? room : { ...room, service: 'youtube' as const };
+    let left = false;
+    const following = h.tab.follow(playing, follow);
+    const leaving = h.tab.stop(7).then(() => (left = true));
+    for (let seconds = 0; seconds < 10; seconds += 1) {
+      await flush();
+      t.mock.timers.tick(1_000);
+    }
+    await flush();
+    assert.equal(left, true, `still in the sesh on ${url}`);
+    await Promise.all([following, leaving]);
+    // The goodbye is there for the page when it wakes.
+    assert.equal(h.messages.at(-1)?.name, 'sync:stop');
+  }
+});
+
+test('a tab that falls asleep during a sesh gets the latest timeline when it wakes', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const h = harness();
+  const awake = deferred<void>();
+  h.io.send = async (name, data, target) => {
+    h.messages.push({ name, data, ...target });
+    await awake.promise;
+  };
+  const first = h.tab.follow(room, follow);
+  await flush();
+  t.mock.timers.tick(3_000);
+  await first;
+  const newer = { ...room, rev: room.rev + 1, timeline: { ...room.timeline, seq: 2, pos: 50 } };
+  const second = h.tab.follow(newer, { ...follow, line: newer.timeline });
+  await flush();
+  awake.resolve();
+  await second;
+  assert.deepEqual(
+    h.messages.map((m) => (m.data as Follow).line.pos),
+    [0, 50],
   );
 });
 

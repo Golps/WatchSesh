@@ -22,6 +22,9 @@ const OPEN_WITHIN = 8_000;
 // A keep-alive the room doesn't answer this fast means a dead socket that the
 // browser hasn't noticed yet (after sleep or a network switch, it can take minutes).
 const ANSWER_WITHIN = 5_000;
+// The room ends a connection that took too long to join or sent too much at
+// once, but keeps the member's spot, so this is a drop like any other.
+const REJOINABLE = new Set<ErrorCode>(['N05', 'N06']);
 
 export type LinkEvents = {
   /** The socket (re)opened; any earlier membership on it is gone. */
@@ -78,7 +81,10 @@ export class RoomLink {
       const refusal =
         event.code === CLOSE_OUTDATED
           ? 'S03'
-          : event.code >= 1008 && event.code <= 1013 && isErrorCode(event.reason)
+          : event.code >= 1008 &&
+              event.code <= 1013 &&
+              isErrorCode(event.reason) &&
+              !REJOINABLE.has(event.reason)
             ? event.reason
             : null;
       if (refusal) {

@@ -10,6 +10,11 @@
   } = $props();
   let dialog = $state<HTMLDialogElement | null>(null);
   onMount(() => openModal(dialog));
+  function openProfile(member: MemberView): void {
+    // The profile replaces this list, so closing it leads back to what opened the list.
+    dialog?.close();
+    onopen(member.id, member.name);
+  }
   function status(member: MemberView): string {
     if (member.dropped) return 'Away · spot held';
     if (member.wait === 'ad') return 'Ad break';
@@ -24,7 +29,7 @@
   <ul>
     {#each members as member (member.id)}
       <li>
-        <button type="button" class="row" onclick={() => onopen(member.id, member.name)}>
+        <button type="button" class="row" onclick={() => openProfile(member)}>
           <span class="face" class:dropped={member.dropped} aria-hidden="true"><Avatar name={member.name} avatar={member.avatar} color={member.avatarColor} /></span>
           <span class="who">
             <strong title={member.name}>{member.name}{member.id === me ? ' (you)' : ''}</strong>

@@ -25,8 +25,16 @@ function setup(t: test.TestContext) {
       this.readyState = 3;
     }
     request = -1;
+    pings = 0;
+    reconnects = 0;
     send(frame: string) {
-      this.request = (JSON.parse(frame) as { id: number }).id;
+      if (frame === shared.KEEPALIVE.ping) this.pings += 1;
+      else this.request = (JSON.parse(frame) as { id: number }).id;
+    }
+    reconnect() {
+      this.reconnects += 1;
+      this.readyState = 0;
+      this.dispatchEvent(Object.assign(new Event('close'), { code: 1000, reason: '' }));
     }
     open() {
       this.readyState = 1;
@@ -37,7 +45,9 @@ function setup(t: test.TestContext) {
       this.dispatchEvent(Object.assign(new Event('close'), { code: 1006, reason: '' }));
     }
     reply(outcome: object) {
-      const data = JSON.stringify({ re: this.request, ...outcome });
+      this.hear(JSON.stringify({ re: this.request, ...outcome }));
+    }
+    hear(data: string) {
       this.dispatchEvent(new MessageEvent('message', { data }));
     }
   }
@@ -75,19 +85,32 @@ test('closing a website lobby immediately cancels its pending join', async (t) =
   await assert.rejects(starting, { code: 'N02' });
 });
 
-test('a second drop during a lobby rejoin recovers but a refusal still ends it', async (t) => {
-  const { client, socket, statuses, ended } = setup(t);
-  const room = shared.openRoom(
-    client.code,
-    { service: 'netflix', mediaId: '1', title: '', pos: 0, playing: false, control: 'everyone' },
+const success = {
+  ok: true,
+  value: shared.viewOf(
+    shared.openRoom(
+      'QA234DEFGH',
+      { service: 'netflix', mediaId: '1', title: '', pos: 0, playing: false, control: 'everyone' },
+      0,
+    ),
+    1,
     0,
-  );
-  const success = { ok: true, value: shared.viewOf(room, 1, 0) };
-  const starting = client.start();
-  socket.open();
+  ),
+};
+
+/** A website viewer already in the room. */
+async function watching(t: test.TestContext) {
+  const started = setup(t);
+  const starting = started.client.start();
+  started.socket.open();
   await flush();
-  socket.reply(success);
+  started.socket.reply(success);
   await starting;
+  return started;
+}
+
+test('a second drop during a lobby rejoin recovers but a refusal still ends it', async (t) => {
+  const { socket, statuses, ended } = await watching(t);
 
   socket.drop();
   socket.open();
@@ -105,4 +128,52 @@ test('a second drop during a lobby rejoin recovers but a refusal still ends it',
   socket.reply({ ok: false, code: 'J15' });
   await flush();
   assert.deepEqual(ended, ['J15']);
+});
+
+// After a phone is unlocked or changes network, the browser can keep showing a
+// dead connection as open for minutes: nothing arrives and nothing is sent.
+test('a website chat whose connection died quietly reconnects by itself', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { client, socket, statuses, ended } = await watching(t);
+  client.keepAlive();
+  t.mock.timers.tick(4_000);
+  client.keepAlive(); // Asking again must not put the verdict off.
+  assert.equal(socket.reconnects, 0);
+  t.mock.timers.tick(1_000);
+  assert.equal(socket.reconnects, 1);
+  assert.equal(statuses.at(-1), 'reconnecting');
+
+  socket.open();
+  await flush();
+  socket.reply(success);
+  await flush();
+  assert.equal(statuses.at(-1), 'live');
+  assert.deepEqual(ended, []);
+});
+
+test('a website chat that still works is left connected', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { client, socket } = await watching(t);
+  client.keepAlive();
+  socket.hear(shared.KEEPALIVE.pong);
+  t.mock.timers.tick(60_000);
+  assert.equal(socket.pings, 1);
+  assert.equal(socket.reconnects, 0);
+
+  // Leaving while an answer is due must not bring the room back.
+  client.keepAlive();
+  client.close();
+  t.mock.timers.tick(60_000);
+  assert.equal(socket.reconnects, 0);
+  client.keepAlive();
+  assert.equal(socket.pings, 2);
+});
+
+test('sending a message also finds out that the connection is dead', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { client, socket } = await watching(t);
+  const sending = client.chat('Hello?');
+  t.mock.timers.tick(5_000);
+  await assert.rejects(sending, { code: 'N02' });
+  assert.equal(socket.reconnects, 1);
 });
