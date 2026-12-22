@@ -1,3 +1,12 @@
+# WatchSesh 1.5.3 · Quick skips and steadier connections
+
+- Skip as fast as you like. Tapping or holding an arrow key, or dragging the seek bar, no longer drops you from the room, pulls you back to an earlier spot or leaves everyone paused.
+- Sleep, a locked phone or a new network can cut a connection without telling anyone. Website chat now notices and reconnects. A viewer who vanished stops holding up skips after two and a half minutes, and their old connections no longer fill the room.
+- Lines such as “Sam paused” stay in order after a reconnect, even if your computer’s clock is off. A new room no longer opens with “You skipped ahead”. A reply to your own message says **You**.
+- **Leave** no longer waits for a video tab the browser put to sleep. An invite link pasted with quotes, brackets or a full stop works. Names in website chat are easier to read, and long ones fit.
+- [Update a ZIP installation](self-hosting.md#install-the-extension) to get the playback fixes. They also work with a host that still runs 1.5.2. The update needs no new permissions and keeps your paired host and room. The player tab may reload.
+- Existing invites still work. Existing installs and independent servers keep their own versions.
+
 # WatchSesh 1.5.2 · Text chat beside the movie
 
 - The [extension sidebar](../README.md#inside-a-room) and [demo](https://watchsesh.com/#inside) show synced playback, text messages, replies and profile pictures. The host dashboard focuses on creating a room.
