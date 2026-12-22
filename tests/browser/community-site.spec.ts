@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { DROP_OUT_AFTER, openRoom, step, viewOf } from '../../packages/shared/src/room';
-import type { RoomView } from '../../packages/shared/src/wire';
+import { KEEPALIVE, type RoomView } from '../../packages/shared/src/wire';
 
 const base = new URL(process.env['TEST_URL'] ?? 'http://127.0.0.1:8788');
 const key = process.env['TEST_SERVICE_ADMIN_KEY'];
@@ -1018,6 +1018,8 @@ test('host-only lobby controls follow the paired video tab and handle a change o
   const active = step(joined, { kind: 'join', id: 'guest', name: 'Viewer', key: 'guest' }, 0);
   await page.routeWebSocket('**/*', (socket) => {
     socket.onMessage((message) => {
+      // Coming back to the page checks the connection.
+      if (message === KEEPALIVE.ping) return socket.send(KEEPALIVE.pong);
       const { id, op } = JSON.parse(String(message));
       if (op === 'watch')
         socket.send(JSON.stringify({ re: id, ok: true, value: viewOf(active, 2, 0) }));

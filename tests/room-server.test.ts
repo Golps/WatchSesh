@@ -13,7 +13,12 @@ import {
   type RoomView,
 } from '../packages/shared/src/index';
 import { callBytesPerSecond, USAGE_REPORT_EVERY } from '../apps/server/src/call-usage';
-import { newSeat, SOCKETS_PER_ROOM, WATCHERS_PER_ROOM } from '../apps/server/src/seat';
+import {
+  newSeat,
+  SILENT_AFTER,
+  SOCKETS_PER_ROOM,
+  WATCHERS_PER_ROOM,
+} from '../apps/server/src/seat';
 import { FakeSocket, roomWith, type Inspect } from './helpers/fake-room';
 
 const allowed: Inspect = async () => ({
@@ -88,6 +93,44 @@ test('website viewers are capped so players coming back always fit', async () =>
   });
   // Someone already watching can ask again (a refresh of what they see).
   assert.equal((await send(server, sockets[1]!, 'watch', watch))?.['ok'], true);
+});
+
+test('a website viewer who went silent gives up their place only when it is needed', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: 1_000_000 });
+  const { server, sockets } = await roomWith({ now: allowed });
+  const watch = async (id: string) => {
+    const viewer = new FakeSocket(newSeat(Date.now()), id);
+    sockets.push(viewer);
+    viewer.answeredAt = Date.now();
+    return { viewer, reply: await send(server, viewer, 'watch', { code: 'QA234DEFGH', name: id }) };
+  };
+  const { viewer: asleep } = await watch('asleep');
+  t.mock.timers.tick(SILENT_AFTER + 1);
+  for (let index = 1; index < WATCHERS_PER_ROOM; index += 1) await watch(`awake-${index}`);
+  assert.equal(asleep.closed, null);
+
+  assert.equal((await watch('newcomer')).reply?.['ok'], true);
+  assert.equal(asleep.closed, 'No answer');
+  assert.equal((await watch('one too many')).reply?.['code'], 'J02');
+});
+
+test('a website viewer who reconnects takes over from their own dead connection', async () => {
+  const { server, sockets } = await roomWith({ now: allowed });
+  const watch = async (id: string) => {
+    const viewer = new FakeSocket(newSeat(Date.now()), id);
+    sockets.push(viewer);
+    return { viewer, reply: await send(server, viewer, 'watch', { code: 'QA234DEFGH', name: id }) };
+  };
+  const other = await watch('someone-else');
+  let last = await watch('phone');
+  for (let unlock = 0; unlock < WATCHERS_PER_ROOM; unlock += 1) {
+    const dead = last.viewer;
+    last = await watch('phone');
+    assert.equal(last.reply?.['ok'], true);
+    assert.equal(dead.closed, 'Rejoined elsewhere');
+  }
+  assert.equal(last.viewer.closed, null);
+  assert.equal(other.viewer.closed, null);
 });
 
 test('a full room reserves the tenth seat and keeps all ten players on one clock', async (t) => {
@@ -279,6 +322,52 @@ test('members whose connections went with a restart are missed instead of holdin
   assert.equal(members().length, 2);
   await server.onAlarm();
   assert.equal(members().length, 2);
+});
+
+test('a viewer whose connection died quietly stops delaying every skip', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: 1_000_000 });
+  const { server, socket: sam, sockets, stored } = await roomWith({ now: allowed });
+  const room = () => (stored.get('sesh') as { room: Room }).room;
+  const goneSince = (name: string) => room().members.find((each) => each.name === name)?.goneSince;
+  const alex = new FakeSocket(newSeat(Date.now()), 'alex');
+  const lobby = new FakeSocket(newSeat(Date.now()), 'lobby');
+  sockets.push(alex, lobby);
+  await send(server, alex, 'join', { code: 'QA234DEFGH', name: 'Alex' });
+  await send(server, lobby, 'watch', { code: 'QA234DEFGH', name: 'Lee' });
+  const skip = (pos: number) =>
+    send(server, sam, 'intent', {
+      mediaId: '1',
+      pos,
+      playing: true,
+      rolling: false,
+      at: Date.now(),
+    });
+  // Everyone but Sam falls asleep. Nothing closes, and the room hears no more from them.
+  for (const each of [sam, alex, lobby]) each.answeredAt = Date.now();
+  t.mock.timers.tick(SILENT_AFTER);
+  sam.answeredAt = Date.now();
+  await server.onStart();
+  assert.equal(alex.closed, null, 'browsers that slow their timers still get the whole limit');
+  await skip(60);
+  assert.ok(room().cue, 'and are still waited for');
+
+  t.mock.timers.tick(CUE_LIMIT.seek);
+  await server.onAlarm();
+  assert.deepEqual([alex.closed, sam.closed], ['No answer', null]);
+  assert.equal(lobby.closed, null, 'a sleeping website page still gets its chat when it wakes');
+  assert.deepEqual([goneSince('Alex'), goneSince('Sam')], [Date.now(), null]);
+  await skip(120);
+  assert.equal(room().cue, null);
+  assert.equal(room().timeline.rate, 1);
+});
+
+test('a client that never sends keep-alives is not taken for a dead one', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: 1_000_000 });
+  const { server, socket, stored } = await roomWith({ now: allowed });
+  t.mock.timers.tick(SILENT_AFTER * 10);
+  await server.onStart();
+  assert.equal(socket.closed, null);
+  assert.equal((stored.get('sesh') as { room: Room }).room.members[0]?.goneSince, null);
 });
 
 test('a failed chat write stays out of later messages and join history', async () => {

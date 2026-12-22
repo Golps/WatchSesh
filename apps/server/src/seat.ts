@@ -22,6 +22,11 @@ export const PASSWORD_TRIES = 5;
 /** How long a fresh connection may stay anonymous. */
 export const ADMIT_WITHIN = 15_000;
 /**
+ * How long a connection that sends keep-alives may go without one before it
+ * counts as dead. Browsers send several a minute, one when they slow a hidden tab.
+ */
+export const SILENT_AFTER = 150_000;
+/**
  * Each connection may send BURST.limit frames per BURST.window. Every skip costs
  * its viewer two, and people tap a skip key or button several times a second.
  */

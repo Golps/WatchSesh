@@ -63,6 +63,7 @@ import {
   JOIN_TRIES,
   newSeat,
   PASSWORD_TRIES,
+  SILENT_AFTER,
   SOCKETS_PER_ROOM,
   WATCHERS_PER_ROOM,
   ADMIT_WITHIN,
@@ -182,28 +183,54 @@ export class SeshRoom extends Server<Env> {
   /**
    * Counts members with no connection left as lost. A connection normally says
    * so itself when it closes, but not when the room was restarted under it (a
-   * deploy does that), and a member nobody misses would hold a spot, and hold
-   * the room open, for as long as the room lives.
+   * deploy does that) or its computer went to sleep, and a member nobody misses
+   * would hold a spot, and hold the room open, for as long as the room lives.
    */
   async #missVanished(closing?: Connection<Seat>): Promise<void> {
     const room = this.#room;
     if (!room) return;
+    const now = Date.now();
     const here = new Set<string>();
     for (const socket of this.getConnections<Seat>()) {
       const id = socket.state?.memberId;
       // A late close must not count against a replacement socket for the same member.
-      if (socket !== closing && socket.readyState === WebSocket.OPEN && id) here.add(id);
+      if (!id || socket === closing || socket.readyState !== WebSocket.OPEN) continue;
+      if (this.#wentSilent(socket, now)) socket.close(1001, 'No answer');
+      else here.add(id);
     }
     const connected = room.members.filter((each) => each.goneSince === null);
     const missing = connected.filter((each) => !here.has(each.id));
     if (!missing.length) return;
-    const now = Date.now();
     let next = room;
     if (missing.length < connected.length && nextDeadline(room) <= now && !isOver(room, now))
       next = step(room, { kind: 'tick' }, now);
     next = step(next, { kind: 'lostMany', ids: missing.map((each) => each.id) }, now);
     if (!closing) log('members_vanished');
     await this.#commit(next);
+  }
+
+  /**
+   * Whether a connection's keep-alives have stopped. Sleep or a lost network
+   * closes nothing, and it can take the host's network many minutes to notice.
+   */
+  #wentSilent(socket: Connection<Seat>, now: number): boolean {
+    const answered = this.ctx.getWebSocketAutoResponseTimestamp(socket);
+    return answered !== null && now - answered.getTime() > SILENT_AFTER;
+  }
+
+  /**
+   * Whether another website viewer fits. A silent one may only be a page their
+   * phone put to sleep, which gets the chat it missed when it wakes, so it keeps
+   * its connection until someone needs the place.
+   */
+  #fitsWatcher(now: number): boolean {
+    const watchers = [...this.getConnections<Seat>()].filter(
+      (socket) => socket.state?.lobbyName != null,
+    );
+    if (watchers.length < WATCHERS_PER_ROOM) return true;
+    const silent = watchers.find((socket) => this.#wentSilent(socket, now));
+    silent?.close(1001, 'No answer');
+    return silent !== undefined;
   }
 
   override async onConnect(connection: Connection<Seat>): Promise<void> {
@@ -401,13 +428,10 @@ export class SeshRoom extends Server<Env> {
         if (seat.memberId) return refuse('S03');
         if (this.#password && !(await this.#unlock(connection, request.args.password)))
           return refuse('J15');
+        // A page that reconnects keeps its id, and replaces what it left behind.
+        this.#releaseOtherSockets(connection, (socket) => socket.id === connection.id);
         // Watchers share the room's sockets with players, who must always fit.
-        if (
-          seat.lobbyName === null &&
-          [...this.getConnections<Seat>()].filter((socket) => socket.state?.lobbyName != null)
-            .length >= WATCHERS_PER_ROOM
-        )
-          return refuse('J02');
+        if (seat.lobbyName === null && !this.#fitsWatcher(now)) return refuse('J02');
         connection.setState({
           ...connection.state!,
           lobbyName: cleanName(request.args.name),
@@ -635,7 +659,7 @@ export class SeshRoom extends Server<Env> {
       memberId: id,
       lobbyName: null,
     });
-    if (reclaimed) this.#releaseOtherSockets(id, connection.id);
+    if (reclaimed) this.#releaseOtherSockets(connection, (socket) => socket.state?.memberId === id);
     this.#tellPhoto(id, reclaimed?.avatar, member(next, id)?.avatar, connection.id);
     return done({
       timing: { received: receivedAt, sent: Date.now() },
@@ -733,12 +757,15 @@ export class SeshRoom extends Server<Env> {
     for (const connection of this.getConnections()) connection.close(1001, 'J08');
   }
 
-  /** Closes older sockets still playing as a member who reconnected elsewhere. */
-  #releaseOtherSockets(id: string, keep: string): void {
-    for (const connection of this.getConnections<Seat>()) {
-      if (connection.id === keep || connection.state?.memberId !== id) continue;
-      connection.setState({ ...connection.state, memberId: null });
-      connection.close(1000, 'Rejoined elsewhere');
+  /**
+   * Closes older sockets of someone who is back on `keep`. A browser reuses its
+   * connection id when it reconnects, so only the socket itself tells them apart.
+   */
+  #releaseOtherSockets(keep: Connection<Seat>, theirs: (socket: Connection<Seat>) => boolean) {
+    for (const socket of this.getConnections<Seat>()) {
+      if (socket === keep || !theirs(socket)) continue;
+      socket.setState({ ...socket.state!, memberId: null, lobbyName: null });
+      socket.close(1000, 'Rejoined elsewhere');
     }
   }
 
