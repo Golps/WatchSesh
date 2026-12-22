@@ -1,4 +1,4 @@
-# WatchSesh 1.5.3 · Quick skips and steadier connections
+# WatchSesh 1.6.0 · Quick skips and steadier connections
 
 - Skip as fast as you like. Tapping or holding an arrow key, or dragging the seek bar, no longer drops you from the room, pulls you back to an earlier spot or leaves everyone paused.
 - Sleep, a locked phone or a new network can cut a connection without telling anyone. Website chat now notices and reconnects. A viewer who vanished stops holding up skips after two and a half minutes, and their old connections no longer fill the room.
