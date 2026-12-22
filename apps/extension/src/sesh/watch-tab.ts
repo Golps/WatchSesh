@@ -7,6 +7,19 @@ import { readSesh, updateSesh, withNotice, withoutNotice } from './state';
 // had loaded; that isn't the viewer choosing something else.
 const NAVIGATION_GRACE = 15_000;
 
+// A browser can put a hidden tab to sleep. Its page gets messages once it wakes,
+// and neither the sesh nor leaving it can wait for that. An awake page answers in
+// milliseconds, or within 1.5 seconds when it opens another video itself.
+const ANSWER_WITHIN = 3_000;
+
+/** What a tab answers, or `otherwise` when it can't. */
+function answer<T>(sent: Promise<T>, otherwise: T): Promise<T> {
+  return new Promise((resolve) => {
+    const asleep = setTimeout(() => resolve(otherwise), ANSWER_WITHIN);
+    void sent.then(resolve, () => resolve(otherwise)).finally(() => clearTimeout(asleep));
+  });
+}
+
 /**
  * The tab a sesh plays in. It follows the tab through reloads, episode
  * changes and the browser swapping in a new tab id (Safari does this with
@@ -71,12 +84,12 @@ export class WatchTab {
           // A newer timeline for this video must await the same SPA navigation.
           // Only its latest caller may deliver the timeline or fall back to a page load.
           if (this.#route?.tabId !== tabId) {
-            const result = sendMessage(
+            const sent = sendMessage(
               'sync:navigate',
               { service: room.service, mediaId },
               { tabId },
-            ).then(Boolean, () => false);
-            this.#route = { tabId, mediaId, result };
+            );
+            this.#route = { tabId, mediaId, result: answer(sent.then(Boolean), false) };
           }
           routed = await this.#route.result;
           if (generation !== this.#generation) return;
@@ -102,7 +115,7 @@ export class WatchTab {
     if (openOnly) return;
     await this.#deliver(async () => {
       if (generation !== this.#generation) return;
-      await sendMessage('sync:follow', follow, { tabId }).catch(() => undefined);
+      await answer(sendMessage('sync:follow', follow, { tabId }), undefined);
     });
   }
 
@@ -135,8 +148,7 @@ export class WatchTab {
     // Finish a message already in flight before stopping; queued follows were
     // invalidated by reset, so none can reach the page after this stop.
     await this.#deliver(async () => {
-      if (tabId !== null)
-        await sendMessage('sync:stop', undefined, { tabId }).catch(() => undefined);
+      if (tabId !== null) await answer(sendMessage('sync:stop', undefined, { tabId }), undefined);
     });
   }
 
