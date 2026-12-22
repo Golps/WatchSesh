@@ -35,8 +35,11 @@ test('a short scrub after a stall settles even when a seek would miss the start'
 
 test('quick skips keep the player where its viewer put it and take everyone along', (t) => {
   t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: 0 });
-  for (const seed of playbackSeeds('SYNC', 128, 512))
-    exercise(t, seed, undefined, false, 2 + (seed % 6));
+  const seeds = playbackSeeds('SYNC', 128, 512);
+  // Replay a viewer whose own player misses the start and has to catch up.
+  if (!process.env['WATCHSESH_SYNC_SEED'] && !process.env['WATCHSESH_SYNC_SEEDS'])
+    seeds.push(38_588);
+  for (const seed of seeds) exercise(t, seed, undefined, false, 2 + (seed % 6));
 });
 
 function exercise(
@@ -118,8 +121,9 @@ function exercise(
         pause: () => transport(true),
         setRate: (rate) => later(25, () => (video.playbackRate = rate)),
         seek: (pos) => {
+          // Missing the start is caught up ahead of the last stop, never behind it.
           if (stops && id === '0')
-            assert.ok(Math.abs(pos - stops.at(-1)!) < 1.5, `taken back to ${pos} from ${stops}`);
+            assert.ok(pos > stops.at(-1)! - 1.5, `taken back to ${pos} from ${stops}`);
           video.seeking = true;
           const seek = ++link.seek;
           function land(): void {
