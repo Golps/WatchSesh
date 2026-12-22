@@ -5,6 +5,7 @@ import { deferred, flush, loadRuntime } from './helpers/runtime';
 import type { LinkEvents } from '../apps/extension/src/sesh/room-link';
 import type { Follow, PlayerState } from '../apps/extension/src/messaging';
 import type { SeshState } from '../apps/extension/src/sesh/state';
+import type { ChatLog } from '../apps/extension/src/sesh/chat-log';
 import type { Sesh } from '../apps/extension/src/sesh/sesh';
 
 test('a saved session retries admission after waking offline without duplicating sockets', async () => {
@@ -59,7 +60,7 @@ test('a saved session retries admission after waking offline without duplicating
 
 const noop = async () => {};
 
-function joiningSession() {
+function joiningSession(chatLog: Record<string, unknown> = {}) {
   const blank: SeshState = {
     link: 'off',
     membership: null,
@@ -161,6 +162,7 @@ function joiningSession() {
           io.messages.push(line.text);
         },
         clearChatLog: noop,
+        ...chatLog,
       },
       './state': {
         readSesh: async () => state,
@@ -473,6 +475,59 @@ test('playback and chat received during tab selection follow the admission snaps
   link.events.event({ ev: 'closed' });
   await flush();
   assert.equal(h.state.membership, null);
+});
+
+test('a reconnect keeps the chat in order on a computer whose clock is wrong', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: 10_000_000 });
+  let saved: ChatLog = { code: null, entries: [] };
+  const h = joiningSession(
+    loadRuntime(new URL('../apps/extension/src/sesh/chat-log.ts', import.meta.url), {
+      '../storage/host': {
+        hostItem: () => ({
+          getValue: async () => saved,
+          setValue: async (log: ChatLog) => {
+            saved = log;
+          },
+        }),
+      },
+    }),
+  );
+  // This computer runs three minutes fast. The room stamps messages with its own time.
+  const fast = 180_000;
+  const roomNow = () => Date.now() - fast;
+  const chat: shared.ChatLine[] = [];
+  let room = h.room;
+  h.io.send = async (op, link) => {
+    link.clock = { roundTrip: 1, offset: -fast, now: roomNow };
+    const value = { memberId: 'viewer', token: 'synthetic', room, photos: {}, chat: [...chat] };
+    return { ok: true, value: op === 'join' ? value : null };
+  };
+  const say = (text: string, heard = true) => {
+    t.mock.timers.tick(5_000);
+    const line = { id: text, from: null, name: 'Sam', text, at: roomNow() };
+    chat.push(line);
+    if (heard) h.links[0]!.events.event({ ev: 'chat', line });
+  };
+  const said = () => saved.entries.map((entry) => entry.text);
+  await h.session.join(h.room.code, async () => 7);
+  say('one');
+  t.mock.timers.tick(5_000);
+  room = {
+    ...room,
+    rev: 2,
+    timeline: { ...room.timeline, seq: 2, rate: 1, at: roomNow(), by: 'viewer' },
+  };
+  h.links[0]!.events.event({ ev: 'timeline', rev: 2, timeline: room.timeline });
+  say('two');
+  await flush();
+  const before = said();
+  assert.deepEqual(before, ['You joined. Say hi!', 'one', 'You pressed play', 'two']);
+
+  h.links[0]!.events.dropped();
+  say('missed', false);
+  h.links[0]!.events.opened();
+  await flush();
+  assert.deepEqual(said(), [...before, 'missed']);
 });
 
 test('a socket reopened during tab selection uses the newly saved token once', async () => {

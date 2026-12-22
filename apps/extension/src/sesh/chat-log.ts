@@ -70,8 +70,8 @@ export function appendChatLine(code: string, line: ChatLine): Promise<void> {
   return append(code, [{ kind: 'message', ...line }]);
 }
 
-export function appendActivity(code: string, lines: string[]): Promise<void> {
-  const at = Date.now();
+/** Adds what happened in the sesh. `at` is room time, like the messages around it. */
+export function appendActivity(code: string, lines: string[], at = Date.now()): Promise<void> {
   return append(
     code,
     lines.map((text) => ({ kind: 'activity', id: crypto.randomUUID(), text, at })),

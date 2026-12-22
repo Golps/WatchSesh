@@ -700,7 +700,7 @@ export class Sesh {
       ended: null,
       rejoin: null,
     }));
-    await appendActivity(
+    await this.#note(
       room.code,
       rejoined && before.room
         ? describeRoomChange(before.room, room, memberId, true)
@@ -746,7 +746,7 @@ export class Sesh {
         return appendChatLine(membership.code, event.line);
       case 'stopped':
         if (!room) return;
-        return appendActivity(membership.code, [
+        return this.#note(membership.code, [
           describeStreamStop(
             event.member.id === membership.memberId ? null : event.member.name,
             event.reason,
@@ -786,8 +786,16 @@ export class Sesh {
     const now = room as RoomView | null;
     if (!was?.membership || !now) return;
     if (was.room)
-      await appendActivity(now.code, describeRoomChange(was.room, now, was.membership.memberId));
+      await this.#note(now.code, describeRoomChange(was.room, now, was.membership.memberId));
     await this.#steer();
+  }
+
+  /**
+   * Adds activity to the chat at the room's time. This computer's own clock can
+   * be minutes off, which would misplace it among the messages after a rejoin.
+   */
+  #note(code: string, lines: string[]): Promise<void> {
+    return appendActivity(code, lines, this.#link?.clock.now());
   }
 
   #followFor(room: RoomView, me: string): Follow {

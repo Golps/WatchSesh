@@ -106,6 +106,7 @@ function joining(access: () => Promise<unknown>, serverTime?: number) {
     clock = {
       roundTrip: 12,
       offset: 0,
+      now: Date.now,
       reset() {},
       observe() {
         order.push('timed-join');
