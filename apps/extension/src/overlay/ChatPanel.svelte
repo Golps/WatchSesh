@@ -759,6 +759,8 @@
     gap: 4px;
     padding: 8px 16px 12px;
     overscroll-behavior: contain;
+    /* A long name wraps instead of running off the panel. */
+    overflow-wrap: anywhere;
     scrollbar-width: thin;
     scrollbar-color: var(--sunk-2) transparent;
   }
@@ -801,7 +803,11 @@
     color: var(--text);
   }
   .meta .host {
+    flex: none;
     font-weight: 600;
+  }
+  .meta time {
+    flex: none;
   }
   .message p {
     justify-self: start;
@@ -814,7 +820,6 @@
     color: var(--text);
     font-size: 14px;
     line-height: 1.45;
-    overflow-wrap: anywhere;
   }
   .message.mine p {
     background: var(--bubble-mine);
@@ -828,7 +833,6 @@
     font: inherit;
     text-align: left;
     white-space: pre-wrap;
-    overflow-wrap: anywhere;
   }
   .quoted-message {
     display: grid;
