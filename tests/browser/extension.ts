@@ -18,7 +18,7 @@ export async function withExtension(
     await run(context, id);
   } finally {
     await context.close();
-    await rm(profile, { recursive: true, force: true });
+    await rm(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   }
 }
 
@@ -84,7 +84,7 @@ export async function openExtension(
     return { profile, context, id };
   } catch (error) {
     await context.close();
-    await rm(profile, { recursive: true, force: true });
+    await rm(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
     throw error;
   }
 }
