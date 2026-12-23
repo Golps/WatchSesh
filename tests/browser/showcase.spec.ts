@@ -534,8 +534,8 @@ test('any friend’s remote pauses, moves and resumes every screen', async ({ pa
   await wall.getByRole('button', { name: 'Pause on Kenji’s screen' }).press('Enter');
   await expect(wall.getByRole('button', { name: /^Play on/ })).toHaveCount(4);
   await expect(page.locator('.wall-status')).toContainText('Kenji paused');
-  await wall.getByLabel('Seek on Jo’s screen').fill('63');
-  await expect(times).toHaveText(['1:03', '1:03', '1:03', '1:03']);
+  await wall.getByLabel('Seek on Jo’s screen').fill('21');
+  await expect(times).toHaveText(['0:21', '0:21', '0:21', '0:21']);
   await page.setViewportSize({ width: 320, height: 640 });
   for (const button of await wall.locator('.screen-toggle').all())
     expect((await button.boundingBox())!.width).toBeGreaterThanOrEqual(44);

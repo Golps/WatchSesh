@@ -7,6 +7,7 @@ import {
   readGesture,
   readLayout,
 } from '../../../extension/src/overlay/frame-messages';
+import { loadFilm } from '../film';
 import { installHost } from './host';
 import { DemoPlayback } from './playback';
 import { ensemble } from './ensemble';
@@ -542,9 +543,7 @@ export async function startShowcase(
     status.hidden = true;
   }
   try {
-    const response = await fetch(video.dataset.src!, { signal: AbortSignal.timeout(60_000) });
-    if (!response.ok) throw new Error();
-    const blob = await response.blob();
+    const blob = await loadFilm(video.dataset.src!);
     if (closed) return;
     filmUrl = URL.createObjectURL(blob);
     video.src = filmUrl;

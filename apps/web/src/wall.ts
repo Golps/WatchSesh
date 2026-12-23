@@ -1,27 +1,14 @@
-// Four friends, one movie. Every screen shows the same picture, so pressing any
-// remote shows what WatchSesh does. The show is drawn once and copied to each
-// screen: nothing is downloaded and no room is contacted.
+// Four friends, one movie. Every screen shows the same decoded frame, so pressing
+// any remote shows what WatchSesh does. Nothing here contacts a room.
 import cat from '../../extension/src/assets/avatars/cat.svg?url';
 import ghost from '../../extension/src/assets/avatars/ghost.svg?url';
 import popcorn from '../../extension/src/assets/avatars/popcorn.svg?url';
 import robot from '../../extension/src/assets/avatars/robot.svg?url';
-import { drawDrive, DRIVE_HEIGHT, type Sighting } from './drive';
+import { loadFilm } from './film';
 
-const LENGTH = 90;
-const ACT = 10;
-const NIGHTFALL = 45;
-const SHOW: Sighting[] = [
-  'balloon',
-  'birds',
-  'plane',
-  'rainbow',
-  'kite',
-  'ufo',
-  'comet',
-  'fireworks',
-  'blimp',
-];
-const WIDTH = Math.round((DRIVE_HEIGHT * 16) / 9);
+const LENGTH = 30;
+const WIDTH = 640;
+const HEIGHT = 360;
 const FRAME = 1000 / 30;
 
 const FRIENDS = [
@@ -48,14 +35,13 @@ const clock = (seconds: number) =>
 export function startWall(wall: HTMLElement, status: HTMLElement): void {
   const calm = matchMedia('(prefers-reduced-motion: reduce)');
   const narrow = matchMedia('(max-width: 720px)');
-  const reel = document.createElement('canvas');
-  reel.width = WIDTH * 2;
-  reel.height = DRIVE_HEIGHT * 2;
-  const film = reel.getContext('2d');
-  if (!film) return;
-  film.scale(2, 2);
+  // The demo below names the same excerpt and its poster.
+  const source = document.querySelector<HTMLVideoElement>('.demo-show')!;
+  const poster = new Image();
+  const film = document.createElement('video');
+  film.muted = film.loop = film.playsInline = true;
 
-  let time = 12;
+  let time = 0;
   let playing = !calm.matches;
   let touched = false;
   let onscreen = false;
@@ -64,6 +50,8 @@ export function startWall(wall: HTMLElement, status: HTMLElement): void {
   let turn = 0;
   // Until the visitor joins in, the friends show how it works.
   let nextCue = 4000;
+  let requested = false;
+  let ready = false;
 
   const screens = FRIENDS.map((friend, index) => {
     const el = document.createElement('div');
@@ -71,10 +59,10 @@ export function startWall(wall: HTMLElement, status: HTMLElement): void {
     el.innerHTML = `
       <p class="screen-tag"><img alt="" width="40" height="40"><b></b><span></span></p>
       <div class="screen-case">
-        <button type="button" class="screen-picture"><canvas width="${WIDTH * 2}" height="${DRIVE_HEIGHT * 2}"></canvas></button>
+        <button type="button" class="screen-picture"><canvas width="${WIDTH}" height="${HEIGHT}"></canvas></button>
         <div class="screen-bar">
           <button type="button" class="screen-toggle">${ICONS}</button>
-          <input type="range" min="0" max="${LENGTH}" step="1">
+          <input type="range" min="0" max="${LENGTH}" step="0.1">
           <span class="screen-time"></span>
         </div>
       </div>
@@ -106,6 +94,8 @@ export function startWall(wall: HTMLElement, status: HTMLElement): void {
     track.addEventListener('input', () => {
       touched = true;
       time = Number(track.value);
+      load();
+      if (ready) film.currentTime = time;
       announce(index, `Everyone to ${clock(time)}!`);
       status.textContent = `${friend.name} jumped to ${clock(time)}. So did everyone.`;
       paint();
@@ -122,28 +112,49 @@ export function startWall(wall: HTMLElement, status: HTMLElement): void {
     };
   });
 
+  /** Fills a screen with the middle of the wide picture, then the pause card. */
+  function draw(x: CanvasRenderingContext2D): void {
+    const picture = ready ? film : poster;
+    const width = ready ? film.videoWidth : poster.naturalWidth;
+    const height = ready ? film.videoHeight : poster.naturalHeight;
+    if (!width) return;
+    const crop = Math.min(width, (height * WIDTH) / HEIGHT);
+    x.drawImage(picture, (width - crop) / 2, 0, crop, height, 0, 0, WIDTH, HEIGHT);
+    if (playing) return;
+    x.fillStyle = 'rgb(28 23 18 / 0.5)';
+    x.fillRect(0, 0, WIDTH, HEIGHT);
+    x.fillStyle = '#fffaf0';
+    x.beginPath();
+    x.roundRect(WIDTH / 2 - 42, 124, 30, 100, 9);
+    x.roundRect(WIDTH / 2 + 12, 124, 30, 100, 9);
+    x.fill();
+  }
   function paint(): void {
-    const act = Math.floor(time / ACT) % SHOW.length;
-    const night = time >= NIGHTFALL;
-    drawDrive(
-      film!,
-      { width: WIDTH, glass: false, pauseCard: playing ? null : clock(time) },
-      time,
-      {
-        sighting: SHOW[act]!,
-        progress: (time % ACT) / ACT,
-        night,
-        scroll: time * 60,
-        paused: !playing,
-        flash: night ? time - NIGHTFALL : 1,
-      },
-    );
     for (const screen of screens) {
-      screen.picture.drawImage(reel, 0, 0);
+      draw(screen.picture);
       screen.track.value = String(time);
       screen.track.style.setProperty('--seen', `${(time / LENGTH) * 100}%`);
       screen.time.textContent = clock(time);
     }
+  }
+  function load(): void {
+    if (requested) return;
+    requested = true;
+    film.addEventListener(
+      'loadeddata',
+      () => {
+        ready = true;
+        film.currentTime = time;
+        sync();
+      },
+      { once: true },
+    );
+    film.addEventListener('seeked', paint);
+    // Without the film, the screens keep its poster and every control still answers.
+    loadFilm(source.dataset['src']!).then(
+      (blob) => (film.src = URL.createObjectURL(blob)),
+      () => {},
+    );
   }
   function label(): void {
     wall.classList.toggle('is-paused', !playing);
@@ -169,6 +180,7 @@ export function startWall(wall: HTMLElement, status: HTMLElement): void {
     announce(by, line);
     status.textContent = `${name} ${playing ? 'pressed play' : 'paused'}. ${line}`;
     label();
+    if (playing) load();
     paint();
     if (!calm.matches)
       for (const [index, { el }] of screens.entries())
@@ -194,13 +206,27 @@ export function startWall(wall: HTMLElement, status: HTMLElement): void {
         setPlaying(!playing, [1, 1, 3, 3, 0, 0, 2, 2][(turn * 2 + (playing ? 0 : 7)) % 8]!);
       }
     }
-    if (!playing) return;
-    time = (time + step / 1000) % LENGTH;
+    if (!playing || !ready || film.seeking) return;
+    time = film.currentTime;
     paint();
   }
   /** Runs only while there is something to move and someone to see it. */
   function sync(): void {
-    const wanted = onscreen && !document.hidden && (playing || (!touched && !calm.matches));
+    const seen = onscreen && !document.hidden;
+    if (ready) {
+      if (!seen || !playing) film.pause();
+      else if (film.paused)
+        film.play().catch((error: DOMException) => {
+          // Some phones refuse to start a film without a tap. Offer one.
+          if (error.name !== 'NotAllowedError') return;
+          playing = false;
+          touched = true;
+          label();
+          paint();
+          sync();
+        });
+    }
+    const wanted = seen && (playing || (!touched && !calm.matches));
     if (wanted === !!frame) return;
     cancelAnimationFrame(frame);
     frame = 0;
@@ -211,10 +237,13 @@ export function startWall(wall: HTMLElement, status: HTMLElement): void {
 
   label();
   paint();
-  // The pause card is lettered in the site's own font.
-  void document.fonts?.ready.then(paint);
+  poster.addEventListener('load', paint, { once: true });
   new IntersectionObserver(([entry]) => {
     onscreen = !!entry?.isIntersecting;
+    if (onscreen) {
+      if (!poster.src) poster.src = source.poster;
+      if (playing) load();
+    }
     sync();
   }).observe(wall);
   document.addEventListener('visibilitychange', sync);
