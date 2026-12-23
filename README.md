@@ -9,7 +9,7 @@
 
 <p align="center">
   <a href="https://watchsesh.com/#inside">Try the demo</a> ·
-  <a href="https://watchsesh.com/install">Get the extension (1.6.1)</a><br>
+  <a href="https://watchsesh.com/install">Get the extension (1.7.0)</a><br>
   <a href="#join-a-friend">Join a friend</a> ·
   <a href="https://watchsesh.com/host">Host your own</a>
 </p>
@@ -64,7 +64,7 @@ _The installed 1.5.2 extension in Chromium. Select a message to reply, or open t
 
 ## Connect the extension
 
-Download your browser’s ZIP from the [install page](https://watchsesh.com/install). Already using a previous ZIP? [Update it manually](docs/self-hosting.md#install-the-extension) to get [1.6.1](docs/release-notes.md). GitHub’s source archives are for building the project.
+Download your browser’s ZIP from the [install page](https://watchsesh.com/install). Already using a previous ZIP? [Update it manually](docs/self-hosting.md#install-the-extension) to get [1.7.0](docs/release-notes.md). GitHub’s source archives are for building the project.
 
 - **Chrome or Edge 120+** — Unzip the Chrome download. On `chrome://extensions` or `edge://extensions`, turn on **Developer mode**, choose **Load unpacked** and select the folder containing `manifest.json`. Keep the folder in place.
 - **Firefox 128+** — Open `about:debugging`, choose **This Firefox → Load Temporary Add-on** and select the Firefox ZIP. Repeat after restarting Firefox.
