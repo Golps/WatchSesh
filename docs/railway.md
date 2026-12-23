@@ -28,9 +28,11 @@ Extension 1.5.1 and later can show this link on a paired Railway dashboard when 
 
 ## What the preview covers
 
-We deployed the [1.5.2 application](https://github.com/Golps/WatchSesh/commit/1fe7b146908863ef876045b2eb834b8abf08e064) from its [versioned Railway build](https://github.com/Golps/WatchSesh/commit/e972f0fbf51b631aa70b856d46b7d9c2bb101e6e). The public button opened Railway. The test workspace had reached its new-project limit, so we deployed the same template in an empty environment of an existing test project on Trial. Its Chrome, Firefox and Safari downloads matched WatchSesh.com byte for byte.
+We deployed the [1.6.0 application](https://github.com/Golps/WatchSesh/commit/697c2f99f961f6792ec19ebed09cee89c4e0ab48) from its [versioned Railway build](https://github.com/Golps/WatchSesh/commit/126be1768ad209399a37b4318745cdb231d2283e). The public button opened Railway. The test workspace had reached its project limit, so we deployed the same template in an empty environment of an existing test project on Trial. Its Chrome, Firefox and Safari downloads matched WatchSesh.com byte for byte. A scripted host and guest used that site’s owner key and tested chat, play, pause, seeking, 30 quick skips and rejoining.
 
-Two Chromium profiles on the same network tested denying and allowing site access, host setup, an invitation, chat, play, pause, seeking and rejoining with controlled video. The room and owner key survived a restart and a redeployment. A previous Trial test verified wake from idle. Deployment by an unrelated Free user, Free sleep and metered usage on that plan remain unverified. The template uses direct sharing and has no Marketplace listing.
+A separate Railway test site updated from 1.5.0 on its existing volume. There, two Chromium profiles on the same network joined by invitation with the installed 1.6.0 extension and controlled video. They tested chat, play, pause, seeking, quick skips and rejoining. The room, its chat and its position survived a restart. For 1.5.2 we also tested denying and allowing site access and host setup in the browser, and an earlier Trial test verified wake from idle.
+
+We could not verify 1.6.0 on live YouTube: signed-out test browsers stopped playing there with or without WatchSesh. Deployment by an unrelated Free user, Free sleep and metered usage on that plan also remain unverified. The template uses direct sharing and has no Marketplace listing.
 
 ## Build the exact candidate
 
