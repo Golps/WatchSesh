@@ -3,18 +3,15 @@
 :root {
   --band: var(--marigold);
   --band-text: var(--ink);
-  --how-shade: var(--ink);
 }
 :root[data-theme='dark'] {
   --band: #24305e;
   --band-text: var(--cream);
-  --how-shade: initial;
 }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme='light']) {
     --band: #24305e;
     --band-text: var(--cream);
-    --how-shade: initial;
   }
 }
 
@@ -475,40 +472,40 @@
 }
 
 /* ---------- How it works ---------- */
-/* Each line wears a robot's color, and they take turns: the set hops, the ticket
-   flies off, the button gets pressed. */
+/* Three solid bands in the robots' colors with dark lettering, the same in both themes.
+   The words stay still. The icons take turns: the set hops, the ticket flies off,
+   the button gets pressed. */
 .how-lines {
   --turn: 6s;
   --indent: 0.9em;
   display: grid;
-  gap: 0.16em;
+  color: var(--ink);
   font-size: clamp(42px, 9.4vw, 128px);
 }
 .how-lines > span {
+  padding-block: 0.24em;
+  border-bottom: 3px solid var(--ink);
+  background: var(--robot);
+}
+.how-lines .container {
   display: flex;
   align-items: center;
   gap: 0.22em;
 }
 .how-pick {
-  --robot: #f0512f;
-  --robot-deep: var(--tomato-deep);
+  --robot: #ff7d5c;
 }
 .how-send {
   --robot: var(--marigold);
-  --robot-deep: #d98a17;
-  margin-left: var(--indent);
 }
 .how-press {
   --robot: #8fc0ec;
-  --robot-deep: #4f86ba;
-  margin-left: calc(var(--indent) * 2);
 }
-.how-lines > span > span {
-  color: var(--robot);
-  -webkit-text-stroke: 0.07em var(--ink);
-  paint-order: stroke fill;
-  text-shadow: 0.04em 0.07em var(--how-shade, var(--robot-deep));
-  animation: how-nod var(--turn) var(--ease-out) infinite;
+.how-send .how-words {
+  margin-left: var(--indent);
+}
+.how-press .how-words {
+  margin-left: calc(var(--indent) * 2);
 }
 .how-art {
   flex: none;
@@ -536,48 +533,34 @@
 }
 .art-swoosh {
   fill: none;
-  stroke: var(--text);
   opacity: 0;
   animation: how-swoosh var(--turn) infinite;
 }
-.how-send > span,
 .how-ticket,
 .art-swoosh {
   animation-delay: 1.4s;
 }
-.how-press > span,
 .art-key {
   animation-delay: 2.8s;
 }
 .art-back {
-  fill: var(--robot-deep);
+  fill: var(--ink);
 }
 .art-face {
-  fill: var(--robot);
+  fill: var(--cream);
 }
 .art-glass,
 .art-pop {
-  fill: var(--cream);
+  fill: var(--robot);
 }
 .how-tv .art-pop {
-  fill: var(--marigold);
+  fill: var(--cream);
+}
+.how-tv circle.art-pop {
+  fill: var(--robot);
 }
 .art-line {
   fill: none;
-}
-/* The antennae sit on the page, not on the set. */
-.how-tv .art-line {
-  stroke: var(--text);
-}
-@keyframes how-nod {
-  0%,
-  12%,
-  100% {
-    translate: 0;
-  }
-  5% {
-    translate: 0 -0.05em;
-  }
 }
 @keyframes how-hop {
   0%,
@@ -644,7 +627,7 @@
     --indent: 0.2em;
     font-size: 10.2vw;
   }
-  .how-lines > span > span {
+  .how-words {
     white-space: nowrap;
   }
 }

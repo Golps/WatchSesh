@@ -2935,7 +2935,6 @@ body:is([data-view='install'], [data-view='setup'][data-setup-mode='join'], [dat
 
 /* Landing content settles into place as it scrolls into view. */
 @supports (animation-timeline: view()) {
-  .how-lines > span,
   .faq details {
     animation: reveal linear both;
     animation-timeline: view();
