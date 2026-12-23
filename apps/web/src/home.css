@@ -3,15 +3,18 @@
 :root {
   --band: var(--marigold);
   --band-text: var(--ink);
+  --how-shade: var(--ink);
 }
 :root[data-theme='dark'] {
   --band: #24305e;
   --band-text: var(--cream);
+  --how-shade: initial;
 }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme='light']) {
     --band: #24305e;
     --band-text: var(--cream);
+    --how-shade: initial;
   }
 }
 
@@ -472,9 +475,13 @@
 }
 
 /* ---------- How it works ---------- */
+/* Each line wears a robot's color, and they take turns: the set hops, the ticket
+   flies off, the button gets pressed. */
 .how-lines {
+  --turn: 6s;
+  --indent: 0.9em;
   display: grid;
-  gap: 0.12em;
+  gap: 0.16em;
   font-size: clamp(42px, 9.4vw, 128px);
 }
 .how-lines > span {
@@ -482,47 +489,164 @@
   align-items: center;
   gap: 0.22em;
 }
-.how-lines > span:nth-child(2) {
-  margin-left: 0.9em;
+.how-pick {
+  --robot: #f0512f;
+  --robot-deep: var(--tomato-deep);
 }
-.how-lines > span:nth-child(3) {
-  margin-left: 1.8em;
+.how-send {
+  --robot: var(--marigold);
+  --robot-deep: #d98a17;
+  margin-left: var(--indent);
+}
+.how-press {
+  --robot: #8fc0ec;
+  --robot-deep: #4f86ba;
+  margin-left: calc(var(--indent) * 2);
+}
+.how-lines > span > span {
+  color: var(--robot);
+  -webkit-text-stroke: 0.07em var(--ink);
+  paint-order: stroke fill;
+  text-shadow: 0.04em 0.07em var(--how-shade, var(--robot-deep));
+  animation: how-nod var(--turn) var(--ease-out) infinite;
 }
 .how-art {
   flex: none;
-  width: 1.2em;
-  height: 1em;
+  width: 1.32em;
+  height: 1.1em;
   overflow: visible;
   stroke: var(--ink);
   stroke-width: 3;
   stroke-linecap: round;
   stroke-linejoin: round;
-  transition: rotate 0.5s var(--ease-spring);
 }
 .how-tv {
   rotate: 6deg;
+  animation: how-hop var(--turn) infinite;
 }
 .how-ticket {
   rotate: -9deg;
+  animation: how-fly var(--turn) infinite;
 }
 .how-play {
   rotate: 8deg;
 }
-.how-lines > span:hover .how-art {
-  rotate: -14deg;
+.art-key {
+  animation: how-press var(--turn) infinite;
+}
+.art-swoosh {
+  fill: none;
+  stroke: var(--text);
+  opacity: 0;
+  animation: how-swoosh var(--turn) infinite;
+}
+.how-send > span,
+.how-ticket,
+.art-swoosh {
+  animation-delay: 1.4s;
+}
+.how-press > span,
+.art-key {
+  animation-delay: 2.8s;
 }
 .art-back {
-  fill: var(--tomato);
+  fill: var(--robot-deep);
 }
 .art-face {
+  fill: var(--robot);
+}
+.art-glass,
+.art-pop {
   fill: var(--cream);
 }
-.art-pop {
+.how-tv .art-pop {
   fill: var(--marigold);
 }
 .art-line {
   fill: none;
-  stroke-width: 2.5;
+}
+/* The antennae sit on the page, not on the set. */
+.how-tv .art-line {
+  stroke: var(--text);
+}
+@keyframes how-nod {
+  0%,
+  12%,
+  100% {
+    translate: 0;
+  }
+  5% {
+    translate: 0 -0.05em;
+  }
+}
+@keyframes how-hop {
+  0%,
+  18%,
+  100% {
+    translate: 0;
+    rotate: 6deg;
+  }
+  5% {
+    translate: 0 -0.16em;
+    rotate: -5deg;
+  }
+  10% {
+    translate: 0;
+    rotate: 9deg;
+  }
+  14% {
+    translate: 0 -0.04em;
+    rotate: 3deg;
+  }
+}
+@keyframes how-fly {
+  0%,
+  24%,
+  100% {
+    translate: 0;
+    rotate: -9deg;
+  }
+  3% {
+    translate: -0.08em 0;
+    rotate: -14deg;
+  }
+  11% {
+    translate: 0.42em -0.1em;
+    rotate: 4deg;
+  }
+}
+@keyframes how-swoosh {
+  0%,
+  4%,
+  17%,
+  100% {
+    opacity: 0;
+  }
+  8%,
+  11% {
+    opacity: 1;
+  }
+}
+@keyframes how-press {
+  0%,
+  13%,
+  100% {
+    translate: 0;
+  }
+  4%,
+  7% {
+    translate: 5px 6px;
+  }
+}
+/* On a phone every line stays whole, with room for the ticket to fly. */
+@media (max-width: 720px) {
+  .how-lines {
+    --indent: 0.2em;
+    font-size: 10.2vw;
+  }
+  .how-lines > span > span {
+    white-space: nowrap;
+  }
 }
 .how-needs {
   display: flex;
