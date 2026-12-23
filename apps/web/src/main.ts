@@ -25,6 +25,7 @@ import { fadeOut, placeTabIndicator, pop, shake, watchTabIndicator } from './mot
 import { RoomClient, type NewSesh } from './room-client';
 import { initThemeToggle } from './theme';
 import { initFaq } from './faq';
+import { initHome } from './home';
 import { enableHosting } from './railway-setup';
 import {
   extensionGuests,
@@ -42,16 +43,7 @@ document.querySelector('.skip-link')?.addEventListener('click', (event) => {
   main.focus({ preventScroll: true });
   window.scrollTo({ top: 0, behavior: 'instant' });
 });
-// Keep one source of truth for the official artwork in the service guide.
-const strip = document.querySelector('.service-strip');
-for (const name of ['netflix', 'youtube', 'disneyplus', 'hulu', 'primevideo']) {
-  const logo = document.querySelector('.logo-' + name)?.closest('.service-name');
-  if (!strip || !logo) continue;
-  const copy = logo.cloneNode(true) as HTMLElement;
-  // SVG gradient references resolve to the original definitions in the same document.
-  copy.querySelector('defs')?.remove();
-  strip.insertBefore(copy, strip.lastElementChild);
-}
+initHome();
 
 // Never load the animated robots behind another page or for reduced motion.
 const botsStage = document.querySelector<HTMLElement>('.bots');
@@ -1615,7 +1607,7 @@ window.addEventListener('hashchange', () => {
   if (view === 'room' || view === 'loading' || view === 'install' || view === 'owner') return;
   if (openInviteFromHash()) return;
   const target = location.hash.slice(1);
-  if (!['how', 'inside', 'faq', 'services'].includes(target)) return;
+  if (!['how', 'together', 'inside', 'faq', 'services'].includes(target)) return;
   if (view !== 'home') show('home', false);
   element(target).scrollIntoView();
 });
@@ -1623,13 +1615,12 @@ window.addEventListener('hashchange', () => {
 if (extensionGuests) {
   // Remove the editable guest entry from the tab order and accessibility tree.
   element('hero-join').closest('.hero-cta')!.remove();
-  element('home').querySelector<HTMLElement>('.hero-note')!.hidden = true;
   element('official-note').hidden = false;
   const cta = element<HTMLAnchorElement>('hero-secondary');
   cta.href = '/install';
   cta.textContent = 'Get the extension';
   for (const link of document.querySelectorAll<HTMLAnchorElement>(
-    '.cta-band a, #ended a[href="/join"]',
+    '#cta-join, #ended a[href="/join"]',
   )) {
     link.href = '/install';
     link.textContent = 'Get the extension';
@@ -1641,9 +1632,8 @@ if (extensionGuests) {
   element('invite-step').textContent =
     'Friends open the link on a computer with WatchSesh installed.';
   element('extension-answer').textContent =
-    'Yes. Join and chat with the extension in Chrome, Edge, Firefox or Safari on a computer. On a phone, copy your invite to open it on your computer.';
-  element('room-size-answer').textContent =
-    'Up to 10 people can watch together, including the host. The Railway preview supports synced playback and text chat.';
+    'Yes. It runs in Chrome, Edge, Firefox and Safari on a computer. On a phone, copy your invite and open it there.';
+  element('room-size-answer').textContent = 'Ten can watch together, including you.';
   element('lobby-help').hidden = true;
 } else {
   element('hero-join').closest<HTMLElement>('.hero-cta')!.hidden = false;

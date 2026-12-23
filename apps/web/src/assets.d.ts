@@ -8,3 +8,7 @@ declare const __PAIR_LOOPBACK__: boolean;
 
 declare const __RAILWAY__: boolean;
 declare const __STATIC_SITE__: boolean;
+declare module '*.svg?url' {
+  const url: string;
+  export default url;
+}
