@@ -70,7 +70,7 @@
     <img class="service" src="/48.png" alt="" />
   {/if}
   <div class="heading">
-    <p class="title">{room ? showTitle(room.timeline.title, 'Picking something to watch', room.service) : 'WatchSesh'}</p>
+    <p class="title">{room ? showTitle(room.timeline.title, `${SERVICES[room.service].name} sesh`, room.service) : 'WatchSesh'}</p>
     <p class="detail">{room ? 'Your sesh' : 'Reconnecting…'}</p>
   </div>
   {#if isHost}

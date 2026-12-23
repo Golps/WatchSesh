@@ -66,6 +66,17 @@ async function placeChat(page: Page): Promise<void> {
   });
 }
 
+test('the popup names the service until the room has a title', async () => {
+  await withExtension(async (context, id) => {
+    const untitled = sesh('m1');
+    untitled.room.timeline.title = '';
+    await saveSettings(context, id, { sesh: untitled });
+    const page = await context.newPage();
+    await openPopup(page, id);
+    await expect(page.getByText('YouTube sesh', { exact: true })).toBeVisible();
+  });
+});
+
 test('the popup opens with nothing lit and keeps host settings in one dialog', async () => {
   await withExtension(async (context, id) => {
     await saveSettings(context, id, { sesh: sesh('m1') });
