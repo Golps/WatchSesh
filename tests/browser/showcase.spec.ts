@@ -552,6 +552,11 @@ test('a service sticker opens that service’s notes, one at a time', async ({ p
   await expect(page.locator('.service-note:visible')).toContainText('No account needed');
   await page.locator('.service-tile[data-service="primevideo"]').click();
   await expect(page.locator('.service-note:visible')).toContainText('only two screens');
+  await page.getByRole('button', { name: 'Close Prime Video notes' }).click();
+  await expect(page.locator('.service-note:visible')).toHaveCount(0);
+  await expect(page.locator('.service-tile[data-service="primevideo"]')).toBeFocused();
+  await page.locator('.service-tile[data-service="primevideo"]').press('Enter');
+  await expect(page.locator('.service-note:visible')).toHaveCount(1);
   await page.locator('.service-tile[data-service="primevideo"]').press('Enter');
   await expect(page.locator('.service-note:visible')).toHaveCount(0);
 });

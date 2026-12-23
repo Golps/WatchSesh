@@ -17,10 +17,16 @@ export function initHome(): void {
       document.getElementById(tile.getAttribute('aria-controls')!)!.hidden = !shown;
     }
   }
-  for (const [name, tile] of tiles)
+  for (const [name, tile] of tiles) {
     tile.addEventListener('click', () =>
       open(tile.getAttribute('aria-expanded') === 'true' ? null : name),
     );
+    const note = document.getElementById(tile.getAttribute('aria-controls')!)!;
+    note.querySelector('.note-close')!.addEventListener('click', () => {
+      open(null);
+      tile.focus();
+    });
+  }
 
   // The service wall holds the official artwork. The hero borrows copies of it.
   const stickers = document.querySelector<HTMLElement>('.stickers');

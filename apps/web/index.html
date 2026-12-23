@@ -378,6 +378,17 @@
               <h2 id="services-title" class="shout">Bring your own login.</h2>
               <p>Everyone streams on their own screen. Tap a logo for the fine print.</p>
             </div>
+            <svg class="note-icons" aria-hidden="true">
+              <symbol id="fact-person" viewBox="0 0 24 24">
+                <circle cx="12" cy="8" r="4" />
+                <path d="M4.5 20.5c.8-4 3.8-6 7.5-6s6.7 2 7.5 6" />
+              </symbol>
+              <symbol id="fact-play" viewBox="0 0 24 24"><path d="M8 5v14l11-7z" /></symbol>
+              <symbol id="fact-clock" viewBox="0 0 24 24">
+                <circle cx="12" cy="12" r="8.5" />
+                <path d="M12 7v5.3l3.5 2" />
+              </symbol>
+            </svg>
             <div class="service-wall">
               <button
                 type="button"
@@ -400,11 +411,27 @@
                 >
               </button>
               <div class="service-note" id="service-netflix" hidden>
-                <p>
-                  Everyone needs Netflix. Sharing one account works if your plan has enough screens,
-                  but Netflix limits sharing outside your home.
-                </p>
-                <p>Pick anything available in everyone’s region.</p>
+                <h3>Watching Netflix together</h3>
+                <button type="button" class="note-close" aria-label="Close Netflix notes">
+                  <svg viewBox="0 0 24 24" aria-hidden="true">
+                    <path d="M6 6l12 12M18 6 6 18" />
+                  </svg>
+                </button>
+                <ul>
+                  <li class="fact-person">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><use href="#fact-person" /></svg>
+                    <h4>Everyone signs in</h4>
+                    <p>
+                      Sharing one account works if your plan has enough screens, but Netflix limits
+                      sharing outside your home.
+                    </p>
+                  </li>
+                  <li class="fact-play">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><use href="#fact-play" /></svg>
+                    <h4>Pick one title</h4>
+                    <p>Choose anything available in everyone’s region.</p>
+                  </li>
+                </ul>
               </div>
               <button
                 type="button"
@@ -451,9 +478,29 @@
                 >
               </button>
               <div class="service-note" id="service-youtube" hidden>
-                <p>No account needed.</p>
-                <p>Regular videos only. No Shorts, live streams or embeds yet.</p>
-                <p>Ads play on each person’s screen, then everyone gets back in sync.</p>
+                <h3>Watching YouTube together</h3>
+                <button type="button" class="note-close" aria-label="Close YouTube notes">
+                  <svg viewBox="0 0 24 24" aria-hidden="true">
+                    <path d="M6 6l12 12M18 6 6 18" />
+                  </svg>
+                </button>
+                <ul>
+                  <li class="fact-person">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><use href="#fact-person" /></svg>
+                    <h4>No account needed</h4>
+                    <p>Friends can watch without signing in.</p>
+                  </li>
+                  <li class="fact-play">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><use href="#fact-play" /></svg>
+                    <h4>Regular videos only</h4>
+                    <p>No Shorts, live streams or embeds yet.</p>
+                  </li>
+                  <li class="fact-clock">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><use href="#fact-clock" /></svg>
+                    <h4>Ads play separately</h4>
+                    <p>They run on each person’s screen, then everyone gets back in sync.</p>
+                  </li>
+                </ul>
               </div>
               <button
                 type="button"
@@ -495,14 +542,35 @@
                 >
               </button>
               <div class="service-note" id="service-disneyplus" hidden>
-                <p>
-                  Everyone needs Disney+. Sharing one account works if your plan has enough screens,
-                  but Disney+ limits sharing outside your home.
-                </p>
-                <p>Pick anything available in everyone’s region.</p>
-                <p>
-                  If someone gets an ad, the sesh waits. Ad-free plans stay in sync most tightly.
-                </p>
+                <h3>Watching Disney+ together</h3>
+                <button type="button" class="note-close" aria-label="Close Disney+ notes">
+                  <svg viewBox="0 0 24 24" aria-hidden="true">
+                    <path d="M6 6l12 12M18 6 6 18" />
+                  </svg>
+                </button>
+                <ul>
+                  <li class="fact-person">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><use href="#fact-person" /></svg>
+                    <h4>Everyone signs in</h4>
+                    <p>
+                      Sharing one account works if your plan has enough screens, but Disney+ limits
+                      sharing outside your home.
+                    </p>
+                  </li>
+                  <li class="fact-play">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><use href="#fact-play" /></svg>
+                    <h4>Pick one title</h4>
+                    <p>Choose anything available in everyone’s region.</p>
+                  </li>
+                  <li class="fact-clock">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><use href="#fact-clock" /></svg>
+                    <h4>The sesh waits for ads</h4>
+                    <p>
+                      If someone gets an ad, the sesh waits. Ad-free plans stay in sync most
+                      tightly.
+                    </p>
+                  </li>
+                </ul>
               </div>
               <button
                 type="button"
@@ -536,14 +604,35 @@
                 >
               </button>
               <div class="service-note" id="service-hbomax" hidden>
-                <p>
-                  Everyone needs HBO Max. Sharing one account works if your plan has enough screens,
-                  but HBO Max limits sharing outside your home.
-                </p>
-                <p>Pick anything available in everyone’s region.</p>
-                <p>
-                  If someone gets an ad, the sesh waits. Ad-free plans stay in sync most tightly.
-                </p>
+                <h3>Watching HBO Max together</h3>
+                <button type="button" class="note-close" aria-label="Close HBO Max notes">
+                  <svg viewBox="0 0 24 24" aria-hidden="true">
+                    <path d="M6 6l12 12M18 6 6 18" />
+                  </svg>
+                </button>
+                <ul>
+                  <li class="fact-person">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><use href="#fact-person" /></svg>
+                    <h4>Everyone signs in</h4>
+                    <p>
+                      Sharing one account works if your plan has enough screens, but HBO Max limits
+                      sharing outside your home.
+                    </p>
+                  </li>
+                  <li class="fact-play">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><use href="#fact-play" /></svg>
+                    <h4>Pick one title</h4>
+                    <p>Choose anything available in everyone’s region.</p>
+                  </li>
+                  <li class="fact-clock">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><use href="#fact-clock" /></svg>
+                    <h4>The sesh waits for ads</h4>
+                    <p>
+                      If someone gets an ad, the sesh waits. Ad-free plans stay in sync most
+                      tightly.
+                    </p>
+                  </li>
+                </ul>
               </div>
               <button
                 type="button"
@@ -562,14 +651,35 @@
                 >
               </button>
               <div class="service-note" id="service-hulu" hidden>
-                <p>
-                  Everyone needs Hulu. Sharing one account works if your plan has enough screens,
-                  but Hulu limits sharing outside your home.
-                </p>
-                <p>Pick anything available in everyone’s region.</p>
-                <p>
-                  If someone gets an ad, the sesh waits. Ad-free plans stay in sync most tightly.
-                </p>
+                <h3>Watching Hulu together</h3>
+                <button type="button" class="note-close" aria-label="Close Hulu notes">
+                  <svg viewBox="0 0 24 24" aria-hidden="true">
+                    <path d="M6 6l12 12M18 6 6 18" />
+                  </svg>
+                </button>
+                <ul>
+                  <li class="fact-person">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><use href="#fact-person" /></svg>
+                    <h4>Everyone signs in</h4>
+                    <p>
+                      Sharing one account works if your plan has enough screens, but Hulu limits
+                      sharing outside your home.
+                    </p>
+                  </li>
+                  <li class="fact-play">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><use href="#fact-play" /></svg>
+                    <h4>Pick one title</h4>
+                    <p>Choose anything available in everyone’s region.</p>
+                  </li>
+                  <li class="fact-clock">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><use href="#fact-clock" /></svg>
+                    <h4>The sesh waits for ads</h4>
+                    <p>
+                      If someone gets an ad, the sesh waits. Ad-free plans stay in sync most
+                      tightly.
+                    </p>
+                  </li>
+                </ul>
               </div>
               <button
                 type="button"
@@ -592,17 +702,35 @@
                 >
               </button>
               <div class="service-note" id="service-primevideo" hidden>
-                <p>
-                  Everyone needs Prime Video. One account can stream the same title on only two
-                  screens at once.
-                </p>
-                <p>
-                  Pick anything available in everyone’s region. For a show, everyone opens the same
-                  episode.
-                </p>
-                <p>
-                  If someone gets an ad, the sesh waits. Ad-free plans stay in sync most tightly.
-                </p>
+                <h3>Watching Prime Video together</h3>
+                <button type="button" class="note-close" aria-label="Close Prime Video notes">
+                  <svg viewBox="0 0 24 24" aria-hidden="true">
+                    <path d="M6 6l12 12M18 6 6 18" />
+                  </svg>
+                </button>
+                <ul>
+                  <li class="fact-person">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><use href="#fact-person" /></svg>
+                    <h4>Everyone signs in</h4>
+                    <p>One account can stream the same title on only two screens at once.</p>
+                  </li>
+                  <li class="fact-play">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><use href="#fact-play" /></svg>
+                    <h4>Pick one title</h4>
+                    <p>
+                      Choose anything available in everyone’s region. For a show, everyone opens the
+                      same episode.
+                    </p>
+                  </li>
+                  <li class="fact-clock">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><use href="#fact-clock" /></svg>
+                    <h4>The sesh waits for ads</h4>
+                    <p>
+                      If someone gets an ad, the sesh waits. Ad-free plans stay in sync most
+                      tightly.
+                    </p>
+                  </li>
+                </ul>
               </div>
               <button
                 type="button"
@@ -625,14 +753,35 @@
                 >
               </button>
               <div class="service-note" id="service-paramountplus" hidden>
-                <p>
-                  Everyone needs Paramount+. Sharing one account works if your plan has enough
-                  screens, but accounts are meant for one home.
-                </p>
-                <p>Pick anything available in everyone’s region.</p>
-                <p>
-                  If someone gets an ad, the sesh waits. Ad-free plans stay in sync most tightly.
-                </p>
+                <h3>Watching Paramount+ together</h3>
+                <button type="button" class="note-close" aria-label="Close Paramount+ notes">
+                  <svg viewBox="0 0 24 24" aria-hidden="true">
+                    <path d="M6 6l12 12M18 6 6 18" />
+                  </svg>
+                </button>
+                <ul>
+                  <li class="fact-person">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><use href="#fact-person" /></svg>
+                    <h4>Everyone signs in</h4>
+                    <p>
+                      Sharing one account works if your plan has enough screens, but accounts are
+                      meant for one home.
+                    </p>
+                  </li>
+                  <li class="fact-play">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><use href="#fact-play" /></svg>
+                    <h4>Pick one title</h4>
+                    <p>Choose anything available in everyone’s region.</p>
+                  </li>
+                  <li class="fact-clock">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><use href="#fact-clock" /></svg>
+                    <h4>The sesh waits for ads</h4>
+                    <p>
+                      If someone gets an ad, the sesh waits. Ad-free plans stay in sync most
+                      tightly.
+                    </p>
+                  </li>
+                </ul>
               </div>
               <button
                 type="button"
@@ -680,14 +829,35 @@
                 >
               </button>
               <div class="service-note" id="service-peacock" hidden>
-                <p>
-                  Everyone needs Peacock. Sharing one account works if your plan has enough screens,
-                  but accounts are meant for one home.
-                </p>
-                <p>Pick anything available in everyone’s region.</p>
-                <p>
-                  If someone gets an ad, the sesh waits. Ad-free plans stay in sync most tightly.
-                </p>
+                <h3>Watching Peacock together</h3>
+                <button type="button" class="note-close" aria-label="Close Peacock notes">
+                  <svg viewBox="0 0 24 24" aria-hidden="true">
+                    <path d="M6 6l12 12M18 6 6 18" />
+                  </svg>
+                </button>
+                <ul>
+                  <li class="fact-person">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><use href="#fact-person" /></svg>
+                    <h4>Everyone signs in</h4>
+                    <p>
+                      Sharing one account works if your plan has enough screens, but accounts are
+                      meant for one home.
+                    </p>
+                  </li>
+                  <li class="fact-play">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><use href="#fact-play" /></svg>
+                    <h4>Pick one title</h4>
+                    <p>Choose anything available in everyone’s region.</p>
+                  </li>
+                  <li class="fact-clock">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><use href="#fact-clock" /></svg>
+                    <h4>The sesh waits for ads</h4>
+                    <p>
+                      If someone gets an ad, the sesh waits. Ad-free plans stay in sync most
+                      tightly.
+                    </p>
+                  </li>
+                </ul>
               </div>
             </div>
           </div>

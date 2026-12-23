@@ -17,7 +17,7 @@ The website and the extension share one palette and one motion language. Use the
 
 ## Colors
 
-Day is a cream poster with ink outlines; night is the same poster on midnight blue with cream outlines. Use the tokens, never a raw color:
+Day is a cream poster with ink outlines. Night is neutral graphite: lighter surfaces sit higher, outlines are a quiet slate, text is a clean white, and your own messages are blue. No brown, beige or cream-tinted grays at night. Use the tokens, never a raw color:
 
 - Surfaces: `--paper` (page), `--card` (raised card), `--sunk` and `--sunk-2` (recessed areas, tracks), `--field` (inputs).
 - Text: `--text`, and `--muted` for hints. No other text shades or opacities.

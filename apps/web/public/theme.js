@@ -5,5 +5,5 @@ try {
   const dark = theme ? theme === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches;
   document
     .querySelector('meta[name="theme-color"]')
-    ?.setAttribute('content', dark ? '#10121c' : '#faf3e6');
+    ?.setAttribute('content', dark ? '#111217' : '#faf3e6');
 } catch {}

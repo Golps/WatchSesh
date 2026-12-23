@@ -14,7 +14,7 @@ export function watchRailwayDashboard(ctx: ContentScriptContext): void {
       const notice = document.createElement('aside');
       notice.setAttribute('role', 'status');
       notice.style.cssText =
-        'box-sizing:border-box;max-width:32rem;margin:16px auto;padding:18px;border-radius:16px;background:#191b29;color:#fff4de;font:16px/1.45 system-ui;text-align:left';
+        'box-sizing:border-box;max-width:32rem;margin:16px auto;padding:18px;border-radius:16px;background:#1c1d24;color:#f4f5f9;font:16px/1.45 system-ui;text-align:left';
       const title = document.createElement('strong');
       title.textContent = 'WatchSesh couldn’t open your dashboard.';
       notice.append(

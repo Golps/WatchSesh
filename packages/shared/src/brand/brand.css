@@ -1,6 +1,6 @@
 /* WatchSesh's one palette and motion language, shared by the website and the
-   extension. Day is a cream poster with ink outlines; night is the same poster
-   on midnight blue with cream outlines. Tomato is the main action, marigold the
+   extension. Day is a cream poster with ink outlines. Night is neutral
+   graphite: lighter surfaces sit higher, outlines are a quiet slate, text is white. Tomato is the main action, marigold the
    highlight. The device decides unless a page sets data-theme. */
 @font-face {
   font-family: Allo;
@@ -25,7 +25,8 @@
   --success: #2e9d55;
   --bubble: #f3e6cf;
   --bubble-mine: #f9dcae;
-  /* Hover fill for paper controls: a soft marigold by day, a brighter midnight at
+  --bubble-mine-muted: var(--muted);
+  /* Hover fill for paper controls: a soft marigold by day, a lighter graphite at
      night. The text keeps its colour. */
   --hover-fill: #fde3a6;
   --hover-text: var(--ink);
@@ -71,54 +72,56 @@
 }
 
 :root[data-theme='dark'] {
-  --paper: #10121c;
-  --paper-deep: #0b0d15;
-  --card: #181b29;
-  --sunk: #222638;
-  --sunk-2: #2c3146;
-  --field: #0d0f18;
-  --edge: #e8d9bf;
-  --line: rgb(246 236 219 / 0.14);
-  --text: #f6ecdb;
-  --muted: #a3a6bc;
+  --paper: #111217;
+  --paper-deep: #0a0b0f;
+  --card: #1c1d24;
+  --sunk: #272932;
+  --sunk-2: #393c49;
+  --field: #0b0c10;
+  --edge: #666c82;
+  --line: rgb(235 238 255 / 0.12);
+  --text: #f4f5f9;
+  --muted: #a6aabb;
   --danger: #ff7a62;
   --success: #4cc477;
-  --bubble: #262a3d;
-  --bubble-mine: #3b2f2a;
-  --hover-fill: #2f3456;
+  --bubble: #2a2c36;
+  --bubble-mine: #3350b8;
+  --bubble-mine-muted: #d5dcf7;
+  --hover-fill: #343847;
   --hover-text: var(--text);
-  --tone-0: #4a3e24;
-  --tone-1: #43324a;
-  --tone-2: #2a3c4f;
-  --tone-3: #2f4233;
-  --tone-4: #3a3556;
-  --tone-5: #4d3227;
+  --tone-0: #365a9c;
+  --tone-1: #7a3b78;
+  --tone-2: #1f6476;
+  --tone-3: #2b6b4c;
+  --tone-4: #5446a0;
+  --tone-5: #8c3553;
 }
 
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme='light']) {
-    --paper: #10121c;
-    --paper-deep: #0b0d15;
-    --card: #181b29;
-    --sunk: #222638;
-    --sunk-2: #2c3146;
-    --field: #0d0f18;
-    --edge: #e8d9bf;
-    --line: rgb(246 236 219 / 0.14);
-    --text: #f6ecdb;
-    --muted: #a3a6bc;
+    --paper: #111217;
+    --paper-deep: #0a0b0f;
+    --card: #1c1d24;
+    --sunk: #272932;
+    --sunk-2: #393c49;
+    --field: #0b0c10;
+    --edge: #666c82;
+    --line: rgb(235 238 255 / 0.12);
+    --text: #f4f5f9;
+    --muted: #a6aabb;
     --danger: #ff7a62;
     --success: #4cc477;
-    --bubble: #262a3d;
-    --bubble-mine: #3b2f2a;
-    --hover-fill: #2f3456;
+    --bubble: #2a2c36;
+    --bubble-mine: #3350b8;
+    --bubble-mine-muted: #d5dcf7;
+    --hover-fill: #343847;
     --hover-text: var(--text);
-    --tone-0: #4a3e24;
-    --tone-1: #43324a;
-    --tone-2: #2a3c4f;
-    --tone-3: #2f4233;
-    --tone-4: #3a3556;
-    --tone-5: #4d3227;
+    --tone-0: #365a9c;
+    --tone-1: #7a3b78;
+    --tone-2: #1f6476;
+    --tone-3: #2b6b4c;
+    --tone-4: #5446a0;
+    --tone-5: #8c3553;
   }
 }
 
