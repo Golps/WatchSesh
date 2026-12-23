@@ -178,7 +178,8 @@
   .hero-pitch .lede {
     margin: 4px auto 16px;
   }
-  .hero-links {
+  .hero-links,
+  .hero-note {
     justify-content: center;
   }
   .hero .bots {

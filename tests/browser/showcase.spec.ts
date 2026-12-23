@@ -549,9 +549,9 @@ test('a service sticker opens that service’s notes, one at a time', async ({ p
   const tile = page.locator('.service-tile[data-service="youtube"]');
   await expect(tile).toBeFocused();
   await expect(tile).toHaveAttribute('aria-expanded', 'true');
-  await expect(page.locator('.service-note:visible')).toHaveText(/No account needed/);
+  await expect(page.locator('.service-note:visible')).toContainText('No account needed');
   await page.locator('.service-tile[data-service="primevideo"]').click();
-  await expect(page.locator('.service-note:visible')).toHaveText(/two screens/);
+  await expect(page.locator('.service-note:visible')).toContainText('only two screens');
   await page.locator('.service-tile[data-service="primevideo"]').press('Enter');
   await expect(page.locator('.service-note:visible')).toHaveCount(0);
 });

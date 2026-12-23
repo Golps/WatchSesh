@@ -40,6 +40,15 @@ There are two kinds, and every clickable thing is one of them.
 
 Only pressable things get an outline and a hard shadow. Chat bubbles, notices and grouped sections stay flat.
 
+## Homepage
+
+Show it, don't explain it. Each section is one line of large type and one thing to press, with the details a tap away.
+
+- `home.css` holds the landing page. `.shout` is the section heading; the outlined poster lettering is kept for the closing line.
+- `wall.ts` runs the four screens. They share one drawing of the robots' TV show, so they can't drift apart, and the friends on them are fictional. They only show things WatchSesh does.
+- Full-width color bands (marigold, midnight, tomato) separate the sections. Anything pressable may be tilted up to ten degrees. Reading text stays level.
+- The hero stickers are copies of the service wall's logos, so each logo has one source.
+
 ## Settings
 
 A setting is a `.setting` row: a `<label for>` on the left with a bold name and an optional `<small>` hint, and its control on the right. On/off settings use `Switch`. Never hide a setting behind a disclosure inside another menu; if a setting needs more input (the password), the field opens directly under its row.
