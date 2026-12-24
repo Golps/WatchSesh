@@ -11,13 +11,14 @@ import {
   rmSync,
   writeFileSync,
 } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { deploymentLink } from '../apps/web/src/railway-setup.ts';
 import { releaseInfo } from '../deploy/railway/build.mjs';
 import { digest, inventory, verify } from '../deploy/railway/runtime/verify.mjs';
 
 const origin = 'https://watchsesh.com';
 const repo = 'Golps/WatchSesh';
+const branch = 'main';
 const target = 'deploy/railway/dist';
 const context = 'dist/railway';
 const staging = 'dist/official';
@@ -32,9 +33,9 @@ const downloads = [
   ...['chrome', 'firefox', 'safari'].map((name) => 'watchsesh-' + name + '.zip'),
 ];
 
-// Compute the only acceptable distribution tree, including Dockerfile and .dockerignore,
-// without staging files in the maintainer's real index or trusting a branch name.
-function distributionTrees(directory, commit) {
+// Compute the only acceptable tree for the published directory, including Dockerfile
+// and .dockerignore, without staging files in the maintainer's real index.
+function contextTree(directory) {
   const temp = mkdtempSync(resolve(directory, '../index-'));
   const git = (...args) =>
     execFileSync('git', args, {
@@ -55,10 +56,7 @@ function distributionTrees(directory, commit) {
       '--',
       '.',
     );
-    const contextTree = git('write-tree');
-    git('read-tree', commit);
-    git('read-tree', '--prefix=' + target + '/', contextTree);
-    return { contextTree, distributionTree: git('write-tree') };
+    return git('write-tree');
   } finally {
     rmSync(temp, { recursive: true, force: true });
   }
@@ -96,8 +94,8 @@ export function describe() {
   return {
     ...release,
     template,
-    branch: 'railway-' + release.version + '-' + release.stamp.commit,
-    ...distributionTrees(context, release.commit),
+    branch,
+    contextTree: contextTree(context),
     payloadLock: hash(join(context, 'payload-lock.json')),
     site: Object.fromEntries(inventory(prepared).map((path) => [path, hash(join(prepared, path))])),
   };
@@ -105,7 +103,7 @@ export function describe() {
 
 // Railway currently serializes the deploy card in the signed-out HTML. Never execute it.
 // Unknown or ambiguous responses stop promotion, including a change in this representation.
-function checkTemplate(html, { template, branch }) {
+function checkTemplate(html, { template }) {
   assert.ok(
     html.includes('<title>Deploy WatchSesh</title>'),
     'Expected the public WatchSesh deploy page',
@@ -120,34 +118,28 @@ function checkTemplate(html, { template, branch }) {
   assert.deepEqual(
     sources,
     ['repo:"' + repo + '",branch:"' + branch + '",rootDirectory:"/' + target + '"'],
-    'Railway must point to the exact reviewed release branch and directory',
+    'Railway must point to the published directory on main',
   );
 }
 
-async function checkBranch(release, download) {
-  const api = 'https://api.github.com/repos/' + repo + '/git/';
-  const ref = await download(api + 'ref/heads/' + release.branch);
-  const { ref: name, object } = JSON.parse(ref);
-  assert.equal(name, 'refs/heads/' + release.branch, 'Unexpected deployment branch');
+// Railway builds only the published directory, so later commits elsewhere on main are fine.
+async function checkPublished(release, download) {
+  const api = 'https://api.github.com/repos/' + repo;
+  const { ref, object } = JSON.parse(await download(api + '/git/ref/heads/' + branch));
+  assert.equal(ref, 'refs/heads/' + branch, 'Unexpected deployment branch');
   assert.equal(object.type, 'commit');
   assert.match(object.sha, /^[a-f0-9]{40}$/);
-  const head = JSON.parse(await download(api + 'commits/' + object.sha));
-  assert.equal(head.sha, object.sha);
-  assert.deepEqual(
-    head.parents.map((parent) => parent.sha),
-    [release.commit],
-    'Wrong application parent',
-  );
-  assert.equal(
-    head.tree.sha,
-    release.distributionTree,
+  const parent = api + '/contents/' + dirname(target) + '?ref=' + object.sha;
+  const published = JSON.parse(await download(parent)).find((entry) => entry.path === target);
+  assert.ok(
+    published?.type === 'dir' && published.sha === release.contextTree,
     'Published Railway files differ from the release',
   );
-  return head.sha;
+  return object.sha;
 }
 
-// Read the newest push run for each exact branch and commit. A missing or unfinished run blocks staging.
-async function checkCI(branch, sha, download) {
+// Read the newest push run on main for each exact commit. A missing or unfinished run blocks staging.
+async function checkCI(sha, download) {
   const query = new URLSearchParams({ event: 'push', branch, head_sha: sha, per_page: '1' });
   const url =
     'https://api.github.com/repos/' + repo + '/actions/workflows/community.yml/runs?' + query;
@@ -226,14 +218,14 @@ function prepare() {
   writeFileSync(receipt, JSON.stringify(release, null, 2) + '\n', { flag: 'wx' });
   console.log('Prepared', release.version, release.commit, 'from one checkout.');
   console.log(
-    'Publish only',
-    context,
-    'at',
+    'Replace',
     target,
     'on',
-    release.branch,
-    'with tree',
-    release.distributionTree,
+    branch,
+    'with exactly',
+    context,
+    'as tree',
+    release.contextTree,
   );
   console.log(
     'Check the template deployment with pnpm release:verify <generated HTTPS origin> before staging the official website.',
@@ -246,10 +238,10 @@ export async function promote(mode, address, download = get) {
   const release = describe();
   assert.deepEqual(release, json(receipt), 'Rebuild the changed release');
   checkTemplate((await download(release.template)).toString(), release);
-  const distribution = await checkBranch(release, download);
+  const distribution = await checkPublished(release, download);
   if (mode === 'verify') {
-    await checkCI('main', release.commit, download);
-    await checkCI(release.branch, distribution, download);
+    await checkCI(release.commit, download);
+    await checkCI(distribution, download);
     const lock = json(context + '/payload-lock.json');
     const files = [
       'host.html',

@@ -72,7 +72,7 @@ test('the template review stays closed and carries the one-service Free constrai
   const { source, service } = spec;
   assert.equal(spec.status, 'review-only');
   assert.equal(source.repository, 'https://github.com/Golps/WatchSesh');
-  assert.equal(source.branch, null);
+  assert.equal(source.branch, 'main');
   assert.equal(source.rootDirectory, '/deploy/railway/dist');
   assert.equal(source.applicationCommit, null);
   assert.equal(source.contextTree, null);
