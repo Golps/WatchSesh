@@ -1,0 +1,36 @@
+/*
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: no-referrer
+  X-Frame-Options: DENY
+  Permissions-Policy: camera=(), microphone=(), geolocation=()
+  Content-Security-Policy: default-src 'self'; script-src 'self'; frame-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' data:; media-src 'self' blob:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'
+
+# Built scripts and styles have content hashes in their names, so browsers can keep them.
+/assets/*
+  Cache-Control: public, max-age=31536000, immutable
+
+# The homepage film clip never changes under the same name.
+/media/*
+  Cache-Control: public, max-age=31536000, immutable
+
+# The homepage embeds the same-origin demo chat.
+/demo/*
+  ! X-Frame-Options
+  X-Frame-Options: SAMEORIGIN
+  ! Content-Security-Policy
+  Content-Security-Policy: default-src 'self'; script-src 'self'; frame-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'
+
+/errors
+  X-Robots-Tag: noindex, nofollow
+
+/owner
+  X-Robots-Tag: noindex, nofollow
+
+/join
+  X-Robots-Tag: noindex, nofollow
+
+/api/*
+  X-Robots-Tag: noindex, nofollow
+
+/downloads/*
+  X-Robots-Tag: noindex, nofollow
