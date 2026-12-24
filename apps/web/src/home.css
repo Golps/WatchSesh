@@ -540,7 +540,7 @@
   width: 1.32em;
   height: 1.1em;
   overflow: visible;
-  stroke: var(--ink);
+  stroke: var(--gap);
   stroke-width: 3;
   stroke-linecap: round;
   stroke-linejoin: round;
@@ -589,6 +589,20 @@
 }
 .art-line {
   fill: none;
+  stroke: var(--line);
+}
+.art-part {
+  fill: currentColor;
+  stroke: var(--own);
+}
+.art-gap {
+  fill: none;
+  stroke-width: var(--gap-width);
+}
+.art-ad {
+  fill: none;
+  stroke: var(--ink);
+  stroke-width: 2.8;
 }
 @keyframes how-hop {
   0%,
@@ -732,15 +746,20 @@
 }
 .service-note {
   --line: var(--ink);
+  --own: var(--ink);
+  --gap: var(--ink);
+  --gap-width: 3;
+  --arm: 5;
+  --visor: var(--ink);
 }
 .service-note li > svg {
-  stroke: var(--line);
+  stroke: var(--gap);
   stroke-width: 3;
   stroke-linecap: round;
   stroke-linejoin: round;
 }
 .art-visor {
-  fill: #1c1712;
+  fill: var(--visor);
 }
 .art-eye {
   fill: #fffaf0;
@@ -767,7 +786,7 @@
 }
 .art-sleeve {
   stroke: #f0593c;
-  stroke-width: 5;
+  stroke-width: var(--arm);
 }
 .service-note {
   align-self: center;
@@ -813,13 +832,24 @@
     rotate: -12deg;
   }
 }
-/* The robots' outline turns pale at night, like the ones at the top. */
+/* At night a dark outline would vanish and a pale one looks fuzzy. The robots go flat instead,
+   and a gap in the card's color sets the things they hold apart. */
 :root[data-theme='dark'] .service-note {
-  --line: #aeb5cc;
+  --line: #f4f5f9;
+  --own: currentColor;
+  --gap: var(--card);
+  --gap-width: 9;
+  --arm: 8;
+  --visor: #101116;
 }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme='light']) .service-note {
-    --line: #aeb5cc;
+    --line: #f4f5f9;
+    --own: currentColor;
+    --gap: var(--card);
+    --gap-width: 9;
+    --arm: 8;
+    --visor: #101116;
   }
 }
 /* The heading and its text stay together, centered on the drawing. */
