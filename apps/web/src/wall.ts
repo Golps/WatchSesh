@@ -13,8 +13,8 @@ const FRAME = 1000 / 30;
 
 const FRIENDS = [
   { name: 'Sam', city: 'Austin', zone: 'America/Chicago', art: popcorn, set: 'laptop' },
-  { name: 'Jo', city: 'London', zone: 'Europe/London', art: cat, set: 'monitor' },
-  { name: 'Priya', city: 'Mumbai', zone: 'Asia/Kolkata', art: ghost, set: 'monitor' },
+  { name: 'Jo', city: 'London', zone: 'Europe/London', art: cat, set: 'imac' },
+  { name: 'Priya', city: 'Mumbai', zone: 'Asia/Kolkata', art: ghost, set: 'imac' },
   { name: 'Kenji', city: 'Tokyo', zone: 'Asia/Tokyo', art: robot, set: 'laptop' },
 ] as const;
 const EXCUSES = [
@@ -28,6 +28,13 @@ const EXCUSES = [
 
 const ICONS =
   '<svg class="icon-fill" viewBox="0 0 24 24" aria-hidden="true"><path class="when-playing" d="M5 3h5v18H5zm9 0h5v18h-5z"/><path class="when-paused" d="M6 3v18l15-9z"/></svg>';
+
+// What each picture stands on: a laptop's keyboard in perspective, or a desktop's stand.
+const STANDS = {
+  laptop:
+    '<svg class="screen-stand" viewBox="0 0 1000 124" aria-hidden="true"><path class="stand-shell" d="M62 0H938L992 100V108Q992 122 976 122H24Q8 122 8 108V100Z"/><path class="stand-keys" d="M118 12H882L904 58H96Z"/><path class="stand-gaps" d="M113 22H887M108 33.5H892M102 46H898M177 12L163 46M235 12L224 46M294 12L286 46M353 12L347 46M412 12L408 46M471 12L469 46M529 12L531 46M588 12L592 46M647 12L653 46M706 12L714 46M765 12L776 46M823 12L837 46M157 46L153 58M208 46L204 58M259 46L256 58M685 46L688 58M741 46L744 58M796 46L800 58M847 46L852 58"/><path class="stand-line" d="M367 68H633L641 92H359ZM8 100H992"/></svg>',
+  imac: '<svg class="screen-stand" viewBox="0 0 400 92" aria-hidden="true"><path class="stand-shell" d="M146 0H254L262 70H138Z"/><path class="stand-shade" d="M146 0H254L257 24H143Z"/><path class="stand-shell" d="M118 70H282Q294 70 294 80T282 90H118Q106 90 106 80T118 70Z"/></svg>',
+};
 
 const clock = (seconds: number) =>
   `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, '0')}`;
@@ -58,15 +65,19 @@ export function startWall(wall: HTMLElement, status: HTMLElement): void {
     el.className = `screen screen-${index} is-${friend.set}`;
     el.innerHTML = `
       <p class="screen-tag"><img alt="" width="40" height="40"><b></b><span></span></p>
-      <div class="screen-case">
-        <button type="button" class="screen-picture"><canvas width="${WIDTH}" height="${HEIGHT}"></canvas></button>
-        <div class="screen-bar">
-          <button type="button" class="screen-toggle">${ICONS}</button>
-          <input type="range" min="0" max="${LENGTH}" step="0.1">
-          <span class="screen-time"></span>
+      <div class="screen-device">
+        <div class="screen-case">
+          <div class="screen-glass">
+            <button type="button" class="screen-picture"><canvas width="${WIDTH}" height="${HEIGHT}"></canvas></button>
+            <div class="screen-bar">
+              <button type="button" class="screen-toggle">${ICONS}</button>
+              <input type="range" min="0" max="${LENGTH}" step="0.1">
+              <span class="screen-time"></span>
+            </div>
+          </div>
         </div>
-      </div>
-      <i class="screen-base"></i>`;
+        ${STANDS[friend.set]}
+      </div>`;
     const find = <T extends Element>(selector: string) => el.querySelector<T>(selector)!;
     find<HTMLImageElement>('img').src = friend.art;
     find('b').textContent = friend.name;
@@ -184,10 +195,15 @@ export function startWall(wall: HTMLElement, status: HTMLElement): void {
     paint();
     if (!calm.matches)
       for (const [index, { el }] of screens.entries())
-        el.querySelector('.screen-case')!.animate(
+        el.querySelector('.screen-device')!.animate(
           index === by
-            ? [{ scale: 1 }, { scale: 0.95 }, { scale: 1.03 }, { scale: 1 }]
-            : [{ rotate: '0deg' }, { rotate: '1.6deg' }, { rotate: '-1.2deg' }, { rotate: '0deg' }],
+            ? [{ scale: '1' }, { scale: '1.02 0.95' }, { scale: '0.99 1.02' }, { scale: '1' }]
+            : [
+                { translate: '0' },
+                { translate: '0 -6px' },
+                { translate: '0 1px' },
+                { translate: '0' },
+              ],
           { duration: 420, easing: 'ease-out' },
         );
     sync();

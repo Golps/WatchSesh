@@ -542,21 +542,34 @@ test('any friend’s remote pauses, moves and resumes every screen', async ({ pa
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(321);
 });
 
-test('a service sticker opens that service’s notes, one at a time', async ({ page }) => {
+test('the service card shows one service’s fine print at a time', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.goto('/');
-  await page.locator('.stickers').getByRole('button', { name: 'YouTube' }).click();
-  const tile = page.locator('.service-tile[data-service="youtube"]');
-  await expect(tile).toBeFocused();
-  await expect(tile).toHaveAttribute('aria-expanded', 'true');
-  await expect(page.locator('.service-note:visible')).toContainText('No account needed');
-  await page.locator('.service-tile[data-service="primevideo"]').click();
-  await expect(page.locator('.service-note:visible')).toContainText('only two screens');
-  await page.getByRole('button', { name: 'Close Prime Video notes' }).click();
-  await expect(page.locator('.service-note:visible')).toHaveCount(0);
-  await expect(page.locator('.service-tile[data-service="primevideo"]')).toBeFocused();
-  await page.locator('.service-tile[data-service="primevideo"]').press('Enter');
-  await expect(page.locator('.service-note:visible')).toHaveCount(1);
-  await page.locator('.service-tile[data-service="primevideo"]').press('Enter');
-  await expect(page.locator('.service-note:visible')).toHaveCount(0);
+  // The logos at the top only say what works. Pressing one goes nowhere.
+  const logos = page.locator('.hero-services li');
+  await expect(logos).toHaveCount(8);
+  await expect(page.locator('.hero-services').locator('a, button')).toHaveCount(0);
+  const youtube = logos.filter({ hasText: 'YouTube' });
+  await youtube.scrollIntoViewIfNeeded();
+  const before = await page.evaluate(() => scrollY);
+  await youtube.click();
+  expect(await page.evaluate(() => scrollY)).toBe(before);
+
+  const note = page.locator('.service-note:visible');
+  const tab = (name: string) => page.getByRole('tab', { name });
+  await expect(note).toHaveCount(1);
+  await expect(note).toContainText('Watching Netflix together');
+  await tab('Prime Video').click();
+  await expect(tab('Prime Video')).toHaveAttribute('aria-selected', 'true');
+  await expect(tab('Netflix')).toHaveAttribute('aria-selected', 'false');
+  await expect(note).toHaveCount(1);
+  await expect(note).toContainText('only two screens');
+  // Arrow keys follow the two columns.
+  await tab('Prime Video').press('ArrowUp');
+  await expect(tab('HBO Max')).toBeFocused();
+  await expect(note).toContainText('Watching HBO Max together');
+  await tab('HBO Max').press('Home');
+  await tab('Netflix').press('ArrowRight');
+  await expect(tab('YouTube')).toBeFocused();
+  await expect(note).toContainText('No account needed');
 });
