@@ -1,0 +1,2 @@
+# Generated for Railway by pnpm prepare:release.
+deploy/railway/dist/** -text linguist-generated

@@ -1,10 +1,11 @@
 version: 2
+# Security updates only. A limit of 0 turns off routine version updates.
 updates:
   - package-ecosystem: npm
     directory: /
     schedule:
       interval: weekly
-    open-pull-requests-limit: 3
+    open-pull-requests-limit: 0
     groups:
       security-fixes:
         applies-to: security-updates
@@ -15,3 +16,4 @@ updates:
     directory: /
     schedule:
       interval: weekly
+    open-pull-requests-limit: 0

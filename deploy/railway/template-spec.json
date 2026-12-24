@@ -2,9 +2,9 @@
   "status": "review-only",
   "description": "Settings to enter in the Railway template composer. This file is not a deployable template.",
   "source": {
-    "type": "versioned public GitHub branch with the reviewed build context",
+    "type": "public GitHub repository with the reviewed build context on main",
     "repository": "https://github.com/Golps/WatchSesh",
-    "branch": null,
+    "branch": "main",
     "rootDirectory": "/deploy/railway/dist",
     "applicationCommit": null,
     "contextTree": null,

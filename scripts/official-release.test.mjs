@@ -20,10 +20,10 @@ const write = (path, bytes) => {
 };
 const file = (path) => readFileSync(path, 'utf8');
 
-const ci = (branch, commit, conclusion = 'success') => {
+const ci = (commit, conclusion = 'success') => {
   const params = new URLSearchParams({
     event: 'push',
-    branch,
+    branch: 'main',
     head_sha: commit,
     per_page: '1',
   });
@@ -34,7 +34,7 @@ const ci = (branch, commit, conclusion = 'success') => {
       workflow_runs: [
         {
           head_sha: commit,
-          head_branch: branch,
+          head_branch: 'main',
           event: 'push',
           path: '.github/workflows/community.yml',
           status: 'completed',
@@ -44,6 +44,12 @@ const ci = (branch, commit, conclusion = 'success') => {
     }),
   };
 };
+
+const listing = (tree, type = 'dir') =>
+  JSON.stringify([
+    { path: 'deploy/railway/build.mjs', type: 'file', sha: 'c'.repeat(40) },
+    { path: 'deploy/railway/dist', type, sha: tree },
+  ]);
 
 test('the release gate accepts only an HTTPS Railway test origin with no credentials or path', () => {
   assert.equal(railwayOrigin(host), host);
@@ -71,6 +77,9 @@ test('a mismatched public template, source, runtime or archive cannot stage the 
     write('.gitignore', 'dist/\n');
     write('apps/extension/package.json', JSON.stringify({ version: '1.5.2' }));
     git('add', '.');
+    // The application commit already holds the previous release.
+    write('deploy/railway/dist/Dockerfile', 'FROM previous');
+    git('add', '-f', 'deploy/railway/dist/Dockerfile');
     git(
       '-c',
       'user.name=Release test',
@@ -107,34 +116,26 @@ test('a mismatched public template, source, runtime or archive cannot stage the 
     write(ctx + '/Dockerfile', 'FROM scratch');
     write(ctx + '/payload-lock.json', JSON.stringify(hashes(ctx)));
     const release = describe();
-    assert.equal(release.branch, 'railway-1.5.2-' + app.stamp.commit);
+    assert.equal(release.branch, 'main');
     assert.equal(git('status', '--porcelain'), '');
     assert.equal(
-      git('rev-parse', release.distributionTree + ':deploy/railway/dist/.dockerignore'),
+      git('rev-parse', release.contextTree + ':.dockerignore'),
       git('hash-object', ctx + '/.dockerignore'),
     );
     write('dist/official/release.json', JSON.stringify(release));
-    const api = 'https://api.github.com/repos/Golps/WatchSesh/git/';
+    const api = 'https://api.github.com/repos/Golps/WatchSesh/';
     const sha = 'b'.repeat(40);
-    const branch = 'refs/heads/' + release.branch;
-    const ref = api + 'ref/heads/' + release.branch,
-      head = api + 'commits/' + sha;
-    const revision = {
-      sha,
-      parents: [{ sha: app.commit }],
-      tree: { sha: release.distributionTree },
-    };
+    const ref = api + 'git/ref/heads/main',
+      published = api + 'contents/deploy/railway?ref=' + sha;
     const source =
-      'source:$R[22]={repo:"Golps/WatchSesh",branch:"' +
-      release.branch +
-      '",rootDirectory:"/deploy/railway/dist"}';
+      'source:$R[22]={repo:"Golps/WatchSesh",branch:"main",rootDirectory:"/deploy/railway/dist"}';
     const page = '<title>Deploy WatchSesh</title>code:"' + code + '",' + source;
     const good = {
-      ...ci('main', app.commit),
-      ...ci(release.branch, sha),
+      ...ci(app.commit),
+      ...ci(sha),
       [template]: page,
-      [ref]: JSON.stringify({ ref: branch, object: { type: 'commit', sha } }),
-      [head]: JSON.stringify(revision),
+      [ref]: JSON.stringify({ ref: 'refs/heads/main', object: { type: 'commit', sha } }),
+      [published]: listing(release.contextTree),
       [host + '/api/extension/build']: meta,
       [origin + '/api/extension/build']: meta,
     };
@@ -156,8 +157,7 @@ test('a mismatched public template, source, runtime or archive cannot stage the 
       assert.equal(existsSync(output), false);
     };
     for (const wrong of [
-      page.replace(release.branch, 'railway-1.5.0-a4f05d9'),
-      page.replace(app.stamp.commit, 'wrong-sha'),
+      page.replace('branch:"main"', 'branch:"railway-1.7.1-c85c951"'),
       page.replace('Golps/', 'other/'),
       page.replace('/deploy/railway/dist', '/'),
       page.replace(code, 'other'),
@@ -166,13 +166,10 @@ test('a mismatched public template, source, runtime or archive cannot stage the 
     ])
       await reject({ [template]: wrong }, /Railway|WatchSesh/);
     await reject({ [ref]: JSON.stringify({ ref: 'refs/tags/test' }) }, /branch/);
-    await reject({ [head]: JSON.stringify({ ...revision, parents: [] }) }, /parent/);
-    await reject(
-      { [head]: JSON.stringify({ ...revision, tree: { sha: 'old' } }) },
-      /Published Railway/,
-    );
-    await reject(ci('main', app.commit, 'failure'), /successful Community build/);
-    await reject(ci(release.branch, sha, 'cancelled'), /successful Community build/);
+    for (const wrong of ['[]', listing('old'), listing(release.contextTree, 'file')])
+      await reject({ [published]: wrong }, /Published Railway/);
+    await reject(ci(app.commit, 'failure'), /successful Community build/);
+    await reject(ci(sha, 'cancelled'), /successful Community build/);
     await reject({ [host + '/api/extension/build']: '{}' }, /advertised/);
     await reject({ [host + '/host']: 'stale' }, /Served file/);
     await reject({ [host + '/' + chrome]: 'other bytes' }, /Served file/);
