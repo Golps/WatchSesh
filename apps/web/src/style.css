@@ -656,14 +656,14 @@ code {
   stroke-width: 1.5;
 }
 .tv-screen {
-  fill: light-dark(#3e342a, #0d0906);
+  fill: light-dark(#3e342a, #0a0b0f);
   transform-box: fill-box;
   transform-origin: center;
   transition: fill 0.3s var(--ease-out);
 }
 .tv-static {
   fill: none;
-  stroke: #f6ecdb;
+  stroke: #f4f5f9;
   stroke-width: 1;
   opacity: 0;
 }
@@ -1092,22 +1092,6 @@ body:is([data-view='install'], [data-view='setup'][data-setup-mode='join'], [dat
 .join-row input {
   min-height: 54px;
 }
-.service-strip {
-  grid-area: brands;
-  display: flex;
-  gap: 20px clamp(20px, 3vw, 46px);
-  margin: 50px auto 0;
-  align-items: center;
-  justify-content: center;
-  flex-wrap: wrap;
-  color: var(--muted);
-}
-.service-strip .service-name {
-  flex: 0 0 auto;
-}
-.service-strip a {
-  text-underline-offset: 4px;
-}
 .twinkles {
   position: absolute;
   width: 100%;
@@ -1294,14 +1278,11 @@ body:is([data-view='install'], [data-view='setup'][data-setup-mode='join'], [dat
   justify-content: space-between;
   margin-bottom: 24px;
 }
-#inside-title,
-#host-title,
-#home .section-title {
+#host-title {
   font-weight: var(--weight-display);
   line-height: 1.13;
   font-size: clamp(36px, 4.6vw, 62px);
 }
-#inside-title span,
 #host-title span {
   color: var(--danger);
   text-decoration: underline var(--marigold) 0.09em;
@@ -1662,57 +1643,6 @@ body:is([data-view='install'], [data-view='setup'][data-setup-mode='join'], [dat
   }
 }
 
-/* Steps: three drawings of the same size, each with a short title and one line. */
-.steps {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 32px;
-  padding: 0;
-  list-style: none;
-}
-.steps li {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  padding: 8px 16px;
-  text-align: center;
-}
-.step-art {
-  width: 120px;
-  height: 100px;
-  margin-bottom: 20px;
-  overflow: visible;
-  stroke: var(--ink);
-  stroke-width: 3;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-}
-.art-back {
-  fill: var(--tomato);
-}
-.art-face {
-  fill: var(--cream);
-}
-.art-pop {
-  fill: var(--marigold);
-}
-.art-line {
-  fill: none;
-  stroke-width: 2.5;
-}
-.steps h3 {
-  margin-bottom: 6px;
-  font-size: 22px;
-  font-weight: 800;
-  line-height: 1.2;
-}
-.steps p {
-  color: var(--muted);
-  font-size: 17px;
-  line-height: 1.45;
-  text-wrap: balance;
-}
-
 .sprite {
   position: absolute;
   width: 0;
@@ -1720,97 +1650,6 @@ body:is([data-view='install'], [data-view='setup'][data-setup-mode='join'], [dat
   overflow: hidden;
 }
 
-/* FAQ */
-.faq {
-  max-width: 760px;
-  margin: 0 auto;
-  border-top: 2px solid var(--edge);
-}
-.faq details {
-  border-bottom: 2px solid var(--edge);
-}
-.faq summary {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 16px;
-  min-height: 68px;
-  padding: 18px 0;
-  font-size: 20px;
-  font-weight: 800;
-  cursor: pointer;
-  list-style: none;
-}
-.faq summary::-webkit-details-marker {
-  display: none;
-}
-.faq summary::after {
-  color: var(--ink);
-  content: '+';
-  display: grid;
-  place-items: center;
-  flex: none;
-  width: 34px;
-  height: 34px;
-  border: 2.5px solid var(--edge);
-  border-radius: 50%;
-  background: var(--marigold);
-  font-size: 22px;
-  font-weight: 700;
-  line-height: 1;
-  transition:
-    rotate 0.3s var(--ease-spring),
-    background-color 0.2s ease;
-}
-.faq details[open]:not([data-expanded='false']) summary::after {
-  rotate: 45deg;
-  background: var(--tomato);
-  color: var(--on-tomato);
-}
-.faq p {
-  max-width: 60ch;
-  margin: 0;
-  padding: 0 0 22px;
-  font-size: 18px;
-  line-height: 1.55;
-  color: var(--muted);
-}
-
-/* Closing card: a tomato poster that floats on the page, like the demo window. */
-.cta-band {
-  width: calc(100% - 2 * var(--gutter));
-  max-width: calc(var(--page) - 2 * var(--gutter));
-  margin: clamp(96px, 12vw, 144px) auto 24px;
-  padding: clamp(48px, 6vw, 80px) 0;
-  border: 3px solid var(--edge);
-  border-radius: 32px;
-  background: var(--tomato);
-  box-shadow: 6px 7px 0 var(--edge);
-  text-align: center;
-}
-.cta-band .container {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 28px;
-}
-.cta-band .poster {
-  color: var(--cream);
-  -webkit-text-stroke: 0.12em var(--ink);
-  paint-order: stroke fill;
-  text-shadow: none;
-}
-.cta-band .poster::before {
-  content: none;
-}
-/* The card stays tomato in both themes, so its buttons keep the light look. */
-.cta-band .button {
-  --edge: var(--ink);
-  --card: var(--cream);
-  --text: var(--ink);
-  --hover-fill: #fde3a6;
-  --hover-text: var(--ink);
-}
 .film-credits {
   margin-top: 6px;
   color: var(--muted);
@@ -2809,13 +2648,6 @@ body:is([data-view='install'], [data-view='setup'][data-setup-mode='join'], [dat
     padding-inline: 12px;
     font-size: 16px;
   }
-  .steps {
-    grid-template-columns: 1fr;
-    gap: 40px;
-  }
-  .steps li {
-    padding: 0;
-  }
   .room-tabs {
     position: relative;
     display: grid;
@@ -2937,13 +2769,6 @@ body:is([data-view='install'], [data-view='setup'][data-setup-mode='join'], [dat
   }
   .hero-join {
     padding: 0;
-  }
-  .service-strip {
-    margin-top: 20px;
-  }
-  .service-strip > span:first-child {
-    text-align: center;
-    width: 100%;
   }
   .site-nav {
     display: none;
@@ -3110,10 +2935,7 @@ body:is([data-view='install'], [data-view='setup'][data-setup-mode='join'], [dat
 
 /* Landing content settles into place as it scrolls into view. */
 @supports (animation-timeline: view()) {
-  .section-title,
-  .steps li,
-  .faq details,
-  .cta-band .container {
+  .faq details {
     animation: reveal linear both;
     animation-timeline: view();
     animation-range: entry 0% entry 60%;
@@ -3302,25 +3124,10 @@ body:is([data-view='install'], [data-view='setup'][data-setup-mode='join'], [dat
   }
 }
 
-/* One row per service, in the FAQ's own grammar. Planned services stay a sentence until they ship. */
-.services {
-  --service-column: 170px;
-  max-width: 760px;
-  margin: 56px auto 0;
-}
-.services h3 {
-  font: 800 24px/1.3 var(--font-body);
-  margin: 0 0 14px;
-}
-.service-list summary {
-  justify-content: flex-start;
-  gap: 0 20px;
-  flex-wrap: wrap;
-}
 .service-name {
   display: inline-flex;
   align-items: center;
-  flex: 0 0 var(--service-column);
+  flex: none;
   height: 46px;
 }
 /* Each service's official logo names it. Heights are set by eye so the wordmarks carry the same
@@ -3377,54 +3184,6 @@ body:is([data-view='install'], [data-view='setup'][data-setup-mode='join'], [dat
     --arc-mid: #3fb6ff;
   }
 }
-.service-gist {
-  flex: 1;
-  color: var(--muted);
-  font-size: 18px;
-  font-weight: 600;
-}
-.service-list summary::after {
-  margin-left: auto;
-}
-.service-facts {
-  display: grid;
-  grid-template-columns: var(--service-column) minmax(0, 1fr);
-  gap: 10px 20px;
-  max-width: 64ch;
-  margin: 0;
-  padding: 0 0 24px;
-  font-size: 18px;
-  line-height: 1.55;
-}
-.service-facts dt {
-  font-weight: 700;
-}
-.service-facts dd {
-  margin: 0;
-  color: var(--muted);
-}
-@media (max-width: 560px) {
-  .service-list summary {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
-  }
-  .service-gist {
-    grid-row: 2;
-    font-size: 16px;
-  }
-  .service-list summary::after {
-    grid-row: 1 / span 2;
-    grid-column: 2;
-  }
-  .service-facts {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 2px;
-  }
-  .service-facts dd + dt {
-    margin-top: 12px;
-  }
-}
-
 /* Invite forms should fit a phone without the desktop section spacing.
    Keep natural scrolling for the keyboard and enlarged text. */
 @media (max-width: 720px) {

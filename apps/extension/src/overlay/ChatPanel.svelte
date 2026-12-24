@@ -748,7 +748,7 @@
     --raise-y: 2px;
   }
 
-  /* Messages: flat bubbles, yours warm and everyone else's plain. */
+  /* Messages: flat bubbles, yours colored and everyone else's plain. */
   .messages {
     flex: 1;
     min-height: 0;
@@ -822,6 +822,7 @@
     line-height: 1.45;
   }
   .message.mine p {
+    --muted: var(--bubble-mine-muted);
     background: var(--bubble-mine);
   }
   .message-text {

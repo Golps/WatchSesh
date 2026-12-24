@@ -17,7 +17,7 @@ The website and the extension share one palette and one motion language. Use the
 
 ## Colors
 
-Day is a cream poster with ink outlines; night is the same poster on midnight blue with cream outlines. Use the tokens, never a raw color:
+Day is a cream poster with ink outlines. Night is neutral graphite: lighter surfaces sit higher, outlines are a quiet slate, text is a clean white, and your own messages are blue. No brown, beige or cream-tinted grays at night. Use the tokens, never a raw color:
 
 - Surfaces: `--paper` (page), `--card` (raised card), `--sunk` and `--sunk-2` (recessed areas, tracks), `--field` (inputs).
 - Text: `--text`, and `--muted` for hints. No other text shades or opacities.
@@ -39,6 +39,16 @@ There are two kinds, and every clickable thing is one of them.
 - `.quiet`: no outline. Hover tints with `--hover-fill`; press dips to 0.9 scale. Icon buttons, close buttons and text links in a UI are quiet.
 
 Only pressable things get an outline and a hard shadow. Chat bubbles, notices and grouped sections stay flat.
+
+## Homepage
+
+Show it, don't explain it. Each section is one line of large type and one thing to press, with the details a tap away.
+
+- `home.css` holds the landing page. `.shout` is the section heading; the outlined poster lettering is kept for the closing line. Never set reading text in a brand color on the page background.
+- The three steps are ink lettering on solid bands of the robots' colors, the same in both themes. Only their icons move, one short beat each. Nothing moves with reduced motion on.
+- `wall.ts` runs the four screens. They copy one decoded frame of the demo's film, so they can't drift apart, and the friends on them are fictional. They only show things WatchSesh does.
+- Full-width color bands (marigold, midnight, tomato) separate the sections. Anything pressable may be tilted up to ten degrees. Reading text stays level.
+- The hero stickers are copies of the service wall's logos, so each logo has one source.
 
 ## Settings
 

@@ -191,7 +191,7 @@
   .avatar-option { --size: clamp(36px, 14vw, 44px); width: var(--size); height: var(--size); flex: none; padding: 2px; border: var(--avatar-edge) solid var(--line); border-radius: 50%; background: none; cursor: pointer; transition: scale var(--release) var(--ease-spring), border-color var(--hover) var(--ease-out); }
   .avatar-option:hover { border-color: var(--marigold); }
   .avatar-option:active { scale: 0.92; transition-duration: var(--press-in); }
-  .avatar-option[aria-pressed=true] { border: 2.5px solid var(--edge); }
+  .avatar-option[aria-pressed=true] { border: 2.5px solid var(--text); }
   .avatar-option:focus-visible, .color:focus-visible {
     box-shadow: 0 0 0 5px var(--marigold), 0 0 0 6px var(--ink);
   }
@@ -199,7 +199,7 @@
   .color { width: 34px; height: 34px; padding: 0; border: 0; border-radius: 50%; flex: none; cursor: pointer; transition: scale var(--release) var(--ease-spring); }
   .color:hover { outline: 2px solid var(--marigold); outline-offset: 3px; }
   .color:active { scale: 0.92; transition-duration: var(--press-in); }
-  .color[aria-pressed=true] { outline: 2px solid var(--edge); outline-offset: 3px; }
+  .color[aria-pressed=true] { outline: 2px solid var(--text); outline-offset: 3px; }
   .color-label { color: var(--text); font-weight: 600; margin: 0; }
   .color-launcher { display: flex; align-items: center; justify-content: center; gap: 10px; width: 100%; margin: 8px 0 16px; }
   .swatch { width: 22px; height: 22px; border: var(--avatar-edge) solid var(--edge); border-radius: 50%; }

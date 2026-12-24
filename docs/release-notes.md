@@ -1,7 +1,13 @@
+# WatchSesh 1.7.0 · A livelier homepage and a calmer dark mode
+
+- The [homepage](https://watchsesh.com/) shows more and says less. Pause one of four friends’ screens and they all pause. Tap a streaming service to see what your group needs for it.
+- Dark mode is neutral gray with clean white text, on the website, in the demo and in the extension. Your own messages are blue. Light mode keeps its colors.
+- New [Railway installations](railway.md#what-the-preview-covers) use 1.7.0 and serve the same three extension downloads as WatchSesh.com.
+- [Update a ZIP installation](self-hosting.md#install-the-extension) to get the new colors in the extension. Playback, invites, rooms and permissions are the same as in 1.6.1.
+
 # WatchSesh 1.6.1 · A clearer popup
 
 - The extension popup shows the service, such as “YouTube sesh”, until the room has a title. It used to say “Picking something to watch”, even while a video was playing.
-- New [Railway installations](railway.md#what-the-preview-covers) use 1.6.1 and serve the same three extension downloads as WatchSesh.com.
 - [Update a ZIP installation](self-hosting.md#install-the-extension) to get the new label. Playback, invites, rooms and permissions are the same as in 1.6.0.
 
 # WatchSesh 1.6.0 · Quick skips and steadier connections

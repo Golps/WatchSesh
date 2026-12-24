@@ -68,7 +68,7 @@ test.describe('first use', () => {
         expect(origins).not.toContain('https://*/*');
       } finally {
         await context.close();
-        await rm(profile, { recursive: true, force: true });
+        await rm(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
       }
     } finally {
       await rm(extracted, { recursive: true, force: true });
@@ -232,7 +232,7 @@ test.describe('first use', () => {
     } finally {
       for (const { context, profile } of profiles) {
         await context.close();
-        await rm(profile, { recursive: true, force: true });
+        await rm(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
       }
     }
   });
@@ -266,7 +266,7 @@ test('an expired invite explains the first failed rejoin without opening a playe
     expect(context.pages()).toHaveLength(pages);
   } finally {
     await context.close();
-    await rm(profile, { recursive: true, force: true });
+    await rm(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   }
 });
 
@@ -303,7 +303,7 @@ test('installed extension preserves join errors across the background boundary',
     ).toMatchObject({ code: 'J01' });
   } finally {
     await context.close();
-    await rm(profile, { recursive: true, force: true });
+    await rm(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   }
 });
 
@@ -861,6 +861,7 @@ test('three installed viewers create, join, seek and recover from an ad', async 
     ).toBeGreaterThan(0);
   } finally {
     for (const context of contexts) await context.close();
-    for (const profile of profiles) await rm(profile, { recursive: true, force: true });
+    for (const profile of profiles)
+      await rm(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   }
 });

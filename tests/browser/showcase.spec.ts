@@ -519,3 +519,44 @@ test('replying to your own message names you, not your profile name', async ({ p
   const quote = panel.locator('.quoted-message', { hasText: 'Grabbing snacks' });
   await expect(quote.locator('strong')).toHaveText('You');
 });
+
+test('any friend’s remote pauses, moves and resumes every screen', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.goto('/#together');
+  const wall = page.locator('.wall');
+  const times = wall.locator('.screen-time');
+  await expect(wall.locator('.screen')).toHaveCount(4);
+  // Reduced motion starts on a still picture and leaves the first press to the visitor.
+  await expect(wall.getByRole('button', { name: /^Play on/ })).toHaveCount(4);
+  await wall.getByRole('button', { name: 'Play on Priya’s screen' }).click();
+  await expect(wall.getByRole('button', { name: /^Pause on/ })).toHaveCount(4);
+  await expect(page.locator('.wall-status')).toContainText('Priya pressed play');
+  await wall.getByRole('button', { name: 'Pause on Kenji’s screen' }).press('Enter');
+  await expect(wall.getByRole('button', { name: /^Play on/ })).toHaveCount(4);
+  await expect(page.locator('.wall-status')).toContainText('Kenji paused');
+  await wall.getByLabel('Seek on Jo’s screen').fill('21');
+  await expect(times).toHaveText(['0:21', '0:21', '0:21', '0:21']);
+  await page.setViewportSize({ width: 320, height: 640 });
+  for (const button of await wall.locator('.screen-toggle').all())
+    expect((await button.boundingBox())!.width).toBeGreaterThanOrEqual(44);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(321);
+});
+
+test('a service sticker opens that service’s notes, one at a time', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.goto('/');
+  await page.locator('.stickers').getByRole('button', { name: 'YouTube' }).click();
+  const tile = page.locator('.service-tile[data-service="youtube"]');
+  await expect(tile).toBeFocused();
+  await expect(tile).toHaveAttribute('aria-expanded', 'true');
+  await expect(page.locator('.service-note:visible')).toContainText('No account needed');
+  await page.locator('.service-tile[data-service="primevideo"]').click();
+  await expect(page.locator('.service-note:visible')).toContainText('only two screens');
+  await page.getByRole('button', { name: 'Close Prime Video notes' }).click();
+  await expect(page.locator('.service-note:visible')).toHaveCount(0);
+  await expect(page.locator('.service-tile[data-service="primevideo"]')).toBeFocused();
+  await page.locator('.service-tile[data-service="primevideo"]').press('Enter');
+  await expect(page.locator('.service-note:visible')).toHaveCount(1);
+  await page.locator('.service-tile[data-service="primevideo"]').press('Enter');
+  await expect(page.locator('.service-note:visible')).toHaveCount(0);
+});

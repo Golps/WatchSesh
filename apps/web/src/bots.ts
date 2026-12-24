@@ -90,7 +90,7 @@ interface Bot extends Figure {
   phase: number;
 }
 
-const EDGE = { light: '#1c1712', dark: '#e8d9bf' };
+const EDGE = { light: '#1c1712', dark: '#aeb5cc' };
 const HEART =
   '<svg viewBox="0 0 24 24" aria-hidden="true"><path class="heart" d="M12 21s-7.5-4.6-9.6-9.3C.9 8.2 3 4.5 6.6 4.5c2.1 0 3.6 1.2 4.4 2.6.8-1.4 2.3-2.6 4.4-2.6 3.6 0 5.7 3.7 4.2 7.2C19.5 16.4 12 21 12 21Z"/></svg>';
 
@@ -150,6 +150,34 @@ function glassSkin(
   g.setIndex(index);
   return g;
 }
+
+/** A braided retro rug, one per theme, each drawn once. */
+const rugTexture = ([outer, pale, deep]: [string, string, string]) =>
+  canvasTexture(512, 512, (x) => {
+    const rings: [string, number][] = [
+      [outer, 22],
+      [pale, 30],
+      ['#f7b23e', 14],
+      [deep, 34],
+      [pale, 30],
+      ['#e2482a', 12],
+      [deep, 34],
+      [pale, 40],
+      ['#f7b23e', 12],
+      [deep, 60],
+    ];
+    let r = 256;
+    for (const [color, width] of rings) {
+      x.beginPath();
+      x.arc(256, 256, r, 0, Math.PI * 2);
+      x.fillStyle = color;
+      x.fill();
+      x.lineWidth = 2;
+      x.strokeStyle = 'rgba(28,23,18,0.18)';
+      x.stroke();
+      r -= width;
+    }
+  });
 
 /** Starts the scene in the stage element; leaves the poster alone if WebGL is unavailable. */
 export function startBots(stage: HTMLElement): void {
@@ -219,37 +247,15 @@ export function startBots(stage: HTMLElement): void {
     return m;
   }
 
-  /* ---------- Rug: a braided retro rug, drawn once ---------- */
-  const rugTex = canvasTexture(512, 512, (x) => {
-    const rings: [string, number][] = [
-      ['#f2a46e', 22],
-      ['#f6ead4', 30],
-      ['#f7b23e', 14],
-      ['#ecdcc0', 34],
-      ['#f6ead4', 30],
-      ['#e2482a', 12],
-      ['#ecdcc0', 34],
-      ['#f6ead4', 40],
-      ['#f7b23e', 12],
-      ['#ecdcc0', 60],
-    ];
-    let r = 256;
-    for (const [color, width] of rings) {
-      x.beginPath();
-      x.arc(256, 256, r, 0, Math.PI * 2);
-      x.fillStyle = color;
-      x.fill();
-      x.lineWidth = 2;
-      x.strokeStyle = 'rgba(28,23,18,0.18)';
-      x.stroke();
-      r -= width;
-    }
-  });
-  rugTex.anisotropy = 4;
+  /* ---------- Rug ---------- */
+  const rugDay = rugTexture(['#f2a46e', '#f6ead4', '#ecdcc0']);
+  const rugNight = rugTexture(['#5b6796', '#6d78a3', '#4d5780']);
+  rugDay.anisotropy = 4;
+  rugNight.anisotropy = 4;
   const rug = new Group();
   rug.position.set(-0.15, 0, 0.2);
   scene.add(rug);
-  const rugMat = new MeshLambertMaterial({ map: rugTex });
+  const rugMat = new MeshLambertMaterial({ map: rugDay });
   const rugTop = new Mesh(new CircleGeometry(1, 72), rugMat);
   rugTop.rotation.x = -Math.PI / 2;
   rugTop.scale.set(2.35, 1.35, 1);
@@ -452,9 +458,9 @@ export function startBots(stage: HTMLElement): void {
     if (cached) return cached;
     const s = new Scene();
     const geo = new SphereGeometry(10, 32, 16);
-    const top = new Color(dark ? '#2c3150' : '#fffaf0');
-    const mid = new Color(dark ? '#181b2b' : '#f6ead4');
-    const low = new Color(dark ? '#0b0d15' : '#ecdcc0');
+    const top = new Color(dark ? '#39405c' : '#fffaf0');
+    const mid = new Color(dark ? '#1c1d24' : '#f6ead4');
+    const low = new Color(dark ? '#0a0b0f' : '#ecdcc0');
     const colors: number[] = [];
     const p = geo.attributes.position!;
     for (let i = 0; i < p.count; i++) {
@@ -504,15 +510,17 @@ export function startBots(stage: HTMLElement): void {
     rugEdgeMat.color.set(edge);
     shadowMat.color.set(dark ? '#030409' : INK);
     shadowMat.opacity = dark ? 0.5 : 0.2;
+    cocoa.color.set(dark ? '#3a4157' : '#3e342a');
+    rugMat.map = dark ? rugNight : rugDay;
     if (dark) {
-      hemi.color.set('#ddcfb8');
-      hemi.groundColor.set('#0b0d15');
+      hemi.color.set('#cdd5ea');
+      hemi.groundColor.set('#0a0b0f');
       hemi.intensity = 0.42;
-      key.color.set('#f6ecdb');
+      key.color.set('#f0f3ff');
       key.intensity = 0.4;
       rim.color.set('#8fb6dc');
       rim.intensity = 1.3;
-      rugMat.color.set('#6f7390');
+      rugMat.color.set('#a3a8bd');
       tvBase = 10;
     } else {
       hemi.color.set('#fffaf0');

@@ -340,7 +340,7 @@ test('live player follows its controls and chat keeps two viewers playing', asyn
     await Promise.all(
       viewers.map(async ({ context, profile }) => {
         await context.close();
-        await rm(profile, { recursive: true, force: true });
+        await rm(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
       }),
     );
   }
