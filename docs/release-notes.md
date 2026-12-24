@@ -1,3 +1,10 @@
+# WatchSesh 1.7.1 · A tidier homepage
+
+- The [homepage](https://watchsesh.com/) has one quiet row of streaming logos. Pick a service further down to see what your group needs for it.
+- The four friends now watch on two laptops and two desktop computers, and have more to say when they press play.
+- New [Railway installations](railway.md#what-the-preview-covers) use 1.7.1 and serve the same three extension downloads as WatchSesh.com.
+- The extension works the same as 1.7.0, so there is no need to update a ZIP installation from 1.7.0.
+
 # WatchSesh 1.7.0 · A livelier homepage and a calmer dark mode
 
 - The [homepage](https://watchsesh.com/) shows more and says less. Pause one of four friends’ screens and they all pause. Tap a streaming service to see what your group needs for it.
