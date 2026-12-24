@@ -201,6 +201,14 @@
 }
 .is-laptop {
   --shell: var(--cream);
+  --keys: #4a4038;
+  --key-gaps: var(--cream);
+}
+/* Kenji's laptop is the dark one. */
+.screen-3 {
+  --shell: #74767a;
+  --keys: #26272c;
+  --key-gaps: #74767a;
 }
 .screen-1 {
   --shell: #ff7d5c;
@@ -333,10 +341,10 @@
   stroke: none;
 }
 .stand-keys {
-  fill: #4a4038;
+  fill: var(--keys);
 }
 .screen-stand .stand-gaps {
-  stroke: var(--shell);
+  stroke: var(--key-gaps);
   stroke-width: 1.5px;
 }
 .screen-stand .stand-line {
@@ -723,6 +731,45 @@
   height: 0;
 }
 .service-note {
+  --line: var(--ink);
+}
+.service-note li > svg {
+  stroke: var(--line);
+  stroke-width: 3;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.art-visor {
+  fill: #1c1712;
+}
+.art-eye {
+  fill: #fffaf0;
+  stroke: none;
+}
+.art-smile {
+  fill: none;
+  stroke: #fffaf0;
+  stroke-width: 2.4;
+}
+.art-shine {
+  fill: none;
+  stroke: rgb(255 255 255 / 0.55);
+  stroke-width: 3.4;
+}
+.art-stripe {
+  stroke: #1c1712;
+  stroke-width: 5;
+}
+.art-arm,
+.art-sleeve {
+  fill: none;
+  stroke-width: 11;
+}
+.art-sleeve {
+  stroke: #f0593c;
+  stroke-width: 5;
+}
+.service-note {
   align-self: center;
   padding: clamp(28px, 4vw, 56px);
   animation: view-in var(--enter) var(--ease-out);
@@ -736,42 +783,48 @@
 }
 .service-note ul {
   display: grid;
-  gap: 24px;
+  gap: 22px;
   margin: 28px 0 0;
   padding: 0;
   list-style: none;
 }
 .service-note li {
   display: grid;
-  grid-template-columns: 48px minmax(0, 1fr);
+  grid-template-columns: 84px minmax(0, 1fr);
   column-gap: 18px;
-  align-content: start;
 }
 .service-note li > svg {
   grid-row: span 2;
-  box-sizing: border-box;
-  width: 48px;
-  height: 48px;
-  padding: 12px;
-  border-radius: 50%;
-  background: var(--fact);
-  color: var(--ink);
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 2.4;
-  stroke-linecap: round;
-  stroke-linejoin: round;
+  align-self: center;
+  width: 84px;
+  overflow: visible;
+  animation: note-pop 0.5s var(--ease-spring) backwards;
 }
-.fact-person {
-  --fact: #ff7d5c;
+.service-note li:nth-child(2) > svg {
+  animation-delay: 70ms;
 }
-.fact-play {
-  --fact: var(--marigold);
+.service-note li:nth-child(3) > svg {
+  animation-delay: 140ms;
 }
-.fact-clock {
-  --fact: #8fc0ec;
+@keyframes note-pop {
+  from {
+    opacity: 0;
+    scale: 0.6;
+    rotate: -12deg;
+  }
 }
+/* The robots' outline turns pale at night, like the ones at the top. */
+:root[data-theme='dark'] .service-note {
+  --line: #aeb5cc;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) .service-note {
+    --line: #aeb5cc;
+  }
+}
+/* The heading and its text stay together, centered on the drawing. */
 .service-note h4 {
+  align-self: end;
   margin: 0;
   font-size: 19px;
   font-weight: 750;
@@ -783,6 +836,15 @@
   font-size: 17px;
   line-height: 1.45;
   text-wrap: pretty;
+}
+@media (max-width: 480px) {
+  .service-note li {
+    grid-template-columns: 68px minmax(0, 1fr);
+    column-gap: 14px;
+  }
+  .service-note li > svg {
+    width: 68px;
+  }
 }
 @media (max-width: 900px) {
   .service-card {

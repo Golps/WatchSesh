@@ -24,6 +24,19 @@ const EXCUSES = [
   '“Wait, who’s that guy?”',
   'Snack run.',
   'Blanket retrieval.',
+  'Bathroom. Nobody move.',
+  'Phone’s ringing. It’s Mom.',
+  'I need to discuss that.',
+];
+const RETURNS = [
+  'And we’re back.',
+  'Okay, okay. Go.',
+  'Snacks secured.',
+  'What did I miss? Nothing.',
+  'Everybody comfy?',
+  'Shh, it’s starting.',
+  'False alarm. Carry on.',
+  'Where were we?',
 ];
 
 const ICONS =
@@ -55,6 +68,7 @@ export function startWall(wall: HTMLElement, status: HTMLElement): void {
   let frame = 0;
   let last = 0;
   let turn = 0;
+  let returns = 0;
   // Until the visitor joins in, the friends show how it works.
   let nextCue = 4000;
   let requested = false;
@@ -187,7 +201,7 @@ export function startWall(wall: HTMLElement, status: HTMLElement): void {
   function setPlaying(next: boolean, by: number): void {
     playing = next;
     const { name } = FRIENDS[by]!;
-    const line = playing ? 'And we’re back.' : EXCUSES[turn++ % EXCUSES.length]!;
+    const line = playing ? RETURNS[returns++ % RETURNS.length]! : EXCUSES[turn++ % EXCUSES.length]!;
     announce(by, line);
     status.textContent = `${name} ${playing ? 'pressed play' : 'paused'}. ${line}`;
     label();

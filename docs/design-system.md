@@ -49,6 +49,7 @@ Show it, don't explain it. Each section is one line of large type and one thing 
 - `wall.ts` runs the four screens and draws what they stand on: two laptops and two desktop computers. They copy one decoded frame of the demo's film, so they can't drift apart, and the friends on them are fictional. They only show things WatchSesh does.
 - Full-width color bands (marigold, midnight, tomato) separate the sections. Anything pressable may be tilted up to ten degrees. Reading text stays level.
 - The logos under the robots are copies of the service card's, so each logo has one source. They wiggle on hover and are not controls.
+- The service card's fine print is acted out by flat drawings of Pip, Bun and Mo, kept as symbols in `index.html`. Their outline turns pale in dark mode, like the robots at the top.
 
 ## Settings
 

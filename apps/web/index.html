@@ -382,17 +382,61 @@
               <h2 id="services-title" class="shout">Bring your own login.</h2>
               <p>Everyone streams on their own screen. Pick a service for the fine print.</p>
             </div>
+            <!-- Pip, Bun and Mo act out the fine print. -->
             <svg class="note-icons" aria-hidden="true">
-              <symbol id="fact-person" viewBox="0 0 24 24">
-                <circle cx="12" cy="8" r="4" />
-                <path d="M4.5 20.5c.8-4 3.8-6 7.5-6s6.7 2 7.5 6" />
+              <symbol id="pip" viewBox="0 0 100 88">
+                <path class="art-line" d="M38 27 34 14" />
+                <circle fill="#f7b23c" cx="33" cy="10" r="6" />
+                <path fill="#c63a22" d="M12 43h-1a7 7 0 0 0 0 15h2" />
+                <rect fill="#f0593c" x="12" y="26" width="58" height="49" rx="18" />
+                <path class="art-shine" d="M22 33q9-3 20-2" />
+                <rect class="art-visor" x="20" y="37" width="43" height="27" rx="12" />
+                <ellipse class="art-eye" cx="33" cy="48" rx="3.6" ry="5.4" />
+                <ellipse class="art-eye" cx="51" cy="48" rx="3.6" ry="5.4" />
+                <path class="art-smile" d="M38 56q4 3.6 8 0" />
               </symbol>
-              <symbol id="fact-play" viewBox="0 0 24 24">
-                <path d="M8 5v14l11-7z" />
+              <symbol id="fact-key" viewBox="0 0 100 88">
+                <use href="#pip" />
+                <g transform="rotate(14 80 56)">
+                  <path fill="#f7b23c" d="M76 50h8v31h-8zM84 66h8v6h-8zM84 75h6v6h-6z" />
+                  <path
+                    fill="#f7b23c"
+                    fill-rule="evenodd"
+                    d="M80 27a13 13 0 1 1 0 26 13 13 0 0 1 0-26Zm0 8a5 5 0 1 0 0 10 5 5 0 0 0 0-10Z"
+                  />
+                </g>
               </symbol>
-              <symbol id="fact-clock" viewBox="0 0 24 24">
-                <circle cx="12" cy="12" r="8.5" />
-                <path d="M12 7v5.3l3.5 2" />
+              <symbol id="fact-wave" viewBox="0 0 100 88">
+                <use href="#pip" />
+                <path class="art-arm" d="M68 68q14-2 13-22" />
+                <path class="art-sleeve" d="M68 68q14-2 13-22" />
+                <circle fill="#f0593c" cx="81" cy="40" r="9" />
+                <path class="art-line" d="M90 22q5 4 6 11M71 24q-4 3-5 7" />
+              </symbol>
+              <symbol id="fact-title" viewBox="0 0 100 88">
+                <path class="art-line" d="M32 25 27 12M46 25l6-13" />
+                <circle fill="#e2482a" cx="26" cy="9" r="5" />
+                <circle fill="#e2482a" cx="53" cy="9" r="5" />
+                <path fill="#e2482a" d="M11 41h-1a7 7 0 0 0 0 16h2" />
+                <rect fill="#f7b23c" x="10" y="24" width="62" height="48" rx="17" />
+                <path class="art-shine" d="M20 31q9-3 20-2" />
+                <rect class="art-visor" x="18" y="35" width="46" height="27" rx="12" />
+                <path class="art-smile" d="M28 48q4-6 8 0M46 48q4-6 8 0M38 54q3.5 3.4 7 0" />
+                <path fill="#fffaf0" d="M50 58h44v24a3 3 0 0 1-3 3H53a3 3 0 0 1-3-3z" />
+                <path fill="#fffaf0" d="m49 50 41-13 3 9-41 13z" />
+                <path class="art-stripe" d="m56 48 8 7M69 44l8 7M81 40l8 7" />
+                <path fill="#e2482a" d="m67 65 12 7-12 7z" />
+              </symbol>
+              <symbol id="fact-wait" viewBox="0 0 100 88">
+                <path class="art-line" d="M41 26V17" />
+                <path fill="#5fa777" d="M41 18Q28 20 24 9q13-4 17 9Zm0 0Q44 5 58 8q-3 12-17 10Z" />
+                <circle fill="#6fa3d2" cx="12" cy="52" r="7" />
+                <rect fill="#8fc0ec" x="12" y="26" width="58" height="49" rx="23" />
+                <path class="art-shine" d="M24 34q8-4 17-3" />
+                <rect class="art-visor" x="20" y="38" width="42" height="26" rx="12" />
+                <path class="art-smile" d="M28 49q4 4 8 0M46 49q4 4 8 0" />
+                <circle class="art-eye" cx="41" cy="57" r="2.4" />
+                <path class="art-line" d="M74 42h9l-9 11h9M86 21h10L86 34h10" />
               </symbol>
             </svg>
             <div class="service-card">
@@ -664,9 +708,9 @@
               >
                 <h3>Watching Netflix together</h3>
                 <ul>
-                  <li class="fact-person">
+                  <li>
                     <svg viewBox="0 0 24 24" aria-hidden="true">
-                      <use href="#fact-person" />
+                      <use href="#fact-key" />
                     </svg>
                     <h4>Everyone signs in</h4>
                     <p>
@@ -674,9 +718,9 @@
                       sharing outside your home.
                     </p>
                   </li>
-                  <li class="fact-play">
+                  <li>
                     <svg viewBox="0 0 24 24" aria-hidden="true">
-                      <use href="#fact-play" />
+                      <use href="#fact-title" />
                     </svg>
                     <h4>Pick one title</h4>
                     <p>Choose anything available in everyone’s region.</p>
@@ -692,23 +736,23 @@
               >
                 <h3>Watching YouTube together</h3>
                 <ul>
-                  <li class="fact-person">
+                  <li>
                     <svg viewBox="0 0 24 24" aria-hidden="true">
-                      <use href="#fact-person" />
+                      <use href="#fact-wave" />
                     </svg>
                     <h4>No account needed</h4>
                     <p>Friends can watch without signing in.</p>
                   </li>
-                  <li class="fact-play">
+                  <li>
                     <svg viewBox="0 0 24 24" aria-hidden="true">
-                      <use href="#fact-play" />
+                      <use href="#fact-title" />
                     </svg>
                     <h4>Regular videos only</h4>
                     <p>No Shorts, live streams or embeds yet.</p>
                   </li>
-                  <li class="fact-clock">
+                  <li>
                     <svg viewBox="0 0 24 24" aria-hidden="true">
-                      <use href="#fact-clock" />
+                      <use href="#fact-wait" />
                     </svg>
                     <h4>Ads play separately</h4>
                     <p>They run on each person’s screen, then everyone gets back in sync.</p>
@@ -724,9 +768,9 @@
               >
                 <h3>Watching Disney+ together</h3>
                 <ul>
-                  <li class="fact-person">
+                  <li>
                     <svg viewBox="0 0 24 24" aria-hidden="true">
-                      <use href="#fact-person" />
+                      <use href="#fact-key" />
                     </svg>
                     <h4>Everyone signs in</h4>
                     <p>
@@ -734,16 +778,16 @@
                       sharing outside your home.
                     </p>
                   </li>
-                  <li class="fact-play">
+                  <li>
                     <svg viewBox="0 0 24 24" aria-hidden="true">
-                      <use href="#fact-play" />
+                      <use href="#fact-title" />
                     </svg>
                     <h4>Pick one title</h4>
                     <p>Choose anything available in everyone’s region.</p>
                   </li>
-                  <li class="fact-clock">
+                  <li>
                     <svg viewBox="0 0 24 24" aria-hidden="true">
-                      <use href="#fact-clock" />
+                      <use href="#fact-wait" />
                     </svg>
                     <h4>The sesh waits for ads</h4>
                     <p>
@@ -762,9 +806,9 @@
               >
                 <h3>Watching HBO Max together</h3>
                 <ul>
-                  <li class="fact-person">
+                  <li>
                     <svg viewBox="0 0 24 24" aria-hidden="true">
-                      <use href="#fact-person" />
+                      <use href="#fact-key" />
                     </svg>
                     <h4>Everyone signs in</h4>
                     <p>
@@ -772,16 +816,16 @@
                       sharing outside your home.
                     </p>
                   </li>
-                  <li class="fact-play">
+                  <li>
                     <svg viewBox="0 0 24 24" aria-hidden="true">
-                      <use href="#fact-play" />
+                      <use href="#fact-title" />
                     </svg>
                     <h4>Pick one title</h4>
                     <p>Choose anything available in everyone’s region.</p>
                   </li>
-                  <li class="fact-clock">
+                  <li>
                     <svg viewBox="0 0 24 24" aria-hidden="true">
-                      <use href="#fact-clock" />
+                      <use href="#fact-wait" />
                     </svg>
                     <h4>The sesh waits for ads</h4>
                     <p>
@@ -800,9 +844,9 @@
               >
                 <h3>Watching Hulu together</h3>
                 <ul>
-                  <li class="fact-person">
+                  <li>
                     <svg viewBox="0 0 24 24" aria-hidden="true">
-                      <use href="#fact-person" />
+                      <use href="#fact-key" />
                     </svg>
                     <h4>Everyone signs in</h4>
                     <p>
@@ -810,16 +854,16 @@
                       sharing outside your home.
                     </p>
                   </li>
-                  <li class="fact-play">
+                  <li>
                     <svg viewBox="0 0 24 24" aria-hidden="true">
-                      <use href="#fact-play" />
+                      <use href="#fact-title" />
                     </svg>
                     <h4>Pick one title</h4>
                     <p>Choose anything available in everyone’s region.</p>
                   </li>
-                  <li class="fact-clock">
+                  <li>
                     <svg viewBox="0 0 24 24" aria-hidden="true">
-                      <use href="#fact-clock" />
+                      <use href="#fact-wait" />
                     </svg>
                     <h4>The sesh waits for ads</h4>
                     <p>
@@ -838,16 +882,16 @@
               >
                 <h3>Watching Prime Video together</h3>
                 <ul>
-                  <li class="fact-person">
+                  <li>
                     <svg viewBox="0 0 24 24" aria-hidden="true">
-                      <use href="#fact-person" />
+                      <use href="#fact-key" />
                     </svg>
                     <h4>Everyone signs in</h4>
                     <p>One account can stream the same title on only two screens at once.</p>
                   </li>
-                  <li class="fact-play">
+                  <li>
                     <svg viewBox="0 0 24 24" aria-hidden="true">
-                      <use href="#fact-play" />
+                      <use href="#fact-title" />
                     </svg>
                     <h4>Pick one title</h4>
                     <p>
@@ -855,9 +899,9 @@
                       same episode.
                     </p>
                   </li>
-                  <li class="fact-clock">
+                  <li>
                     <svg viewBox="0 0 24 24" aria-hidden="true">
-                      <use href="#fact-clock" />
+                      <use href="#fact-wait" />
                     </svg>
                     <h4>The sesh waits for ads</h4>
                     <p>
@@ -876,9 +920,9 @@
               >
                 <h3>Watching Paramount+ together</h3>
                 <ul>
-                  <li class="fact-person">
+                  <li>
                     <svg viewBox="0 0 24 24" aria-hidden="true">
-                      <use href="#fact-person" />
+                      <use href="#fact-key" />
                     </svg>
                     <h4>Everyone signs in</h4>
                     <p>
@@ -886,16 +930,16 @@
                       meant for one home.
                     </p>
                   </li>
-                  <li class="fact-play">
+                  <li>
                     <svg viewBox="0 0 24 24" aria-hidden="true">
-                      <use href="#fact-play" />
+                      <use href="#fact-title" />
                     </svg>
                     <h4>Pick one title</h4>
                     <p>Choose anything available in everyone’s region.</p>
                   </li>
-                  <li class="fact-clock">
+                  <li>
                     <svg viewBox="0 0 24 24" aria-hidden="true">
-                      <use href="#fact-clock" />
+                      <use href="#fact-wait" />
                     </svg>
                     <h4>The sesh waits for ads</h4>
                     <p>
@@ -914,9 +958,9 @@
               >
                 <h3>Watching Peacock together</h3>
                 <ul>
-                  <li class="fact-person">
+                  <li>
                     <svg viewBox="0 0 24 24" aria-hidden="true">
-                      <use href="#fact-person" />
+                      <use href="#fact-key" />
                     </svg>
                     <h4>Everyone signs in</h4>
                     <p>
@@ -924,16 +968,16 @@
                       meant for one home.
                     </p>
                   </li>
-                  <li class="fact-play">
+                  <li>
                     <svg viewBox="0 0 24 24" aria-hidden="true">
-                      <use href="#fact-play" />
+                      <use href="#fact-title" />
                     </svg>
                     <h4>Pick one title</h4>
                     <p>Choose anything available in everyone’s region.</p>
                   </li>
-                  <li class="fact-clock">
+                  <li>
                     <svg viewBox="0 0 24 24" aria-hidden="true">
-                      <use href="#fact-clock" />
+                      <use href="#fact-wait" />
                     </svg>
                     <h4>The sesh waits for ads</h4>
                     <p>
