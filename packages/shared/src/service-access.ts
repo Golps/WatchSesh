@@ -2,7 +2,7 @@ import { z } from 'zod';
 
 export const servicePolicySchema = z
   .object({
-    mode: z.enum(['private', 'maintenance', 'public']),
+    mode: z.enum(['private', 'maintenance']),
     callsEnabled: z.boolean(),
   })
   .strict();
@@ -12,7 +12,7 @@ export const PRIVATE_POLICY: ServicePolicy = {
   callsEnabled: true,
 };
 export const accessStatusSchema = z.object({
-  mode: z.enum(['private', 'maintenance', 'public']),
+  mode: z.enum(['private', 'maintenance']),
   callsEnabled: z.boolean(),
   allowed: z.boolean(),
 });

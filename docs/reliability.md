@@ -22,9 +22,10 @@ These requirements apply equally to UI cleanups and backend work. Keep the exten
 ## Access and sessions
 
 - Only the server owner can authorize creating a new room. Bind that authorization to the individual room and give it a short lifetime.
+- A code the owner was never given, or whose room must have closed, is answered before a room object wakes. Only a code from the owner may wake one.
 - A guest can join an existing room with its code and any room password. A code from another instance, an unknown code, and a closed room do not create a room.
 - A member needs their own token to reconnect. Keep owner keys, creation proofs, room passwords and reconnect tokens out of invite links and logs.
-- Keep per-address connection and join limits in place. A public download or a failed room lookup confers no hosting privileges.
+- Keep per-address connection and join limits in place. An IPv6 /64 counts as one address. A public download or a failed room lookup confers no hosting privileges.
 - Failed joins must clear partially saved membership and release the server seat without waiting for a goodbye acknowledgement. Cleanup errors must not replace the original failure.
 - A terminal socket close must end offline departure retries; it must never spin on an immediately resolved promise. Website joins must retain explicit access and maintenance refusal codes.
 - Restoring a saved session while offline must recover when connectivity returns. Terminal socket refusals settle pending joins promptly and stop reconnect loops.

@@ -21,7 +21,10 @@ import {
 // Runs against `pnpm dev`: real WebSocket clients talking to workerd.
 const base = process.env['TEST_URL'] ?? 'http://localhost:8787';
 const adminKey = process.env['TEST_SERVICE_ADMIN_KEY'];
-assert.ok(adminKey, 'Run pnpm test:server for an isolated, locally authenticated test server.');
+assert.ok(
+  adminKey,
+  'Run pnpm test:integration for an isolated, locally authenticated test server.',
+);
 assert.ok(
   ['localhost', '127.0.0.1'].includes(new URL(base).hostname),
   'Integration controls only run locally.',

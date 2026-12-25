@@ -13,6 +13,7 @@ const extension = here('../extension/src/');
 // Its link to the browser and the WatchSesh background is swapped for the
 // demo's stand-ins; everything on screen is the extension's own code.
 const STAND_INS: Record<string, string> = {
+  [`${extension}storage/host.ts`]: here('src/demo/paired-host.ts'),
   [`${extension}messaging.ts`]: here('src/demo/messaging.ts'),
   [`${extension}utils/notification-sounds.ts`]: here('src/demo/notification-sounds.ts'),
 };
@@ -31,20 +32,11 @@ function demoStandIns(): Plugin {
   };
 }
 
-const edition = process.env.WATCHSESH_EDITION ?? 'community';
-if (edition !== 'community' && edition !== 'hosted') throw new Error('Unknown WATCHSESH_EDITION.');
-const community = edition === 'community';
 const staticSite = process.env.WATCHSESH_STATIC_SITE === '1';
-if (staticSite && !community) throw new Error('A static site requires the portable extension.');
 const railway = process.env.WATCHSESH_RAILWAY === '1';
-if (railway && (staticSite || !community || process.env.WATCHSESH_PUBLIC_SITE_URL))
+if (railway && (staticSite || process.env.WATCHSESH_PUBLIC_SITE_URL))
   throw new Error('Use a separate portable community build for Railway.');
-const rawSite = staticSite
-  ? 'https://watchsesh.com'
-  : community
-    ? process.env.WATCHSESH_PUBLIC_SITE_URL
-    : process.env.SITE_URL;
-if (!community && !rawSite) throw new Error('Set SITE_URL for a fixed-host build.');
+const rawSite = staticSite ? 'https://watchsesh.com' : process.env.WATCHSESH_PUBLIC_SITE_URL;
 const site = rawSite
   ? new URL(rawSite.includes('://') ? rawSite : 'https://' + rawSite)
   : undefined;
@@ -78,9 +70,7 @@ function checkedLink(value: string | undefined, hosts: string[], path: RegExp): 
     throw new Error('Invalid public source or store link');
   return url.href;
 }
-const packageHomepage = community
-  ? JSON.parse(readFileSync(here('../../package.json'), 'utf8')).homepage
-  : undefined;
+const packageHomepage = JSON.parse(readFileSync(here('../../package.json'), 'utf8')).homepage;
 const repository = checkedLink(
   process.env.WATCHSESH_TEMPLATE_URL ?? packageHomepage,
   ['github.com', 'gitlab.com'],
@@ -132,16 +122,14 @@ export default defineConfig({
     },
   ],
   define: {
-    __SITE_ORIGIN__: 'location.origin',
     __PAIR_LOOPBACK__: 'false',
-    __COMMUNITY__: JSON.stringify(community),
     __RAILWAY__: JSON.stringify(railway),
     __STATIC_SITE__: JSON.stringify(staticSite),
     __STORE_LINKS__: JSON.stringify(stores),
   },
   build: {
     // Keep official output away from the deployment directory until the public template matches.
-    ...(community && !staticSite && origin === 'https://watchsesh.com'
+    ...(!staticSite && origin === 'https://watchsesh.com'
       ? { outDir: here('../../dist/official/site'), emptyOutDir: true }
       : {}),
     ...(railway ? { outDir: here('../../dist/railway-site'), emptyOutDir: true } : {}),

@@ -20,7 +20,6 @@
   import ProfileCard from '../components/ProfileCard.svelte';
   import PeopleList from '../components/PeopleList.svelte';
   import ProfileEditor from '../components/ProfileEditor.svelte';
-  import ErrorCodeTag from '../components/ErrorCode.svelte';
   import { hasHost, hostOrigin } from '../storage/host';
   import { initTheme, theme, toggleTheme } from '../styles/theme.svelte';
   import { sendMessage } from '../messaging';
@@ -505,7 +504,7 @@
         {/if}
         {#if sendError}
           <p class="error" role="alert" transition:slide>
-            {sendError.message} <ErrorCodeTag code={sendError.code} />
+            {sendError.message}
           </p>
         {/if}
         <div class="composer">
@@ -566,7 +565,7 @@
       return () => (toastShown = false);
     }}
   >
-    <span>{ended?.message} <ErrorCodeTag code={ended?.code ?? endedMessage} /></span>
+    <span>{ended?.message}</span>
     <button type="button" class="icon quiet" aria-label="Dismiss" onclick={() => (endedMessage = null)}>
       <Minus size={14} strokeWidth={2} aria-hidden="true" />
     </button>
@@ -587,7 +586,7 @@
         <p>Join a friend with their room code, or open your host controls to invite people to this video.</p>
         <a class="button setup-action raised tomato" href={new URL('/join', hostOrigin()).href} target="_blank" rel="noreferrer" onclick={() => { startPhase = 'idle'; }}>Join a sesh</a>
         <button type="button" class="setup-action raised" disabled={startPhase === 'opening'} onclick={hostVideo}>{startPhase === 'opening' ? 'Opening…' : 'Host this video'}</button>
-        {#if startError}<p role="alert">{startError.message} <ErrorCodeTag code={startError.code} /></p>{/if}
+        {#if startError}<p role="alert">{startError.message}</p>{/if}
       </div>
     </section>
 {/if}

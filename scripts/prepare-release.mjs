@@ -6,26 +6,16 @@ import { fileURLToPath } from 'node:url';
 import { buildStamp } from './build-stamp.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-const community = !process.argv.includes('--hosted');
-const edition = community ? 'community' : 'hosted';
-// Only the private project's package metadata opts in to a fixed-origin release.
-const origin = community
-  ? null
-  : JSON.parse(readFileSync(resolve(root, 'package.json'), 'utf8')).watchsesh?.hostedOrigin;
-if (!community && !origin) throw new Error('This edition builds for self-hosted servers only.');
 const domain = process.env.WATCHSESH_PUBLIC_SITE_URL;
 if (
-  community &&
   domain &&
   new URL(domain.includes('://') ? domain : 'https://' + domain).origin === 'https://watchsesh.com'
 )
   throw new Error('Use pnpm prepare:release for the official website and Railway together.');
-const env = { ...process.env, WATCHSESH_EDITION: edition, CI: 'true' };
+const env = { ...process.env, CI: 'true' };
 delete env.WATCHSESH_TEST_LOOPBACK;
 delete env.WATCHSESH_STATIC_SITE;
 delete env.WATCHSESH_RAILWAY;
-if (origin) env.SITE_URL = origin;
-else delete env.SITE_URL;
 function run(command, args, cwd = root) {
   const result = spawnSync(command, args, { cwd, env, stdio: 'inherit' });
   if (result.error) throw result.error;
@@ -44,7 +34,7 @@ function checkForRetiredAnalytics(directory) {
       throw new Error('Retired analytics in generated file: ' + file.name);
   }
 }
-// Check all three browser packages, including hosted builds and any stale output.
+// Check all three browser packages, including any stale output.
 function checkTextChat(directory, manifest) {
   const embedded = manifest.web_accessible_resources.flatMap((entry) =>
     typeof entry === 'string' ? [entry] : entry.resources,
@@ -86,10 +76,6 @@ function checkLicenseNotices(directory, website = false) {
   if (!readFileSync(resolve(directory, 'fonts/OFL.txt'), 'utf8').includes('SIL OPEN FONT LICENSE'))
     throw new Error('Missing bundled font license.');
 }
-if (!community) {
-  run('pnpm', ['typecheck']);
-  run('pnpm', ['test']);
-}
 const broad = (value) => ['<all_urls>', '*://*/*', 'https://*/*', 'http://*/*'].includes(value);
 const downloads = resolve(root, 'apps/web/public/downloads');
 mkdirSync(downloads, { recursive: true });
@@ -102,18 +88,14 @@ for (const [browser, directory, output] of [
   run('pnpm', ['--filter', '@watchsesh/extension', 'exec', 'wxt', 'build', '-b', browser]);
   const source = resolve(root, 'apps/extension/.output', directory);
   const manifest = JSON.parse(readFileSync(resolve(source, 'manifest.json'), 'utf8'));
-  if (community) {
-    const required = [...(manifest.host_permissions ?? []), ...(manifest.permissions ?? [])];
-    const optional = manifest.optional_host_permissions ?? manifest.optional_permissions ?? [];
-    if (
-      !optional.includes('https://*/*') ||
-      required.some(broad) ||
-      manifest.content_scripts?.some((script) => script.matches.some(broad))
-    ) {
-      throw new Error(`Review ${browser} host permissions before distributing this build.`);
-    }
-  } else if (!manifest.content_scripts.some((script) => script.matches.includes(`${origin}/*`))) {
-    throw new Error(`The ${browser} build does not match the deployed website.`);
+  const required = [...(manifest.host_permissions ?? []), ...(manifest.permissions ?? [])];
+  const optional = manifest.optional_host_permissions ?? manifest.optional_permissions ?? [];
+  if (
+    !optional.includes('https://*/*') ||
+    required.some(broad) ||
+    manifest.content_scripts?.some((script) => script.matches.some(broad))
+  ) {
+    throw new Error(`Review ${browser} host permissions before distributing this build.`);
   }
   checkTextChat(source, manifest);
   checkForRetiredAnalytics(source);
@@ -124,10 +106,10 @@ for (const [browser, directory, output] of [
 }
 writeFileSync(
   resolve(downloads, 'build.json'),
-  // The extension compares itself with this through /api/extension/build.
-  JSON.stringify({ ...buildStamp(root), edition, ...(origin ? { origin } : {}) }, null, 2) + '\n',
+  // Release checks compare this with /api/extension/build.
+  JSON.stringify({ ...buildStamp(root), edition: 'community' }, null, 2) + '\n',
 );
 run('pnpm', ['build:web']);
 checkForRetiredAnalytics(resolve(root, 'apps/web/dist'));
 checkLicenseNotices(resolve(root, 'apps/web/dist'), true);
-console.log(`Prepared website and extension downloads for ${edition} hosting.`);
+console.log('Prepared website and extension downloads for self-hosting.');

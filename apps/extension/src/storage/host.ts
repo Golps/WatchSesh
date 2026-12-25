@@ -3,7 +3,6 @@ import { storage } from 'wxt/utils/storage';
 import { WatchSeshError } from '@watchsesh/shared';
 import { hostPattern, pairingUrl, scopedKey, type PairedHost } from './host-policy';
 
-export const communityBuild = !__SITE_ORIGIN__;
 export const pairingItem = storage.defineItem<PairedHost | null>(
   'local:watchsesh-paired-instance',
   { fallback: null },
@@ -20,7 +19,7 @@ export async function removeRetiredSettings(): Promise<void> {
   if (retired.length) await area.remove(retired);
 }
 
-let current: PairedHost | null = __SITE_ORIGIN__ ? { origin: __SITE_ORIGIN__, calls: true } : null;
+let current: PairedHost | null = null;
 let loading: Promise<PairedHost | null> | undefined;
 const listeners = new Set<() => void>();
 let revision = 0;
@@ -54,15 +53,13 @@ export function changeHost(
   return next;
 }
 export function refreshHostCalls(origin: string, calls: boolean): Promise<void> {
-  if (!communityBuild || current?.origin !== origin || current.calls === calls)
-    return Promise.resolve();
+  if (current?.origin !== origin || current.calls === calls) return Promise.resolve();
   return changeHost((selected) =>
     selected?.origin === origin && selected.calls !== calls ? { ...selected, calls } : selected,
   );
 }
 
 export function loadHost(): Promise<PairedHost | null> {
-  if (!communityBuild) return Promise.resolve(current);
   const started = revision;
   return (loading ??= pairingItem.getValue().then(async (host) => {
     const url = host && pairingUrl(host.origin, __PAIR_LOOPBACK__);
@@ -92,16 +89,14 @@ export function hostCalls(): boolean {
 
 /** Rebind the embedded chat document without disturbing its streaming tab. */
 export function refreshViewOnHostChange(): void {
-  if (communityBuild)
-    pairingItem.watch((next, previous) => {
-      if (next?.origin !== previous?.origin) location.reload();
-    });
+  pairingItem.watch((next, previous) => {
+    if (next?.origin !== previous?.origin) location.reload();
+  });
 }
 
 type Key = `${'local' | 'session'}:${string}`;
 export function hostItem<T>(key: Key, options: { fallback: T }) {
   const define = (name: Key) => storage.defineItem<T>(name, options);
-  if (!communityBuild) return define(key);
   let memo: { origin: string; item: ReturnType<typeof define> } | undefined;
   const forHost = async () => {
     // Capture the current origin promise when an operation starts. Even when a

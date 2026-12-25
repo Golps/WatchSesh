@@ -5,19 +5,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { buildStamp } from '../scripts/build-stamp.mjs';
-import { buildStampSchema, isNewerBuild } from '../packages/shared/src/index';
-
-test('a later commit on the site is an update, the same or an older one is not', () => {
-  const own = { commit: 'abc1234', time: 1_000 };
-  assert.equal(isNewerBuild({ commit: 'def5678', time: 2_000 }, own), true);
-  assert.equal(isNewerBuild({ commit: 'abc1234', time: 2_000 }, own), false);
-  assert.equal(isNewerBuild({ commit: 'def5678', time: 500 }, own), false);
-  // A local build sees every published build as newer.
-  assert.equal(
-    isNewerBuild({ commit: 'def5678', time: 2_000 }, { commit: 'local', time: 0 }),
-    true,
-  );
-});
+import { buildStampSchema } from '../packages/shared/src/index';
 
 test('the build stamp names a commit and nothing else', () => {
   assert.equal(buildStampSchema.safeParse({ commit: 'abc1234', time: 1 }).success, true);

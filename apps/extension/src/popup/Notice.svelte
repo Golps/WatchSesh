@@ -1,7 +1,6 @@
 <script lang="ts">
   import { CircleAlert, Info, TriangleAlert, X } from '@lucide/svelte';
   import type { UserError } from '@watchsesh/shared';
-  import ErrorCode from '../components/ErrorCode.svelte';
 
   type Props = { kind: 'error' | 'warning' | 'info'; error: UserError; onDismiss?: () => void };
   const { kind, error, onDismiss }: Props = $props();
@@ -10,7 +9,7 @@
 
 <div class="notice rise {kind}" role={kind === 'error' ? 'alert' : 'status'}>
   <Icon size={14} strokeWidth={1.75} aria-hidden="true" />
-  <p>{error.message} <ErrorCode code={error.code} /></p>
+  <p>{error.message}</p>
   {#if onDismiss}
     <button type="button" class="quiet" aria-label="Dismiss" onclick={onDismiss}>
       <X size={12} strokeWidth={1.75} aria-hidden="true" />

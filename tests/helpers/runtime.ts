@@ -4,11 +4,7 @@ import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
 
 /** Load actual source with browser/Workers boundaries replaced by controlled fakes. */
-export function loadRuntime<T>(
-  url: URL,
-  mocks: Record<string, unknown>,
-  siteOrigin = 'https://watchsesh.test',
-): T {
+export function loadRuntime<T>(url: URL, mocks: Record<string, unknown>): T {
   const filename = fileURLToPath(url);
   const require = createRequire(url);
   let source = readFileSync(url, 'utf8');
@@ -25,7 +21,7 @@ export function loadRuntime<T>(
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
   });
   const exports = {};
-  new Function('require', 'exports', '__SITE_ORIGIN__', '__PAIR_LOOPBACK__', outputText)(
+  new Function('require', 'exports', '__PAIR_LOOPBACK__', outputText)(
     (id: string) => {
       if (Object.hasOwn(mocks, id)) return mocks[id];
       if (id === '../storage/host')
@@ -38,7 +34,6 @@ export function loadRuntime<T>(
       return require(id);
     },
     exports,
-    siteOrigin,
     false,
   );
   return exports as T;

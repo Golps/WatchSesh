@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import { isIP } from 'node:net';
 import { resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawn } from 'node:child_process';
@@ -64,6 +65,37 @@ function dataDir() {
   return dir;
 }
 
+// The host's own log shows why the server failed, never who watched what. Room
+// codes, addresses, tokens and the password are hidden before a line is written.
+export function safeLine(line, owner = '') {
+  return (owner ? line.replaceAll(owner, '[key]') : line)
+    .replace(/\b[a-z][a-z+.-]*:\/\/\S+/gi, '[url]')
+    .replace(/\bBearer\s+\S+/gi, '[key]')
+    .replace(/\b[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\b/gi, '[id]')
+    .replace(/\b[0-9a-f]{32,}\b/gi, '[id]')
+    .replace(/\b(?:\d{1,3}\.){3}\d{1,3}\b/g, '[address]')
+    .replace(/[0-9a-f:]*:[0-9a-f:]+/gi, (part) => (isIP(part) ? '[address]' : part))
+    .replace(/\b[A-HJ-NP-Z2-9]{10}\b/g, '[room]')
+    .slice(0, 500);
+}
+
+// A failing server can repeat itself without end, and logs count as usage.
+const linesPerMinute = 60;
+export function relayLog(stream, owner, write = (line) => console.error(line)) {
+  let since = 0;
+  let lines = 0;
+  createInterface({ input: stream }).on('line', (line) => {
+    const now = Date.now();
+    if (now - since >= 60000) {
+      since = now;
+      lines = 0;
+    }
+    lines++;
+    if (lines <= linesPerMinute) write(safeLine(line, owner));
+    else if (lines === linesPerMinute + 1) write('More log lines hidden for a minute');
+  });
+}
+
 export function launch({ binary, site, storage, owner }) {
   // Only the standalone secret provider receives the password. No argv, disk or cloud token.
   return spawn(
@@ -87,7 +119,7 @@ export function launch({ binary, site, storage, owner }) {
         TMPDIR: '/tmp',
         WORKERD_SECRET_SERVICE_ADMIN_KEY: owner,
       },
-      stdio: ['ignore', 'ignore', 'ignore', 'pipe'],
+      stdio: ['ignore', 'pipe', 'pipe', 'pipe'],
     },
   );
 }
@@ -149,6 +181,12 @@ export async function ready(port, owner, alive, { stamp } = verify()) {
   throw Error('Local runtime failed startup checks');
 }
 
+// Only the first line: an assertion's difference would list every release file.
+function reason(error) {
+  const [first] = String(error?.message ?? error).split('\n');
+  return safeLine(first, process.env.SERVICE_ADMIN_KEY);
+}
+
 async function start() {
   process.umask(0o077);
   const { host, port } = checkSettings(
@@ -160,6 +198,8 @@ async function start() {
   const site = resolve(dirname(fileURLToPath(import.meta.url)), '../payload');
   const binary = '/usr/local/bin/workerd';
   const child = launch({ binary, site, storage, owner: process.env.SERVICE_ADMIN_KEY });
+  relayLog(child.stdout, process.env.SERVICE_ADMIN_KEY);
+  relayLog(child.stderr, process.env.SERVICE_ADMIN_KEY);
   let accepting = false,
     ending = false;
   let server;
@@ -199,7 +239,10 @@ async function start() {
   });
   process.once('SIGINT', () => close(0));
   child.on('error', () => close(1));
-  child.on('exit', () => close(1));
+  child.on('exit', (code, signal) => {
+    if (!ending) console.error('WatchSesh server stopped by itself:', signal ?? code);
+    close(1);
+  });
   try {
     const localPort = await childPort(child);
     server = gateway(host, localPort, () => accepting);
@@ -215,17 +258,18 @@ async function start() {
     server.listen(port, '0.0.0.0');
     await once(server, 'listening');
     console.log('WatchSesh ready', release.version, release.commit);
-  } catch {
+  } catch (error) {
     if (!ending) {
-      console.error('WatchSesh startup failed');
+      console.error('WatchSesh startup failed:', reason(error));
       close(1);
     }
   }
 }
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  start().catch(() => {
+  start().catch((error) => {
     console.error(
-      'WatchSesh refused startup. Check the domain, volume, dashboard password and edge validation.',
+      'WatchSesh refused startup. Check the domain, volume, dashboard password and edge validation:',
+      reason(error),
     );
     process.exitCode = 1;
   });

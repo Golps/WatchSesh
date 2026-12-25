@@ -624,9 +624,7 @@ function updateExtensionUI(): void {
         ? 'Your player is reconnecting. Controls return when it’s connected.'
         : extension
           ? `Open ${service} from here to connect this browser to the room.`
-          : __COMMUNITY__
-            ? 'Chat works here. To sync your video, open WatchSesh in your desktop browser toolbar and connect to this server. If you need the extension, get it below.'
-            : 'You can chat here, but playback won’t sync until the WatchSesh extension is installed in this browser. On a phone, chat works — sync needs a desktop browser.';
+          : 'Chat works here. To sync your video, open WatchSesh in your desktop browser toolbar and connect to this server. If you need the extension, get it below.';
   element('connect-video').textContent = connected
     ? `Return to ${service} ↗`
     : extension
@@ -961,14 +959,11 @@ function updateInstallStatus(): void {
       : 'Your desktop extension is ready to sync video with friends.';
     showInstallPanel('install-join', install.contains(document.activeElement));
   } else if (wasReady || wasOccupied) {
-    next.textContent = __COMMUNITY__ ? 'Installed? Connect to host' : 'Installed? Reload to check';
+    next.textContent = 'Installed? Connect to host';
     element('install-intro').textContent =
       'WatchSesh is no longer connected. Open the extension to reconnect or install it again.';
     if (install.dataset['panel'] === 'install-join')
-      showInstallPanel(
-        __COMMUNITY__ ? 'install-connect' : 'install-browser',
-        install.contains(document.activeElement),
-      );
+      showInstallPanel('install-connect', install.contains(document.activeElement));
   }
 }
 
@@ -1105,42 +1100,31 @@ function initInstallGuide(): void {
   const steps = install.querySelectorAll<HTMLButtonElement>('.setup-steps button');
   for (const button of steps) {
     const panel = button.getAttribute('aria-controls') as InstallPanel;
-    if (!__COMMUNITY__ && panel === 'install-connect') button.hidden = true;
-    if (!__COMMUNITY__ && panel === 'install-join') button.querySelector('b')!.textContent = '2';
     button.addEventListener('click', () => showInstallPanel(panel, true));
   }
-  if (__COMMUNITY__) {
-    next.addEventListener('click', () =>
-      showInstallPanel(
-        install.dataset['found'] === 'true' ? 'install-join' : 'install-connect',
-        true,
-      ),
-    );
-    const check = element<HTMLButtonElement>('check-host');
-    check.addEventListener('click', async () => {
-      if (check.disabled) return;
-      check.disabled = true;
-      element('install-status').textContent = 'Checking connection…';
-      await checkExtension();
-      check.disabled = false;
-      if (
-        install.dataset['found'] === 'true' &&
-        (!guest || /^\/install\/?$/.test(location.pathname))
-      ) {
-        element('install-status').textContent = '';
-        showInstallPanel('install-join', true);
-      } else if (!extension)
-        element('install-status').textContent =
-          'No response yet. Check the address in WatchSesh and allow access to this host. If you just connected, reload this page.';
-    });
-  } else {
-    // Fixed-host installs inject their content script on the next page load.
-    next.textContent = 'Installed? Reload to check';
-    next.addEventListener('click', () => {
-      if (install.dataset['found'] === 'true') showInstallPanel('install-join', true);
-      else location.reload();
-    });
-  }
+  next.addEventListener('click', () =>
+    showInstallPanel(
+      install.dataset['found'] === 'true' ? 'install-join' : 'install-connect',
+      true,
+    ),
+  );
+  const check = element<HTMLButtonElement>('check-host');
+  check.addEventListener('click', async () => {
+    if (check.disabled) return;
+    check.disabled = true;
+    element('install-status').textContent = 'Checking connection…';
+    await checkExtension();
+    check.disabled = false;
+    if (
+      install.dataset['found'] === 'true' &&
+      (!guest || /^\/install\/?$/.test(location.pathname))
+    ) {
+      element('install-status').textContent = '';
+      showInstallPanel('install-join', true);
+    } else if (!extension)
+      element('install-status').textContent =
+        'No response yet. Check the address in WatchSesh and allow access to this host. If you just connected, reload this page.';
+  });
 }
 
 /* ---------- Events ---------- */
@@ -1154,7 +1138,7 @@ try {
   /* Storage may be unavailable in private browsing. */
 }
 
-if (__COMMUNITY__ && !__STATIC_SITE__)
+if (!__STATIC_SITE__)
   onBridgeReady(() => {
     void checkExtension();
   });

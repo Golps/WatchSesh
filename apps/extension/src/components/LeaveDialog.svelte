@@ -2,7 +2,6 @@
   import { onMount } from 'svelte';
   import { toUserError, type UserError } from '@watchsesh/shared';
   import { sendMessage } from '../messaging';
-  import ErrorCode from './ErrorCode.svelte';
   import { openModal } from '../utils/dialog';
   import { rise } from '../utils/motion';
 
@@ -39,7 +38,7 @@
   oncancel={(event) => { event.preventDefault(); if (!busy) close(); }}>
   <h2 id="leave-title">Leave this sesh?</h2>
   <p id="leave-description">You’ll disconnect from this sesh.</p>
-  {#if error}<p class="error" role="alert">{error.message} <ErrorCode code={error.code} /></p>{/if}
+  {#if error}<p class="error" role="alert">{error.message}</p>{/if}
   <form onsubmit={confirm} aria-busy={busy}>
     <button type="button" class="raised" disabled={busy} onclick={close}>Stay</button>
     <button type="submit" class="raised tomato" disabled={busy}>{busy ? 'Leaving…' : 'Leave sesh'}</button>

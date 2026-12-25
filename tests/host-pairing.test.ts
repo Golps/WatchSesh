@@ -84,8 +84,8 @@ test('credentials and room state are bound to the host where their context start
     '@watchsesh/shared': { WatchSeshError },
     './host-policy': policy,
   };
-  const boot = (site = '') =>
-    loadRuntime<typeof import('../apps/extension/src/storage/host')>(hostFile, mocks, site);
+  const boot = () =>
+    loadRuntime<typeof import('../apps/extension/src/storage/host')>(hostFile, mocks);
   const guest = boot();
   const token = 'local:room-membership';
   const empty = guest.hostItem<string | null>(token, { fallback: null });
@@ -109,11 +109,6 @@ test('credentials and room state are bound to the host where their context start
   assert.equal(await secondPass.getValue(), 'second-member');
   assert.equal(await firstPass.getValue(), 'late-update');
   assert.equal(store.entries.has(token), false);
-  // The current hosted build continues to use existing room membership after upgrade.
-  const hosted = boot(a);
-  await hosted.hostItem<string | null>(token, { fallback: null }).setValue('hosted-member');
-  assert.equal(store.entries.get(token), 'hosted-member');
-  assert.equal(await firstPass.getValue(), 'late-update');
 
   const pending = firstPass.setValue('before-switch');
   await first.changeHost(() => ({ origin: b, calls: false }));
@@ -128,14 +123,10 @@ test('credentials and room state are bound to the host where their context start
   assert.equal(first.hostRevision(), revision);
   assert.deepEqual(await first.pairingItem.getValue(), { origin: b, calls: true });
 
-  const revoked = loadRuntime<typeof import('../apps/extension/src/storage/host')>(
-    hostFile,
-    {
-      ...mocks,
-      'wxt/browser': { browser: { permissions: { contains: async () => false } } },
-    },
-    '',
-  );
+  const revoked = loadRuntime<typeof import('../apps/extension/src/storage/host')>(hostFile, {
+    ...mocks,
+    'wxt/browser': { browser: { permissions: { contains: async () => false } } },
+  });
   assert.equal(await revoked.loadHost(), null);
   assert.equal(await revoked.hostItem<string | null>(token, { fallback: null }).getValue(), null);
 });

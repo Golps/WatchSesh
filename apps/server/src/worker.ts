@@ -5,6 +5,9 @@ import { callPreflight, EXTENSION_ORIGIN, withCallCors } from './call-cors';
 import { log, type Env } from './sesh-room';
 import { accessDenied, accessEndpoint, admissionPolicy } from './access-http';
 import { communityCallsConfigured } from './community';
+import { accessControl } from './service-access';
+import { answerUnknownRoom } from './unknown-room';
+import { visitorKey } from './visitor';
 
 export { RealtimeBudget } from './realtime-budget';
 export { SeshRoom } from './sesh-room';
@@ -105,7 +108,7 @@ async function answer(request: Request, env: Env): Promise<Response> {
       onBeforeConnect: async (connect) => {
         const refused = await admitSocket(connect, url.origin, env);
         if (refused) return refused;
-        return protectedRequest(connect, env);
+        return protectedRequest(connect, code!, env);
       },
       // Only the extension's call page uses the call routes. Members prove who
       // they are with a bearer token, so a request without Origin is fine.
@@ -116,7 +119,7 @@ async function answer(request: Request, env: Env): Promise<Response> {
           log('call_refused', { why: 'rate_limited' });
           return callError(429, 'N03');
         }
-        return protectedRequest(call, env, true);
+        return protectedRequest(call, code!, env, true);
       },
     });
     const response = routed ?? new Response('Not found', { status: 404 });
@@ -186,17 +189,19 @@ function routeOf(path: string): string {
 }
 
 function clientAddress(request: Request): string {
-  return request.headers.get('CF-Connecting-IP') ?? 'unknown';
+  return visitorKey(request.headers.get('CF-Connecting-IP') ?? 'unknown');
 }
 
-/** Fail closed on new socket and call requests if the instance is paused. */
+/** Fail closed on new socket and call requests if the instance is paused or the room can't exist. */
 async function protectedRequest(
   request: Request,
+  code: string,
   env: Env,
   call = false,
 ): Promise<Request | Response> {
-  const policy = await admissionPolicy(env);
+  const { policy, known } = await accessControl(env).admits(code);
   if (policy.mode === 'maintenance') return accessDenied();
+  if (!known) return call ? callError(401, 'C09') : answerUnknownRoom();
   if (
     call &&
     !policy.callsEnabled &&

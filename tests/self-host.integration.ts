@@ -171,6 +171,15 @@ try {
   const unused = await connect(unknown);
   const unusedJoin = await unused.requests.send('join', { code: unknown, name: 'Guest' });
   assert.equal(unusedJoin.ok ? null : unusedJoin.code, 'J01');
+  const unusedTime = await unused.requests.send('time', undefined);
+  assert.ok(unusedTime.ok);
+  const unusedWatch = await unused.requests.send('watch', { code: unknown, name: 'Guest' });
+  assert.equal(unusedWatch.ok ? null : unusedWatch.code, 'J01');
+  assert.equal(
+    (await api('/parties/rooms/' + unknown + '/call/state', { method: 'PUT', body: 'null' }))
+      .status,
+    401,
+  );
   const wrongRoom = await unused.requests.send('create', { ...sesh, proof });
   assert.equal(wrongRoom.ok ? null : wrongRoom.code, 'J18');
   const foreign = await connect(code, other);

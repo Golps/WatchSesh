@@ -9,7 +9,6 @@
   import { rise, sink } from '../utils/motion';
   import ProfileCard from '../components/ProfileCard.svelte';
   import ProfileEditor from '../components/ProfileEditor.svelte';
-  import ErrorCode from '../components/ErrorCode.svelte';
   import LeaveDialog from '../components/LeaveDialog.svelte';
   import { sendMessage } from '../messaging';
   import type { SeshState } from '../sesh/state';
@@ -97,7 +96,7 @@
           <p class="full" role="status">All {playerLimit} spots are taken. The link still opens the website chat.</p>
         {/if}
         {#if copyError}
-          <p class="error rise" role="alert">{ERRORS.E03.message} <ErrorCode code="E03" /></p>
+          <p class="error rise" role="alert">{ERRORS.E03.message}</p>
         {/if}
       </section>
       <section aria-labelledby="members">
@@ -146,7 +145,7 @@
   </button>
   {#if confirmingLeave}<LeaveDialog onclose={() => (confirmingLeave = false)} />{/if}
   {#if failed}
-    <p class="error rise" role="alert">{failed.message} <ErrorCode code={failed.code} /></p>
+    <p class="error rise" role="alert">{failed.message}</p>
   {/if}
 </footer>
 

@@ -1,12 +1,6 @@
 import { storage } from 'wxt/utils/storage';
 import { hostItem } from './host';
-import {
-  cleanName,
-  friendlyName,
-  type Avatar,
-  type AvatarColor,
-  type BuildStamp,
-} from '@watchsesh/shared';
+import { cleanName, friendlyName, type Avatar, type AvatarColor } from '@watchsesh/shared';
 
 /** The name this browser joins seshes with; null until the person picks one. */
 export const savedName = hostItem<string | null>('local:name', { fallback: null });
@@ -50,16 +44,6 @@ export async function savePeopleVolume(
     levels: { ...(current?.code === code ? current.levels : {}), [memberId]: percent },
   });
 }
-
-/**
- * The newest build the connected site offers, from the last check, and the build a
- * reload was meant to pick up (to tell when the files weren't replaced yet).
- */
-export const updateCheck = hostItem<{
-  latest: BuildStamp | null;
-  checkedAt: number;
-  reloadedFor: string | null;
-}>('local:update-check', { fallback: { latest: null, checkedAt: 0, reloadedFor: null } });
 
 /**
  * What the sesh's player is waiting on, as last told to the room. Kept for the

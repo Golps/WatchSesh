@@ -5,7 +5,6 @@
   import { browser } from 'wxt/browser';
   import { toneFor } from '@watchsesh/shared';
   import ProfileAvatar from '../../components/ProfileAvatar.svelte';
-  import ErrorCode from '../../components/ErrorCode.svelte';
   import { ChevronLeft, ChevronRight, Mic, MicOff, Phone, Video, VideoOff, Volume2, Crown } from '@lucide/svelte';
   import VolumeSlider from '../../components/VolumeSlider.svelte';
   import { CALL_PAGE_SIZE } from '../../call/quality';
@@ -133,7 +132,7 @@
     <div class="ask">
       <p class="note">
         {#if call.error}
-          {call.error.message} <ErrorCode code={call.error.code} />
+          {call.error.message}
         {:else}
           WatchSesh needs your {withVideo ? 'microphone and camera' : 'microphone'} for the call.
         {/if}
@@ -145,7 +144,7 @@
     </div>
   {:else if call.status === 'unavailable'}
     <div class="ask">
-      <p class="note">{call.error?.message} {#if call.error}<ErrorCode code={call.error.code} />{/if}</p>
+      <p class="note">{call.error?.message}</p>
       <div class="ask-actions">
         <button type="button" class="quiet" onclick={() => call?.leave()}>Close</button>
       </div>
@@ -231,7 +230,7 @@
       </section>
     {/if}
       {#if call.error}
-        <p class="status error">{call.error.message} <ErrorCode code={call.error.code} />{#if call.error.code === 'C05'} <button type="button" class="permission-retry" onclick={() => call?.retryMicrophone()}>Retry microphone</button>{:else if call.error.code === 'C04'} <button type="button" class="permission-retry" onclick={() => openPermissionTab(true)}>Allow camera</button>{/if}</p>
+        <p class="status error">{call.error.message}{#if call.error.code === 'C05'} <button type="button" class="permission-retry" onclick={() => call?.retryMicrophone()}>Retry microphone</button>{:else if call.error.code === 'C04'} <button type="button" class="permission-retry" onclick={() => openPermissionTab(true)}>Allow camera</button>{/if}</p>
       {:else if call.videoPaused}
         <p class="status">Video paused to keep the movie smooth</p>
 

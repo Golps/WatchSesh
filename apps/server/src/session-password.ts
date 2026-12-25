@@ -1,3 +1,5 @@
+import { hex, sameHash } from './hash';
+
 /** Salted, deliberately slow verifier. The password never enters room views. */
 export type PasswordVerifier = { salt: string; hash: string };
 const encode = new TextEncoder();
@@ -10,7 +12,7 @@ async function derive(password: string, salt: string): Promise<string> {
     key,
     256,
   );
-  return Array.from(new Uint8Array(bits), (byte) => byte.toString(16).padStart(2, '0')).join('');
+  return hex(bits);
 }
 export async function protectSession(password: string): Promise<PasswordVerifier> {
   const salt = crypto.randomUUID();
@@ -20,9 +22,5 @@ export async function matchesPassword(
   password: string,
   verifier: PasswordVerifier,
 ): Promise<boolean> {
-  const hash = await derive(password, verifier.salt);
-  let different = 0;
-  for (let i = 0; i < hash.length; i++)
-    different |= hash.charCodeAt(i) ^ verifier.hash.charCodeAt(i);
-  return different === 0;
+  return sameHash(await derive(password, verifier.salt), verifier.hash);
 }

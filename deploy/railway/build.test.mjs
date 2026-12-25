@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { Readable } from 'node:stream';
 import test from 'node:test';
 import { checkHost, standalone } from './build.mjs';
-import { checkSettings, shutdownLimitMs } from './runtime/start.mjs';
+import { checkSettings, relayLog, safeLine, shutdownLimitMs } from './runtime/start.mjs';
 import { route } from './runtime/edge.mjs';
 
 test('the Railway page must carry the same revision and start local host setup', () => {
@@ -64,6 +65,30 @@ test('health probes get only readiness and missing public ingress headers fail c
   assert.deepEqual(route(probe, host, upstream), { probe: true });
   assert.equal(route({ ...probe, url: '/api/admin/access' }, host, upstream), null);
   assert.equal(route({ ...probe, headersDistinct: { host: [host] } }, host, upstream), null);
+});
+
+test('logs keep the reason and lose keys, room codes, tokens, links and addresses', () => {
+  const owner = 'fixture0123456789'.repeat(3);
+  assert.equal(
+    safeLine(
+      `disk I/O error SQLITE_FULL; url = http://127.0.0.1:80/parties/rooms/QA234DEFGH room QA234DEFGH ` +
+        `Bearer abc ${owner} 192.0.2.1 2001:db8::1 6f1f0c1e-7a4e-4a57-9d3c-0123456789ab ${'ab'.repeat(32)}`,
+      owner,
+    ),
+    'disk I/O error SQLITE_FULL; url = [url] room [room] [key] [key] [address] [address] [id] [id]',
+  );
+  assert.equal(
+    safeLine('worker.c++:2491: info: 12:30:05 ok'),
+    'worker.c++:2491: info: 12:30:05 ok',
+  );
+});
+
+test('a server that repeats itself cannot flood the log', async () => {
+  const written = [];
+  const stream = Readable.from(['same\n'.repeat(500)]);
+  relayLog(stream, '', (line) => written.push(line));
+  await new Promise((resolve) => stream.once('close', () => setImmediate(resolve)));
+  assert.equal(written.length, 61);
 });
 
 const spec = JSON.parse(readFileSync(new URL('./template-spec.json', import.meta.url), 'utf8'));

@@ -14,26 +14,23 @@ import { loadHost, pairingItem } from '../storage/host';
 import { sendMessage } from '../messaging';
 import { watchRailwayDashboard } from '../utils/railway-dashboard';
 
-// Hosted editions have a static bridge. Community editions register it only
-// for an explicitly paired host. Match patterns can span ports, so compare origins too.
+// The background registers this bridge only for an explicitly paired host. Match patterns can span ports, so compare origins too.
 export default defineContentScript({
-  registration: __SITE_ORIGIN__ ? 'manifest' : 'runtime',
-  matches: __SITE_ORIGIN__ ? [`${__SITE_ORIGIN__}/*`] : [],
+  registration: 'runtime',
+  matches: [],
   runAt: 'document_start',
   async main(ctx) {
-    const origin = __SITE_ORIGIN__ || (await loadHost())?.origin;
+    const origin = (await loadHost())?.origin;
     if (!origin || window !== window.top || window.location.origin !== origin) return;
-    if (!__SITE_ORIGIN__) {
-      ctx.onInvalidated(
-        pairingItem.watch((next) => {
-          if (next?.origin !== origin) ctx.abort();
-        }),
-      );
-      const ready = await sendMessage('site:command', { do: 'status' }).catch(() => null);
-      if (!ready?.ok || ctx.isInvalid) return;
-      recoverInvite(ctx);
-      watchRailwayDashboard(ctx);
-    }
+    ctx.onInvalidated(
+      pairingItem.watch((next) => {
+        if (next?.origin !== origin) ctx.abort();
+      }),
+    );
+    const ready = await sendMessage('site:command', { do: 'status' }).catch(() => null);
+    if (!ready?.ok || ctx.isInvalid) return;
+    recoverInvite(ctx);
+    watchRailwayDashboard(ctx);
     ctx.addEventListener(window, 'message', async (event: MessageEvent) => {
       if (event.source !== window || event.origin !== origin) return;
       const { source, id, command } = (event.data ?? {}) as Record<string, unknown>;
