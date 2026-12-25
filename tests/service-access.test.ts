@@ -24,9 +24,10 @@ test('only supported owner operations are accepted', () => {
     assert.equal(shared.communityAdminSchema.safeParse(data).success, false);
 });
 
-test('room grants are instance- and room-scoped, one-use, bounded and expire', async (t) => {
-  t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
-  type Control = import('../apps/server/src/service-access').ServiceAccess;
+type Control = import('../apps/server/src/service-access').ServiceAccess;
+
+/** One server's control plane over in-memory storage. */
+function instance(data = new Map<string, unknown>()): Control {
   class DurableObject {
     constructor(
       readonly ctx: unknown,
@@ -39,16 +40,60 @@ test('room grants are instance- and room-scoped, one-use, bounded and expire', a
     'cloudflare:workers': { DurableObject },
     '@watchsesh/shared': shared,
   });
-  function instance() {
-    const data = new Map<string, unknown>();
-    const storage = {
-      get: async (key: string) => data.get(key),
-      put: async (key: string, val: unknown) => void data.set(key, val),
-      delete: async (key: string) => data.delete(key),
-      transaction: async (fn: (tx: object) => unknown) => fn(storage),
-    };
-    return new ServiceAccess({ storage, waitUntil() {} }, {});
-  }
+  const storage = {
+    get: async (key: string) => data.get(key),
+    put: async (key: string, val: unknown) => void data.set(key, val),
+    delete: async (keys: string | string[]) => [keys].flat().map((key) => data.delete(key)),
+    list: async ({ prefix }: { prefix: string }) =>
+      new Map([...data].filter(([key]) => key.startsWith(prefix))),
+    transaction: async (fn: (tx: object) => unknown) => fn(storage),
+  };
+  return new ServiceAccess({ storage, waitUntil() {} }, {});
+}
+
+test('only codes the owner was given are known, until their room must have closed', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
+  const data = new Map<string, unknown>();
+  const host = instance(data);
+  const known = async (code: string) => (await host.admits(code)).known;
+  assert.equal(await known(shared.newSeshCode()), false);
+  const grant = await host.issueRoomGrant();
+  assert.ok('proof' in grant && grant.proof);
+  assert.equal(await known(grant.code), true);
+  assert.equal(await host.consumeRoomGrant(grant.code, grant.proof), null);
+  t.mock.timers.tick(shared.LIFETIME - 1);
+  assert.equal(await known(grant.code), true);
+  t.mock.timers.tick(1);
+  assert.equal(await known(grant.code), false);
+  // An unused code is forgotten with its grant.
+  const unused = await host.issueRoomGrant();
+  assert.ok('proof' in unused && unused.proof);
+  t.mock.timers.tick(120_000);
+  assert.equal(await known(unused.code), false);
+  // The next room clears what expired.
+  const next = await host.issueRoomGrant();
+  assert.ok('proof' in next && next.proof);
+  await host.consumeRoomGrant(next.code, next.proof);
+  assert.deepEqual(
+    [...data.keys()].filter((key) => key.startsWith('opened:')),
+    ['opened:' + next.code],
+  );
+});
+
+test('rooms opened before an update stay reachable for as long as they can last', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
+  // Written by the previous version, whose entry for a quiet room runs out first.
+  const data = new Map<string, unknown>([['rooms', { QA234DEFGH: Date.now() - 1 }]]);
+  const host = instance(data);
+  assert.equal((await host.admits('QA234DEFGH')).known, true);
+  t.mock.timers.tick(shared.LIFETIME - 1);
+  assert.equal((await host.admits('QA234DEFGH')).known, true);
+  t.mock.timers.tick(1);
+  assert.equal((await host.admits('QA234DEFGH')).known, false);
+});
+
+test('room grants are instance- and room-scoped, one-use, bounded and expire', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
   const host = instance();
   const other = instance();
   const create = async () => {

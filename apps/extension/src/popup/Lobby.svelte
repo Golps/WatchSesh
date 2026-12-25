@@ -23,9 +23,8 @@
     toUserError,
     type UserError,
   } from '@watchsesh/shared';
-  import ErrorCode from '../components/ErrorCode.svelte';
   import PasswordInput from '../components/PasswordInput.svelte';
-  import { communityBuild, hostOrigin } from '../storage/host';
+  import { hostOrigin } from '../storage/host';
   import { pairingUrl } from '../storage/host-policy';
   import { sendMessage } from '../messaging';
   import type { Rejoin } from '../sesh/state';
@@ -54,7 +53,7 @@
   onMount(() => { if (!rejoinButton) inviteField?.focus(); });
 
   const parsedLink = $derived(pairingUrl(invite, __PAIR_LOOPBACK__));
-  const otherHost = $derived(communityBuild && parsedLink && parsedLink.origin !== hostOrigin());
+  const otherHost = $derived(parsedLink && parsedLink.origin !== hostOrigin());
   const code = $derived(otherHost || (/[/:?#]/.test(invite) && !parsedLink) ? null : readSeshCode(invite));
   const problem = $derived(
     !tried || otherHost ? null
@@ -124,7 +123,7 @@
         <strong>{showTitle(rejoin.title, 'your sesh', rejoin.service)}</strong>.
       </p>
       {#if failed?.action === 'rejoin'}
-        <p class="error rise" role="alert">{failed.error.message} <ErrorCode code={failed.error.code} /></p>
+        <p class="error rise" role="alert">{failed.error.message}</p>
       {/if}
       <button
         type="button"
@@ -192,7 +191,7 @@
         {#if problem}
           {problem}
         {:else if failed?.action === 'join'}
-          {failed.error.message} <ErrorCode code={failed.error.code} />
+          {failed.error.message}
         {/if}
       </p>
       {#if !otherHost}
@@ -214,7 +213,7 @@
     {:else if canStart}
       <p class="lede">Hosting <strong>{showTitle(tab.title, 'this video', tab.service)}</strong>?</p>
       {#if failed?.action === 'start'}
-        <p class="error rise" role="alert">{failed.error.message} <ErrorCode code={failed.error.code} /></p>
+        <p class="error rise" role="alert">{failed.error.message}</p>
       {/if}
       <button type="button" class="button raised" disabled={busy !== null} onclick={hostVideo}>
         {busy === 'start' ? 'Opening…' : 'Open host controls'}

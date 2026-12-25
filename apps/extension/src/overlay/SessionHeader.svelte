@@ -7,7 +7,6 @@
   import HostSettings from '../components/HostSettings.svelte';
   import Switch from '../components/Switch.svelte';
   import VolumeSlider from '../components/VolumeSlider.svelte';
-  import ErrorCodeTag from '../components/ErrorCode.svelte';
   import LeaveDialog from '../components/LeaveDialog.svelte';
   import { hostOrigin } from '../storage/host';
   import { noticeSounds } from '../storage/settings';
@@ -146,7 +145,7 @@
         {#if copied}<Check size={16} aria-hidden="true" />{:else}<Copy size={16} aria-hidden="true" />{/if}
         <span aria-live="polite">{copied ? 'Link copied' : 'Copy invite link'}</span>
       </button>
-      {#if error}<p role="alert">{error.message} <ErrorCodeTag code={error.code} /></p>{/if}
+      {#if error}<p role="alert">{error.message}</p>{/if}
     {:else}
       <div class="settings-body">
         <fieldset class="appearance">

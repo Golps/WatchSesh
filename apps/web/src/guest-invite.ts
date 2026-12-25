@@ -3,8 +3,7 @@ import { addReveal, concealPassword } from './reveal';
 
 // Only the official Worker uses this guest interface. An independent deployment
 // running the very same community build keeps its website lobby.
-export const extensionGuests =
-  __COMMUNITY__ && !__STATIC_SITE__ && location.origin === 'https://watchsesh.com';
+export const extensionGuests = !__STATIC_SITE__ && location.origin === 'https://watchsesh.com';
 
 export function hasRoom(): boolean {
   return (

@@ -11,7 +11,7 @@ import {
   type SiteCommand,
 } from '@watchsesh/shared';
 import { onMessage } from '../messaging';
-import { communityBuild, hostRevision, loadHost, removeRetiredSettings } from '../storage/host';
+import { hostRevision, loadHost, removeRetiredSettings } from '../storage/host';
 import { configurePairing } from '../storage/pairing';
 import { appendActivity } from '../sesh/chat-log';
 import { Sesh } from '../sesh/sesh';
@@ -33,9 +33,9 @@ const SESH_TAB_PORT = 'sesh-tab';
 
 export default defineBackground(() => {
   const sesh = new Sesh();
-  if (communityBuild) configurePairing(sesh);
+  configurePairing(sesh);
   sesh.tab.listen();
-  reloadTabsOnInstall();
+  reloadTabOnUpdate();
   listenToWatchPages(sesh);
   listenToPopupAndChat(sesh);
   listenToWebsite(sesh);
@@ -71,29 +71,18 @@ function notice(code: Parameters<typeof withNotice>[1]): Promise<void> {
 }
 
 /**
- * Pages loaded before an install or an update can't reach this version of the
- * extension. Someone who opened an invite before installing still has it
- * open; reloading it lets it join the sesh by itself. After an update, the
+ * Pages loaded before an update can't reach this version of the extension. The
  * sesh's own tab is reloaded so it keeps playing in sync with the room. Other
  * open tabs are left alone; the popup offers to reload them when needed.
  */
-function reloadTabsOnInstall(): void {
+function reloadTabOnUpdate(): void {
   browser.runtime.onInstalled.addListener(async ({ reason }) => {
-    if (reason === 'install') {
-      const host = await loadHost();
-      if (!host || communityBuild) return;
-      for (const tab of await browser.tabs.query({ url: `${host.origin}/*` })) {
-        if (tab.id !== undefined && tab.url && /[#&]room=/.test(new URL(tab.url).hash)) {
-          await browser.tabs.reload(tab.id).catch(() => undefined);
-        }
-      }
-    } else if (reason === 'update') {
-      await removeRetiredSettings();
-      const { tabId, membership } = await readSesh();
-      if (membership && tabId !== null) {
-        await browser.tabs.reload(tabId).catch(() => undefined);
-        await appendActivity(membership.code, ['WatchSesh updated, so this tab reloaded']);
-      }
+    if (reason !== 'update') return;
+    await removeRetiredSettings();
+    const { tabId, membership } = await readSesh();
+    if (membership && tabId !== null) {
+      await browser.tabs.reload(tabId).catch(() => undefined);
+      await appendActivity(membership.code, ['WatchSesh updated, so this tab reloaded']);
     }
   });
 }

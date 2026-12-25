@@ -3,32 +3,13 @@ import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { bundledLicenses } from '../../scripts/bundled-licenses';
 import { SERVICE_PAGES } from '@watchsesh/shared';
-import { buildStamp } from '../../scripts/build-stamp.mjs';
-
-// Production community installs pair at runtime. Hosted releases explicitly pin their server.
-function siteOrigin(): string {
-  const edition = process.env['WATCHSESH_EDITION'] ?? 'community';
-  if (edition === 'community') return '';
-  if (edition !== 'hosted') throw new Error('Unknown WATCHSESH_EDITION.');
-  const raw = process.env['SITE_URL']?.trim();
-  if (!raw) throw new Error('A hosted build requires SITE_URL.');
-  const url = new URL(/^https?:\/\//.test(raw) ? raw : `https://${raw}`);
-  const local = /^(localhost|127\.0\.0\.1)$/.test(url.hostname);
-  if (
-    url.username ||
-    url.password ||
-    (url.protocol !== 'https:' && !(local && url.protocol === 'http:'))
-  )
-    throw new Error('SITE_URL must be a secure origin.');
-  return url.origin;
-}
 
 export default defineConfig({
   srcDir: 'src',
   modules: ['@wxt-dev/module-svelte'],
   hooks: {
     // Keep the old call modules typechecked for compatibility work, but don't
-    // package their pages or device access in any browser or edition.
+    // package their pages or device access in any browser.
     'entrypoints:resolved'(_wxt, entries) {
       for (const entry of entries) {
         if (entry.name === 'call' || entry.name === 'call-permission') entry.skipped = true;
@@ -45,20 +26,15 @@ export default defineConfig({
   },
   vite: () => ({
     define: {
-      __SITE_ORIGIN__: JSON.stringify(siteOrigin()),
-      __BUILD__: JSON.stringify(buildStamp()),
       __PAIR_LOOPBACK__: JSON.stringify(process.env['WATCHSESH_TEST_LOOPBACK'] === '1'),
     },
   }),
   manifest: (env) => {
-    const origin = siteOrigin();
-    const site = origin ? new URL(origin) : null;
-    const sockets = site ? `${site.protocol === 'https:' ? 'wss' : 'ws'}://${site.host}` : null;
-    const local = !site && process.env['WATCHSESH_TEST_LOOPBACK'] === '1';
-    const connect = site
-      ? `${origin} ${sockets}`
-      : 'https: wss:' +
-        (local ? ' http://localhost:* http://127.0.0.1:* ws://localhost:* ws://127.0.0.1:*' : '');
+    // The host is chosen after installing, so its address can't be named here.
+    const local = process.env['WATCHSESH_TEST_LOOPBACK'] === '1';
+    const connect =
+      'https: wss:' +
+      (local ? ' http://localhost:* http://127.0.0.1:* ws://localhost:* ws://127.0.0.1:*' : '');
     const optionalHosts = [
       'https://*/*',
       ...(local ? ['http://localhost/*', 'http://127.0.0.1/*'] : []),
@@ -75,29 +51,22 @@ export default defineConfig({
         64: '/64.png',
         128: '/128.png',
       },
-      permissions: [
-        'storage',
-        'tabs',
-        'clipboardWrite',
-        'alarms',
-        ...(!site ? ['scripting' as const] : []),
-      ],
+      permissions: ['storage', 'tabs', 'clipboardWrite', 'alarms', 'scripting'],
       minimum_chrome_version: env.browser === 'chrome' ? '120' : undefined,
       browser_specific_settings:
         env.browser === 'firefox'
           ? {
               gecko: {
-                id: site ? 'extension@watchsesh.com' : 'community@watchsesh.com',
+                id: 'community@watchsesh.com',
                 strict_min_version: '128.0',
                 data_collection_permissions: { required: ['browsingActivity', 'websiteContent'] },
               },
             }
           : undefined,
-      host_permissions: [...SERVICE_PAGES, ...(site ? [`${origin}/*`] : [])],
-      ...(!site &&
-        (env.manifestVersion === 2
-          ? { optional_permissions: optionalHosts }
-          : { optional_host_permissions: optionalHosts })),
+      host_permissions: SERVICE_PAGES,
+      ...(env.manifestVersion === 2
+        ? { optional_permissions: optionalHosts }
+        : { optional_host_permissions: optionalHosts }),
       content_security_policy: {
         extension_pages: `script-src 'self'; object-src 'self'; connect-src 'self' ${connect}`,
       },

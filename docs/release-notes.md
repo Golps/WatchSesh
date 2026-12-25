@@ -1,3 +1,10 @@
+# WatchSesh 1.7.2 · A sturdier server for hosts
+
+- The server answers a room code it never gave out without opening a room. People joining see the same message as before. Rooms that are open during the update keep working.
+- Connection limits count a home network once, also over IPv6.
+- A Railway site writes the reason to its log when the server fails or can’t start. Room codes, links, addresses and keys are left out.
+- We recommend this update to everyone who hosts a site. Invites, playback and permissions are the same as in 1.7.1, so there is no need to update a ZIP installation from 1.7.1.
+
 # WatchSesh 1.7.1 · A tidier homepage
 
 - The [homepage](https://watchsesh.com/) has one quiet row of streaming logos. Pick a service further down to see what your group needs for it.

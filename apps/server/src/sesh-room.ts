@@ -8,6 +8,7 @@ import {
 } from './call-retirement';
 import { Server, type Connection } from 'partyserver';
 import { CallLiveness } from './call-liveness';
+import { sha256 } from './hash';
 import { ACCESS_CHANGED_PATH, accessControl, type AccessEnv } from './service-access';
 import { PRIVATE_POLICY, type ServicePolicy } from '@watchsesh/shared';
 import { protectSession, matchesPassword, type PasswordVerifier } from './session-password';
@@ -1094,11 +1095,6 @@ export class SeshRoom extends Server<Env> {
 
 function reply(connection: Connection<Seat>, re: number, answer: Answer): void {
   connection.send(JSON.stringify({ re, ...answer }));
-}
-
-export async function sha256(text: string): Promise<string> {
-  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
-  return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, '0')).join('');
 }
 
 /** What members would see change between two rooms: nothing, only playback, or more. */

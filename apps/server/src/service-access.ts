@@ -1,6 +1,7 @@
 import { DurableObject } from 'cloudflare:workers';
 import { communityPolicy, type CommunityEnv } from './community';
-import { newSeshCode, servicePolicySchema, type ServicePolicy } from '@watchsesh/shared';
+import { sameHash, sha256 } from './hash';
+import { LIFETIME, newSeshCode, servicePolicySchema, type ServicePolicy } from '@watchsesh/shared';
 
 export interface AccessEnv extends CommunityEnv {
   SERVICE_ACCESS: DurableObjectNamespace<ServiceAccess>;
@@ -26,12 +27,49 @@ const ROOMS_KEPT = 2_000;
 // One change tells at most this many rooms (a request may only make so many
 // calls); any others notice at their next routine check.
 const ROOMS_TOLD = 40;
+// Until when each opened room can still exist, one entry per code.
+const OPENED = 'opened:';
+// Since when opened rooms are written down. Zero when no room is older than that.
+const OPENED_SINCE = 'opened-since';
 
 /** Small control-plane state; room events and media never pass through this object. */
 export class ServiceAccess extends DurableObject<AccessEnv> {
   async policy(): Promise<ServicePolicy> {
     const stored = await this.ctx.storage.get<ServicePolicy>(POLICY);
     return communityPolicy(this.env, stored);
+  }
+
+  /**
+   * The policy for a new connection, and whether `code` can be a room at all.
+   * Codes nobody was given are refused before a room object wakes.
+   */
+  async admits(code: string): Promise<{ policy: ServicePolicy; known: boolean }> {
+    const now = Date.now();
+    const { storage } = this.ctx;
+    const [policy, opened, grants, rooms] = await Promise.all([
+      this.policy(),
+      storage.get<number>(OPENED + code),
+      storage.get<RoomGrant[]>(GRANTS),
+      storage.get<Record<string, number>>(ROOMS),
+    ]);
+    const known =
+      (opened ?? 0) > now ||
+      !!grants?.some((grant) => grant.code === code && grant.until > now) ||
+      (rooms?.[code] ?? 0) > now ||
+      // A room opened before this version wrote codes down may still be going.
+      now < (await this.#openedSince(storage, now)) + LIFETIME;
+    return { policy, known };
+  }
+
+  async #openedSince(
+    storage: DurableObjectStorage | DurableObjectTransaction,
+    now: number,
+  ): Promise<number> {
+    const saved = await storage.get<number>(OPENED_SINCE);
+    if (saved !== undefined) return saved;
+    const since = (await storage.get(ROOMS)) === undefined ? 0 : now;
+    await storage.put(OPENED_SINCE, since);
+    return since;
   }
 
   /** Only a live room registers for immediate policy changes. */
@@ -44,7 +82,7 @@ export class ServiceAccess extends DurableObject<AccessEnv> {
   async issueRoomGrant() {
     const code = newSeshCode();
     const proof = crypto.randomUUID();
-    const hash = await passHash(proof);
+    const hash = await sha256(proof);
     return this.ctx.storage.transaction(async (txn) => {
       const policy = communityPolicy(this.env, await txn.get<ServicePolicy>(POLICY));
       if (policy.mode === 'maintenance') return { error: 'J19' } as const;
@@ -59,7 +97,7 @@ export class ServiceAccess extends DurableObject<AccessEnv> {
   /** A proof is consumed once, for the assigned room, by this instance alone. */
   async consumeRoomGrant(code: string, proof: string): Promise<'J18' | 'J19' | null> {
     if (!/^[a-f0-9-]{36}$/.test(proof)) return 'J18';
-    const hash = await passHash(proof);
+    const hash = await sha256(proof);
     return this.ctx.storage.transaction(async (txn) => {
       const policy = communityPolicy(this.env, await txn.get<ServicePolicy>(POLICY));
       if (policy.mode === 'maintenance') return 'J19';
@@ -70,6 +108,10 @@ export class ServiceAccess extends DurableObject<AccessEnv> {
         GRANTS,
         pending.filter((g) => g.hash !== hash && g.until > now),
       );
+      await this.#openedSince(txn, now);
+      const over = [...(await txn.list<number>({ prefix: OPENED }))].filter(([, t]) => t <= now);
+      if (over.length) await txn.delete(over.slice(0, 128).map(([key]) => key));
+      await txn.put(OPENED + code, now + LIFETIME);
       return null;
     });
   }
@@ -143,18 +185,10 @@ export function accessControl(env: AccessEnv): DurableObjectStub<ServiceAccess> 
   return env.SERVICE_ACCESS.getByName('service');
 }
 
-export async function passHash(pass: string): Promise<string> {
-  const bytes = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(pass));
-  return [...new Uint8Array(bytes)].map((byte) => byte.toString(16).padStart(2, '0')).join('');
-}
-
 export async function adminMatches(
   candidate: string | null,
   expected: string | undefined,
 ): Promise<boolean> {
   if (!candidate || candidate.length > 256 || !expected || expected.length < 32) return false;
-  const [left, right] = await Promise.all([passHash(candidate), passHash(expected)]);
-  let different = 0;
-  for (let i = 0; i < left.length; i++) different |= left.charCodeAt(i) ^ right.charCodeAt(i);
-  return different === 0;
+  return sameHash(await sha256(candidate), await sha256(expected));
 }

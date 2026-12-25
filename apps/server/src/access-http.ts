@@ -114,10 +114,7 @@ export async function accessEndpoint(request: Request, env: AccessEnv): Promise<
       return new Response('Instance is in maintenance', { status: 409, headers: noStore });
     return Response.json(policy, { headers: noStore });
   }
-  if (
-    command.policy.mode === 'public' ||
-    (command.policy.callsEnabled && !communityCallsConfigured(env))
-  )
+  if (command.policy.callsEnabled && !communityCallsConfigured(env))
     return new Response('Unsupported instance policy', { status: 400, headers: noStore });
   return Response.json(await control.configure(command.policy), { headers: noStore });
 }

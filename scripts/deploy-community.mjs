@@ -1,8 +1,7 @@
 import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 
-// Both editions use the same assets directory. A previous private build must
-// never become the website or extension download of a new community instance.
+// Only a complete build may become the website and downloads of an instance.
 let stamp;
 try {
   stamp = JSON.parse(

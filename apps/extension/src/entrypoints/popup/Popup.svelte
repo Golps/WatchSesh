@@ -5,12 +5,11 @@
   import { sendMessage } from '../../messaging';
   import { useSavedName, useSesh } from '../../storage/extension-state.svelte';
   import HostPicker from '../../popup/HostPicker.svelte';
-  import { communityBuild, loadHost } from '../../storage/host';
+  import { loadHost } from '../../storage/host';
   import { pairingUrl } from '../../storage/host-policy';
   import Lobby, { type ActiveTab } from '../../popup/Lobby.svelte';
   import InSesh from '../../popup/InSesh.svelte';
   import Notice from '../../popup/Notice.svelte';
-  import BuildStatus from '../../components/BuildStatus.svelte';
 
   const sesh = useSesh();
   const savedName = useSavedName();
@@ -33,7 +32,7 @@
         if (active?.id === undefined) throw new Error('No active tab');
         host = (await loadHost())?.origin ?? null;
         const page = servicePage(active.url);
-        if (communityBuild && active.url && !page) {
+        if (active.url && !page) {
           const address = pairingUrl(active.url, __PAIR_LOOPBACK__);
           if (address) {
             candidate = address.href;
@@ -65,7 +64,7 @@
   {:else if !tab || !sesh.loaded || !savedName.loaded}
     <div class="skeleton" aria-hidden="true"><span></span><span></span><span></span></div>
   {:else}
-    {#if communityBuild && (!host || (changeHost && !now.membership))}
+    {#if !host || (changeHost && !now.membership)}
       <HostPicker initial={candidate} tabId={tab.id} oncancel={host ? ()=>{changeHost=false;} : undefined} />
     {:else if now.membership}
       <InSesh sesh={now} />
@@ -82,9 +81,7 @@
         {/if}
       </div>
     {/if}
-    {#if communityBuild}
-      {#if host && !changeHost && !now.membership}<button type="button" class="quiet host-switch" onclick={()=>{changeHost=true;}}>Change host · {new URL(host).host}</button>{/if}
-    {:else}<BuildStatus />{/if}
+    {#if host && !changeHost && !now.membership}<button type="button" class="quiet host-switch" onclick={()=>{changeHost=true;}}>Change host · {new URL(host).host}</button>{/if}
   {/if}
 </div>
 
