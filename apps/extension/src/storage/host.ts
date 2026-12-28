@@ -24,6 +24,10 @@ let loading: Promise<PairedHost | null> | undefined;
 const listeners = new Set<() => void>();
 let revision = 0;
 export const hostRevision = () => revision;
+export function onHostChange(listener: () => void): () => void {
+  listeners.add(listener);
+  return () => listeners.delete(listener);
+}
 
 /** Only the background switches in place, under the session's idle lock. */
 function activateHost(host: PairedHost | null): void {
@@ -129,10 +133,10 @@ export function hostItem<T>(key: Key, options: { fallback: T }) {
           .catch(() => undefined);
       };
       bind();
-      listeners.add(bind);
+      const unwatchHost = onHostChange(bind);
       return () => {
         generation++;
-        listeners.delete(bind);
+        unwatchHost();
         unsubscribe?.();
       };
     },

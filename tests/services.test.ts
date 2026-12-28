@@ -1,8 +1,27 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { SERVICES, servicePage, type ServiceId } from '../packages/shared/src/index';
+import {
+  SERVICE_PAGES,
+  SERVICES,
+  serviceIdSchema,
+  servicePage,
+  type ServiceId,
+} from '../packages/shared/src/index';
 import { isSeekGesture } from '../apps/extension/src/player/seek-gesture';
 import { PLAYERS } from '../apps/extension/src/player/players';
+
+test('the extension and room protocol use the same ordered service catalog', () => {
+  const services = Object.values(SERVICES);
+  assert.deepEqual(
+    serviceIdSchema.options,
+    services.map((service) => service.id),
+  );
+  assert.deepEqual(
+    SERVICE_PAGES,
+    services.flatMap((service) => service.pages),
+  );
+  assert.ok(!serviceIdSchema.safeParse('unknown').success);
+});
 
 // Each subscription service: a watch page it plays, the media id read from
 // it, and pages of the same site that play nothing.

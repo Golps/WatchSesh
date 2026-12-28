@@ -11,7 +11,7 @@ import {
   type SiteCommand,
 } from '@watchsesh/shared';
 import { onMessage } from '../messaging';
-import { hostRevision, loadHost, removeRetiredSettings } from '../storage/host';
+import { hostRevision, loadHost, onHostChange, removeRetiredSettings } from '../storage/host';
 import { configurePairing } from '../storage/pairing';
 import { appendActivity } from '../sesh/chat-log';
 import { Sesh } from '../sesh/sesh';
@@ -40,7 +40,6 @@ export default defineBackground(() => {
   listenToWatchPages(sesh);
   listenToPopupAndChat(sesh);
   listenToWebsite(sesh);
-  setInterval(() => void sesh.pulse().catch(() => undefined), HEARTBEAT_EVERY);
   keepAwakeInSesh(sesh);
   void sesh.resume().catch((error: unknown) => notice(toUserError(error, 'S01').code));
 });
@@ -54,12 +53,53 @@ async function planPulseAlarm(inSesh: boolean): Promise<void> {
 }
 
 function keepAwakeInSesh(sesh: Sesh): void {
-  seshState.watch((state) => void planPulseAlarm(state.membership !== null).catch(() => undefined));
-  void readSesh()
-    .then((state) => planPulseAlarm(state.membership !== null))
-    .catch(() => undefined);
+  // Even an idle pulse reads extension storage, resetting Chrome's idle timer.
+  // A saved seat needs pulses while offline too, even without an open socket.
+  const pulse = () => void sesh.pulse().catch(() => undefined);
+  let timer: ReturnType<typeof setInterval> | undefined;
+  let planned: boolean | undefined;
+  let alarms = Promise.resolve();
+  const schedule = (inSesh: boolean) => {
+    if (planned === inSesh) return;
+    planned = inSesh;
+    if (inSesh) timer ??= setInterval(pulse, HEARTBEAT_EVERY);
+    else {
+      clearInterval(timer);
+      timer = undefined;
+    }
+    // A quick leave can follow a join before the alarm has been created.
+    alarms = alarms
+      .then(() => planPulseAlarm(inSesh))
+      .catch(() => {
+        if (planned === inSesh) planned = undefined;
+      });
+  };
+
+  // Switching hosts can reveal a stored membership without a storage change.
+  // A later switch or membership event wins over an outstanding read.
+  let revision = 0;
+  const refresh = () => {
+    const check = ++revision;
+    void readSesh()
+      .then(({ membership }) => {
+        if (check === revision) schedule(membership !== null);
+      })
+      .catch(() => {
+        setTimeout(() => {
+          if (check === revision) refresh();
+        }, HEARTBEAT_EVERY);
+      });
+  };
+  seshState.watch(({ membership }) => {
+    revision++;
+    schedule(membership !== null);
+  });
+  onHostChange(refresh);
+  refresh();
   browser.alarms.onAlarm.addListener((alarm) => {
-    if (alarm.name === PULSE_ALARM) void sesh.pulse().catch(() => undefined);
+    if (alarm.name !== PULSE_ALARM) return;
+    if (planned === undefined) refresh();
+    else if (planned) pulse();
   });
   // Nothing is said over the port; being open is its whole job.
   browser.runtime.onConnect.addListener((port) => {

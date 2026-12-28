@@ -258,6 +258,7 @@ export class Sesh {
   }
 
   async #leaveWhenBack(link: RoomLink, membership: Membership): Promise<void> {
+    const revision = hostRevision();
     try {
       const until = Date.now() + RECONNECT_GRACE;
       while (!link.open && Date.now() < until) {
@@ -265,6 +266,17 @@ export class Sesh {
         // Only an open timeout may recover. A terminal close resolves immediately;
         // retrying it would monopolize the event loop until the grace period ends.
         if (!opened.ok && opened.code !== 'N01') return;
+        if (opened.ok && !this.#link) continue;
+        // The regular heartbeat stopped on Leave. Rechecking storage during
+        // this bounded retry keeps the worker awake and lets a reclaimed seat win.
+        const current = (await readSesh().catch(() => null))?.membership;
+        if (
+          this.#link &&
+          revision === hostRevision() &&
+          current?.code === membership.code &&
+          current.memberId === membership.memberId
+        )
+          return;
       }
       if (link.open) {
         const name = (await savedName.getValue()) ?? '';
