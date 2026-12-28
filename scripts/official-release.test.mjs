@@ -12,6 +12,7 @@ import {
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import test from 'node:test';
+import { strToU8, zipSync } from 'fflate';
 import { deploymentLink } from '../apps/web/src/railway-setup.ts';
 import { releaseInfo } from '../deploy/railway/build.mjs';
 import { hashes } from '../deploy/railway/runtime/verify.mjs';
@@ -240,7 +241,26 @@ test('a website-only release keeps the released downloads and refuses extension 
   };
   const site = 'dist/official/site/';
   const output = 'apps/web/dist';
+  const version = '1.7.2';
+  let builds = 0;
+  const archives = Object.fromEntries(
+    ['chrome', 'firefox', 'safari'].map((browser) => [
+      browser,
+      zipSync({
+        'manifest.json': strToU8(
+          JSON.stringify({
+            version,
+            manifest_version: browser === 'chrome' ? 3 : 2,
+            ...(browser === 'firefox' && {
+              browser_specific_settings: { gecko: { id: 'fixture@example.invalid' } },
+            }),
+          }),
+        ),
+      }),
+    ]),
+  );
   const build = (env) => {
+    builds++;
     assert.equal(env.WATCHSESH_PUBLIC_SITE_URL, origin);
     write(
       site + 'host.html',
@@ -259,15 +279,15 @@ test('a website-only release keeps the released downloads and refuses extension 
     git('init', '-q');
     write('.gitignore', 'dist/\napps/web/public/downloads/\n');
     write('package.json', JSON.stringify({ scripts: {}, devDependencies: { a: '1' } }));
-    write('apps/extension/package.json', JSON.stringify({ version: '1.7.2' }));
+    write('apps/extension/package.json', JSON.stringify({ version }));
     write('apps/server/worker.ts', 'server');
     write('apps/web/index.html', 'old look');
     write('deploy/railway/build.mjs', '');
     const { stamp } = commit('Application');
     const released = 'deploy/railway/dist/payload/site/downloads/';
     write(released + 'build.json', JSON.stringify(stamp));
-    for (const browser of ['chrome', 'firefox', 'safari'])
-      write(released + 'watchsesh-' + browser + '.zip', browser);
+    for (const [browser, archive] of Object.entries(archives))
+      write(released + 'watchsesh-' + browser + '.zip', archive);
     commit('Publish');
     write('apps/web/index.html', 'new look');
     write('package.json', JSON.stringify({ scripts: { b: 'b' }, devDependencies: { a: '1' } }));
@@ -292,13 +312,22 @@ test('a website-only release keeps the released downloads and refuses extension 
     clean();
     await prepareWebsite(fetchFixture(website.commit), build);
     assert.equal(file(output + '/index.html'), 'new look');
-    assert.equal(file(output + '/downloads/watchsesh-chrome.zip'), 'chrome');
+    for (const [browser, archive] of Object.entries(archives)) {
+      const path = join(output, 'downloads', `watchsesh-${browser}.zip`);
+      assert.deepEqual(readFileSync(path), Buffer.from(archive));
+    }
     await checkWebsite(fetchFixture(website.commit));
     await assert.rejects(
       checkWebsite(fetchFixture(website.commit, { [origin + '/']: 'old look' })),
       /Served file/,
     );
     await assert.rejects(prepareWebsite(fetchFixture(website.commit), build), /fresh release/);
+    clean();
+    const safari = released + 'watchsesh-safari.zip';
+    write(safari, archives.firefox);
+    await reject(commit('Wrong download').commit, {}, /Wrong browser package in watchsesh-safari/);
+    assert.equal(builds, 1);
+    write(safari, archives.safari);
     clean();
     write('package.json', JSON.stringify({ scripts: {}, devDependencies: { a: '2' } }));
     await reject(commit('Dependency').commit, {}, /Dependencies changed/);
