@@ -60,16 +60,13 @@ export function checkWait(
   let wait: Wait | null = null;
   if (ad) wait = 'ad';
   else if (loading) wait = 'buffering';
-  else if (
-    video &&
-    !video.ended &&
-    (state.wait === 'buffering' || (state.wait === 'ad' && video.paused))
-  ) {
-    // Returning from an ad can expose metadata before the movie has data.
-    // Keep a paused viewer held until their decoder can actually play.
+  else if (video && !video.ended && (state.wait === 'buffering' || state.wait === 'ad')) {
+    // Autoplay after an ad can flip paused before the decoder has more data.
+    // Once running, an ordinary stall needs a moving clock to recover.
     const recovered =
       moved ||
-      (video.paused && (video.readyState >= HAVE_FUTURE_DATA || hasBufferedContent(video)));
+      ((video.paused || state.wait === 'ad') &&
+        (video.readyState >= HAVE_FUTURE_DATA || hasBufferedContent(video)));
     wait = recovered ? null : 'buffering';
   } else if (stalledSince !== null && now - stalledSince >= HOLD_AFTER) wait = 'buffering';
 
@@ -90,8 +87,16 @@ export function loadingShow(player: {
   video: boolean;
   stopped: boolean;
   ready: boolean;
+  /** Hulu can remove the video during an ad and restore it later. */
+  afterAd?: boolean;
 }): boolean {
-  return player.following && player.watchPage && player.video && !player.stopped && !player.ready;
+  return (
+    player.following &&
+    player.watchPage &&
+    (player.video || player.afterAd === true) &&
+    !player.stopped &&
+    !player.ready
+  );
 }
 
 /** Reports each change in whether this player is keeping up. */

@@ -67,6 +67,8 @@ export function runWatchPage(
   // itself; only a player that was in the sesh can hold everyone by buffering.
   let syncedFor: string | null = null;
   let lastClock: number | null = null;
+  // A viewer coming out of an ad can still be waiting for their first frame.
+  let adFor: string | null = null;
 
   const pageMedia = (): string | null => site.mediaIn(new URL(location.href));
 
@@ -266,6 +268,11 @@ export function runWatchPage(
     onMessage('sync:follow', ({ data }) => {
       // The same tab can now be showing a different streaming service.
       if (data.service !== undefined && data.service !== service.id) return;
+      // A native title change can leave the ad marker continuously visible.
+      const media = data.line.mediaId;
+      if (adFor !== null && media !== adFor && pageMedia() === media && service.ad?.()) {
+        adFor = media;
+      }
       bind();
       follow = data;
       holdPort();
@@ -278,6 +285,7 @@ export function runWatchPage(
       follow = null;
       arrivedAt = null;
       syncedFor = null;
+      adFor = null;
       dropPort();
       sync.stop();
     }),
@@ -295,23 +303,32 @@ export function runWatchPage(
       return read();
     }),
   );
+  const waitingOnRoomMedia = (): boolean => {
+    if (!follow || (syncedFor === null && adFor === null)) return false;
+    const media = pageMedia();
+    return (
+      media !== null && media === follow.line.mediaId && (media === syncedFor || media === adFor)
+    );
+  };
   ctx.onInvalidated(
     watchWaits({
-      video: () => (follow && syncedFor !== null && syncedFor === pageMedia() ? ready() : null),
+      video: () => (waitingOnRoomMedia() ? ready() : null),
       hidden,
       ad: () => follow !== null && pageMedia() !== null && (service.ad?.() ?? false),
       seeking: () => sync.seeking,
       loading: () =>
-        syncedFor !== null &&
-        syncedFor === pageMedia() &&
+        waitingOnRoomMedia() &&
         loadingShow({
           following: follow !== null,
           watchPage: pageMedia() !== null,
           video: !!video?.isConnected,
           stopped: service.stopped?.() ?? false,
           ready: ready() !== null,
+          afterAd: follow?.line.mediaId === adFor,
         }),
       report: (wait) => {
+        if (wait === 'ad') adFor = pageMedia();
+        if (wait === null) adFor = null;
         void sendMessage('player:wait', wait).catch(() => undefined);
       },
     }),
