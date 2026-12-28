@@ -99,6 +99,10 @@ export function runWatchPage(
     service.controls(() => video),
     {
       intent: (intent) => {
+        // CSS can switch between mounted players without a child mutation.
+        const reporting = video;
+        bind();
+        if (video !== reporting) return;
         const state = read();
         if (state && state.mediaId === follow?.line.mediaId)
           void sendMessage('player:intent', {

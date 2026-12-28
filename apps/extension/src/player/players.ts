@@ -141,10 +141,24 @@ export function queryDeep<T extends Element = HTMLElement>(
 
 const shown = (element: Element | null): boolean => !!element?.getClientRects().length;
 
+function painted(element: Element): boolean {
+  if (element.checkVisibility)
+    return element.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true });
+  const style = getComputedStyle(element);
+  return style.visibility === 'visible' && style.opacity !== '0';
+}
+
 export function playerRoot(spec: PlayerSpec): HTMLElement | null {
-  for (const element of document.querySelectorAll<HTMLElement>(spec.player))
-    if (shown(element)) return element;
-  return null;
+  const roots = document.querySelectorAll<HTMLElement>(spec.player);
+  // A retired player may remain laid out during a transition. Prefer the
+  // visible one while both roots are present.
+  let laidOut: HTMLElement | null = null;
+  for (const element of roots) {
+    if (!shown(element)) continue;
+    if (roots.length === 1 || painted(element)) return element;
+    laidOut ??= element;
+  }
+  return laidOut;
 }
 
 const area = (video: HTMLVideoElement): number => {
@@ -158,10 +172,13 @@ export function playerVideo(spec: PlayerSpec): HTMLVideoElement | null {
   if (!root) return null;
   for (const selector of spec.video) {
     const found = Array.from(root.querySelectorAll<HTMLVideoElement>(selector));
+    if (!found.length) continue;
+    if (found.length === 1) return found[0]!;
     // A player may hide its video while an ad plays over it; it is still the one.
-    const videos = found.some(shown) ? found.filter(shown) : found;
-    if (videos.length)
-      return videos.reduce((best, video) => (area(video) > area(best) ? video : best));
+    const laidOut = found.filter(shown);
+    const visible = laidOut.length > 1 ? laidOut.filter(painted) : laidOut;
+    const videos = visible.length ? visible : laidOut.length ? laidOut : found;
+    return videos.reduce((best, video) => (area(video) > area(best) ? video : best));
   }
   return null;
 }
@@ -171,12 +188,5 @@ export function playerAd(spec: PlayerSpec): boolean {
   if (!spec.ad || !root) return false;
   // A dormant countdown may remain earlier in the DOM during the next break.
   // Test every matching marker, including those inside open shadow roots.
-  return !!queryDeep(
-    root,
-    spec.ad,
-    (element) =>
-      shown(element) &&
-      (element.checkVisibility?.({ checkOpacity: true, checkVisibilityCSS: true }) ??
-        getComputedStyle(element).visibility === 'visible'),
-  );
+  return !!queryDeep(root, spec.ad, (element) => shown(element) && painted(element));
 }

@@ -864,3 +864,69 @@ test('Netflix reports an existing stop once the tab follows a Netflix room', () 
   check();
   assert.deepEqual(messages, ['player:stopped screens']);
 });
+
+function visibleDecoder() {
+  return Object.assign(new EventTarget(), {
+    currentTime: 0,
+    readyState: 4,
+    paused: false,
+    muted: false,
+    volume: 1,
+    isConnected: true,
+  });
+}
+
+test('a visibility change drops the retired decoder event', (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: 10_000 });
+  const previous = visibleDecoder();
+  let current = previous;
+  let deliver!: (message: { data: Follow }) => void;
+  const states: boolean[] = [];
+  const { runWatchPage } = loadSource(
+    '../apps/extension/src/player/watch-page.ts',
+    {
+      'wxt/browser': {
+        browser: { runtime: { connect: () => ({ onDisconnect: { addListener() {} } }) } },
+      },
+      '@watchsesh/shared': shared,
+      '../utils/media-title': { showTitle: () => '' },
+      '../messaging': {
+        onMessage(name: string, fn: typeof deliver) {
+          if (name === 'sync:follow') deliver = fn;
+        },
+        async sendMessage(name: string, args: shared.Intent) {
+          if (name === 'player:intent') states.push(args.playing);
+        },
+      },
+      './player-sync': { PlayerSync },
+      './seek-gesture': {},
+      './waits': { watchWaits: () => () => undefined },
+    },
+    {
+      document: { documentElement: {}, visibilityState: 'visible' },
+      window: {},
+      location: new URL(movie),
+      URL,
+      MutationObserver: class {
+        observe() {}
+      },
+    },
+  ) as typeof import('../apps/extension/src/player/watch-page');
+  const ctx = { onInvalidated() {}, addEventListener() {}, setInterval() {} };
+  runWatchPage(ctx as never, {
+    id: 'netflix',
+    video: () => current as unknown as HTMLVideoElement,
+    controls: () => ({ play() {}, pause() {}, seek() {}, setRate() {} }),
+  });
+  const line = { ...room.timeline, rate: 1 as const, pos: 0, at: Date.now() };
+  deliver({ data: { ...follow, line } });
+  t.mock.timers.tick(1_000);
+  current = visibleDecoder();
+  current.currentTime = previous.currentTime = 1;
+  previous.paused = true;
+  previous.dispatchEvent(new Event('pause'));
+  assert.deepEqual(states, []);
+  current.paused = true;
+  current.dispatchEvent(new Event('pause'));
+  assert.deepEqual(states, [false]);
+});
