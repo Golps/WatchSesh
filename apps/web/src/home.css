@@ -248,8 +248,7 @@
 /* Two laptops and two desktops, drawn like the robots: flat color inside a dark outline. */
 .wall {
   display: grid;
-  grid-template-columns: 6fr 5fr;
-  align-items: end;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 56px clamp(20px, 3vw, 48px);
   margin-top: 64px;
 }
@@ -267,7 +266,7 @@
     column-gap: clamp(20px, 4vw, 64px);
     /* The site header, the name tags and the frames, which don't scale with the screens. */
     --around: 125px;
-    --wall-ratio: 0.74;
+    --wall-ratio: 0.64;
   }
   /* The words start at the top, so they show under the hero before anyone scrolls. */
   .band-heading {
@@ -309,23 +308,20 @@
 .screen-2 {
   --shell: #8fc0ec;
 }
-/* The second row mirrors the first, so the laptops sit on opposite corners. */
-.screen-2 {
-  width: 83.3%;
-  justify-self: start;
-}
-.screen-3 {
-  width: 120%;
-  justify-self: end;
-}
+/* Every picture has the same size and place in its column. The stands take up the rest of the
+   row, so the computers also end on one line. */
 .screen-device {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
   transform-origin: 50% 100%;
 }
 .screen-tag {
   position: absolute;
   z-index: 1;
-  left: 10%;
+  left: 50%;
   top: -34px;
+  translate: -50%;
   display: flex;
   align-items: center;
   gap: 8px;
@@ -338,11 +334,6 @@
   white-space: nowrap;
   transition: background-color var(--hover);
 }
-/* A long line on the right grows toward the middle, never out of the window. */
-:is(.screen-1, .screen-3) .screen-tag {
-  left: auto;
-  right: 8%;
-}
 .screen-tag b {
   font-weight: 800;
 }
@@ -354,12 +345,12 @@
   animation: hop 0.5s var(--ease-out);
 }
 .screen-case {
+  width: 88%;
+  margin-inline: auto;
   border: 3px solid var(--ink);
   background: var(--ink);
 }
 .is-laptop .screen-case {
-  width: 88%;
-  margin-inline: auto;
   padding: 10px 10px 14px;
   border-radius: 20px 20px 0 0;
 }
@@ -374,7 +365,7 @@
   content: '';
   display: block;
   margin: 10px -10px 0;
-  aspect-ratio: 11 / 1;
+  aspect-ratio: 14 / 1;
   border-top: 2px solid var(--ink);
   background: var(--shell);
 }
@@ -415,7 +406,9 @@
 }
 .screen-stand {
   display: block;
+  flex: 1 0 auto;
   width: 100%;
+  aspect-ratio: 1000 / 136;
   overflow: visible;
   stroke: var(--ink);
   stroke-linejoin: round;
@@ -424,8 +417,9 @@
   margin-top: -3px;
 }
 .is-imac .screen-stand {
-  width: 72%;
+  width: 50%;
   margin: -3px auto 0;
+  aspect-ratio: 400 / 66;
 }
 .screen-stand path {
   stroke-width: 3px;
@@ -535,14 +529,11 @@
     gap: 50px 14px;
     margin-top: 56px;
   }
-  .screen .screen-tag {
-    left: 50%;
-    right: auto;
+  .screen-tag {
     top: -38px;
     gap: 6px;
     padding: 3px 12px 3px 6px;
     font-size: 15px;
-    translate: -50%;
   }
   .screen-tag img {
     width: 32px;

@@ -586,11 +586,24 @@ test('all four screens and their heading fit in one window', async ({ page }) =>
       const tags = [...document.querySelectorAll('.screen-tag')].map((tag) =>
         tag.getBoundingClientRect(),
       );
+      const cases = [...document.querySelectorAll('.screen-case')].map((part) =>
+        part.getBoundingClientRect(),
+      );
+      const stands = [...document.querySelectorAll('.screen-stand')].map((part) =>
+        part.getBoundingClientRect(),
+      );
       return {
         start: (band!.top + scrollY) / innerHeight,
         height: wall!.bottom - title!.top,
         room: innerHeight - covered,
         overflow: document.documentElement.scrollWidth - innerWidth,
+        // Same width, same columns, same top and bottom lines.
+        crooked: Math.max(
+          ...cases.map((part) => Math.abs(part.width - cases[0]!.width)),
+          ...[0, 1].map((column) => Math.abs(cases[column]!.left - cases[column + 2]!.left)),
+          ...[0, 2].map((row) => Math.abs(cases[row]!.top - cases[row + 1]!.top)),
+          ...[0, 2].map((row) => Math.abs(stands[row]!.bottom - stands[row + 1]!.bottom)),
+        ),
         apart: tags[0]!.right <= tags[1]!.left && tags[2]!.right <= tags[3]!.left,
         inside: tags.every((tag) => tag.left >= 0 && tag.right <= innerWidth),
       };
@@ -599,6 +612,7 @@ test('all four screens and their heading fit in one window', async ({ page }) =>
     expect(layout.start, size).toBeLessThan(hero);
     expect(layout.height, size).toBeLessThanOrEqual(layout.room);
     expect(layout.overflow, size).toBeLessThanOrEqual(0);
+    expect(layout.crooked, size).toBeLessThan(1);
     expect(layout.apart, size).toBe(true);
     expect(layout.inside, size).toBe(true);
   }
