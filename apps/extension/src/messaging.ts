@@ -46,6 +46,14 @@ export type Follow = {
   readonly alone: boolean;
 };
 
+// A queued chat draft belongs to the room and seat that composed it.
+export type ChatSubmission = {
+  code: string;
+  memberId: string;
+  text: string;
+  replyTo?: string;
+};
+
 interface Messages {
   'host:pair'(request: { url: string; tabId: number }): void;
   // The website, through its content script.
@@ -80,7 +88,7 @@ interface Messages {
   'sesh:back-to-show'(): void;
   /** The person closed a popup notice; it stays closed. */
   'popup:dismiss'(which: 'ended' | 'notice'): void;
-  'sesh:chat'(message: { text: string; replyTo?: string }): void;
+  'sesh:chat'(message: ChatSubmission): void;
   'sesh:profile'(profile: ArgsOf<'profile'>): void;
   'sesh:control'(control: Control): void;
   'sesh:password'(request: { password: string | null }): void;

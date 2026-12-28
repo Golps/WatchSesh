@@ -262,12 +262,12 @@
   let sending = $state(false);
   let sendError: UserError | null = $state(null);
   // Drafts survive a reconnect, but never follow someone to another room.
-  let composerMember: string | null = null;
+  let composer: { code: string; memberId: string } | null = null;
   $effect(() => {
     if (!background.loaded) return;
-    const member = bg.membership?.memberId ?? null;
-    if (composerMember === member) return;
-    composerMember = member;
+    const seat = bg.membership;
+    if (composer?.code === seat?.code && composer?.memberId === seat?.memberId) return;
+    composer = seat && { code: seat.code, memberId: seat.memberId };
     editingProfile = false;
     viewingProfile = null;
     peopleOpen = false;
@@ -410,22 +410,22 @@
     const submitted = draft;
     const text = submitted.trim();
     const quote = replyingTo;
-    const member = session?.memberId;
-    if (!member || !text || sending || reconnecting) return;
+    const seat = composer;
+    if (!seat || !session || !text || sending || reconnecting) return;
     sending = true;
     sendError = null;
     stickToBottom = true;
     try {
-      await sendMessage('sesh:chat', { text, ...(quote ? { replyTo: quote.id } : {}) });
-      if (session?.memberId !== member) return;
+      await sendMessage('sesh:chat', { ...seat, text, ...(quote ? { replyTo: quote.id } : {}) });
+      if (composer !== seat) return;
       // Only remove text this request delivered. Edits made while it was in
       // flight belong to the next draft, including when delivery fails.
       if (draft.startsWith(submitted)) draft = draft.slice(submitted.length);
       if (replyingTo === quote) replyingTo = null;
     } catch (error) {
-      if (session?.memberId === member) sendError = toUserError(error, 'S01');
+      if (composer === seat) sendError = toUserError(error, 'S01');
     } finally {
-      if (session?.memberId === member) {
+      if (composer === seat) {
         sending = false;
         if (document.hasFocus() && document.activeElement?.closest('form') === input?.form)
           input?.focus({ preventScroll: true });
