@@ -781,6 +781,20 @@ test('a solo title confirmed by a late join never replaces a newer destination',
   }
 });
 
+test('solo recovery expires if control changes before the first follow', async () => {
+  const h = harness();
+  const solo = { ...follow, alone: true };
+  await h.tab.follow(room, solo);
+  h.tab.chose(otherTitle);
+  const url = shared.SERVICES.netflix.watchUrl(otherTitle.mediaId);
+  h.io.get = async (id) => ({ id, url });
+  h.tab.rejoined(room);
+  h.messages.length = 0;
+  await h.tab.follow({ ...room, rev: room.rev + 1, controlSeq: 2 }, solo);
+  assert.deepEqual(h.navigations, [movie]);
+  assert.ok(h.messages.every((m) => (m.data as Follow).resumeControlSeq === undefined));
+});
+
 test('leaving an offline choice retires its correction before another visit', async () => {
   const h = harness();
   await h.tab.follow(room, follow);

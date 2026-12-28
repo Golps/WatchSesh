@@ -747,6 +747,8 @@ test('a stale or unavailable solo title never blocks a seat reclaim', async () =
     const back = await join('Returning', { token, resumeTitle: hint });
     assert.equal(back.memberId, peer.state.memberId);
     assert.equal(back.room.timeline.mediaId, '1', reason);
+    if (reason === 'legacy') assert.equal(back.canRetryTitle, true);
+    if (reason === 'control' || reason === 'peer') assert.equal(back.canRetryTitle, undefined);
   }
 });
 

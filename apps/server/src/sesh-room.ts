@@ -706,14 +706,16 @@ export class SeshRoom extends Server<Env> {
     // A peer can join without advancing the timeline. Check the newly joined
     // room here so admission and any solo title recovery share one commit.
     const resume = args.resumeTitle;
+    const solo =
+      reclaimed &&
+      mayControl(next, id) &&
+      !next.members.some((each) => each.id !== id && !each.dropped);
     let resumedTitle = false;
     if (
-      reclaimed &&
+      solo &&
       resume &&
       resume.mediaId !== next.timeline.mediaId &&
-      SERVICES[next.service].validMedia(resume.mediaId) &&
-      mayControl(next, id) &&
-      !next.members.some((each) => each.id !== id && !each.dropped)
+      SERVICES[next.service].validMedia(resume.mediaId)
     ) {
       const { controlSeq, ...choice } = resume;
       next = step(
@@ -740,6 +742,7 @@ export class SeshRoom extends Server<Env> {
     return done({
       timing: { received: receivedAt, sent: Date.now() },
       ...(resumedTitle && { resumedTitle: true as const }),
+      ...(solo && !resume && { canRetryTitle: true as const }),
       memberId: id,
       token,
       room: this.#view(this.#room!, this.#rev, now),
