@@ -115,14 +115,19 @@ export function carryOut(ask: CadmiumAsk, session = currentSession(), video = wa
       return;
     default: {
       const playing = ask.do === 'play';
+      const path = globalThis.location?.pathname;
+      const source = video?.currentSrc;
       const done = session && attempt(() => (playing ? session.play() : session.pause(), true));
       if (!done) {
         if (video) setPlaying(video, playing);
         return;
       }
+      // A same-page navigation can swap the episode or show a preview
+      // before the next sync command. Only settle the original decoder.
+      if (!video) return;
       setTimeout(() => {
-        const now = watchVideo();
-        if (turn === latest && now) setPlaying(now, playing);
+        if (turn !== latest || globalThis.location?.pathname !== path) return;
+        if (watchVideo() === video && video.currentSrc === source) setPlaying(video, playing);
       }, SETTLE_AFTER);
     }
   }
