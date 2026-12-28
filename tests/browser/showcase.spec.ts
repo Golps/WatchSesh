@@ -124,6 +124,35 @@ test('pause and resume control the film and pending chat replies together', asyn
   await expectChatOnly(page);
 });
 
+test('asking a friend to pause, rewind or play moves the movie', async ({ page }) => {
+  await page.goto('/#inside');
+  const film = page.locator('.demo-show');
+  await film.scrollIntoViewIfNeeded();
+  const position = () => film.evaluate((v: HTMLVideoElement) => v.currentTime);
+  const paused = () => film.evaluate((v: HTMLVideoElement) => v.paused);
+  await expect.poll(position, { timeout: 20_000 }).toBeGreaterThan(1);
+  const panel = page.frameLocator('.demo-chat');
+  const chat = panel.locator('.messages');
+  const input = panel.getByRole('textbox', { name: 'Message', exact: true });
+  const send = async (text: string) => {
+    await input.fill(text);
+    await input.press('Enter');
+  };
+  await send('hey can u pause it for a sec?');
+  await expect(chat).toContainText(/(Alex|Emma|Ravi) paused at 0:0/);
+  await expect.poll(paused).toBe(true);
+  await send('start it over');
+  await expect(chat).toContainText(/(Alex|Emma|Ravi) went back to 0:00/);
+  await expect.poll(paused).toBe(false);
+  await send('this looks like a mid movie');
+  await expect(chat).toContainText(/Mid\?!|Mid with a rope|Harsh but fair|Okay, critic/);
+  // Two requests in a row are both carried out.
+  await send('pause');
+  await send('ok unpause');
+  await expect(chat).toContainText(/(Alex|Emma|Ravi) pressed play/);
+  await expect.poll(paused).toBe(false);
+});
+
 test('overlapping interruptions respect the last deliberate movie pause', async ({ page }) => {
   const interrupt = await withInterruptions(page);
   await page.clock.install();

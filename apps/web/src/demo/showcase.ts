@@ -10,7 +10,7 @@ import {
 import { loadFilm } from '../film';
 import { installHost } from './host';
 import { DemoPlayback } from './playback';
-import { ensemble } from './ensemble';
+import { ensemble, type Reply } from './ensemble';
 import { movieControls } from './movie-controls';
 import { avatars } from './people-portraits';
 import { DemoScenarios, type DemoAction } from './scenarios';
@@ -75,6 +75,7 @@ export async function startShowcase(
   let sceneId = 0;
   let turn = 0;
   let lastReply = -Infinity;
+  let presses = 0;
 
   function needsTap(): void {
     if (closed || frozen || left) return;
@@ -87,11 +88,15 @@ export async function startShowcase(
   const playback = new DemoPlayback(video, 0, unavailable, needsTap);
   const { paintClock, setPlayback, stopDragging } = movieControls(video, {
     toggle() {
-      void command(!desiredPlay);
+      ++presses;
+      void command({ playing: !desiredPlay });
       if (active.size) describe();
       else note.textContent = '';
     },
-    seek: (seconds) => void command(desiredPlay, seconds),
+    seek(seconds) {
+      ++presses;
+      void command({ playing: desiredPlay, to: seconds });
+    },
   });
   function unavailable(): void {
     if (closed) return;
@@ -120,6 +125,25 @@ export async function startShowcase(
       ...(quote ? { replyTo: quote } : {}),
     });
   }
+  function respond({ who, line, also }: Reply, version: number): void {
+    lastReply = now;
+    cast.quietUntil(now + (also ? 7000 : 4800));
+    say(who, line);
+    if (!also) return;
+    schedule(1100 + Math.random() * 900, () => {
+      if (version !== turn || active.size) return;
+      lastReply = now;
+      say(also.who, also.line);
+    });
+  }
+  // The word map is only worth downloading once somebody types. Without it,
+  // friends still recognize the wordings in small-talk.ts.
+  let learning: Promise<void> | undefined;
+  const learn = () =>
+    (learning ??= import('./words').then(
+      ({ WORDS }) => cast.learn(WORDS),
+      () => {},
+    ));
   async function handleMessage(type: string, data: unknown): Promise<string | void> {
     if (type === 'sesh:chat') {
       const { text, replyTo } = data as { text: string; replyTo?: string };
@@ -133,15 +157,23 @@ export async function startShowcase(
           : undefined,
       );
       const version = ++turn;
+      void learn();
       if (frozen || closed || active.size) return;
-      const view = sceneId;
-      schedule(1000 + Math.random() * 950, () => {
-        if (version !== turn || view !== sceneId || active.size || now - lastReply < 3500) return;
-        const answer = cast.reply(text, desiredPlay);
-        if (!answer) return;
-        lastReply = now;
-        cast.quietUntil(now + 4800);
-        say(answer.who, answer.line);
+      const pressed = presses;
+      schedule(1200 + Math.random() * 750, () => {
+        if (active.size) return;
+        const answer = cast.reply(text, {
+          playing: desiredPlay,
+          at: playback.position,
+          length: video.duration || 0,
+          me: room.members.find((m) => m.id === ME)?.name ?? NAMES[ME],
+          to: entry && entry.kind === 'message' ? (entry.from ?? undefined) : undefined,
+        });
+        // Only the latest message gets an answer, but every request is carried out
+        // unless the visitor has used the controls since.
+        if (answer.move ? pressed !== presses : version !== turn) return;
+        if (answer.move) void command(answer.move, answer.who);
+        respond(answer, version);
       });
     } else if (type === 'sesh:profile') {
       const profile = data as Pick<RoomView['members'][number], 'name' | 'avatar' | 'avatarColor'>;
@@ -192,7 +224,10 @@ export async function startShowcase(
     if (paused !== playback.paused) playback.setPaused(paused);
     setPlayback(desiredPlay, paused);
   }
-  async function command(playing: boolean, target?: number): Promise<void> {
+  async function command(
+    { playing, to: target }: NonNullable<Reply['move']>,
+    by: BotName = ME,
+  ): Promise<void> {
     if (closed || frozen) return;
     ++sceneId;
     desiredPlay = playing;
@@ -200,7 +235,7 @@ export async function startShowcase(
     if (playing && video.ended && target === undefined) target = 0;
     const pos = target ?? video.currentTime;
     seeking = target !== undefined || video.seeking;
-    apply({ kind: 'intent', id: ME, playing, pos }, video.ended && target === 0);
+    apply({ kind: 'intent', id: by, playing, pos }, video.ended && target === 0);
     const seq = room.timeline.seq;
     if (seeking) {
       try {
@@ -253,7 +288,9 @@ export async function startShowcase(
     if (active.has('lost')) events.push('Alex lost connection.');
     if (active.has('ad')) events.push('Ravi has an ad.');
     if (active.has('buffering')) events.push('Emma’s video is buffering.');
-    if (!desiredPlay) events.push('You paused the movie.');
+    const by = room.timeline.by;
+    if (!desiredPlay)
+      events.push((by === ME ? 'You' : NAMES[by as BotName]) + ' paused the movie.');
     else if (room.timeline.hold) events.push('The room is waiting.');
     else if (active.size) events.push('The others can keep watching.');
     else events.push('Everyone is back together.');
@@ -329,7 +366,7 @@ export async function startShowcase(
     const elapsed = Math.max(0, Math.min(250, stamp - last));
     last = stamp;
     // Replay without replacing the room or discarding a chat draft.
-    if (video.ended && !seeking && desiredPlay) void command(true, 0);
+    if (video.ended && !seeking && desiredPlay) void command({ playing: true, to: 0 });
     if (!video.ended) playback.update(elapsed / 1000);
     if (closed) return;
     // The room clock keeps working through deliberate holds. Decoding
@@ -463,6 +500,7 @@ export async function startShowcase(
     chat.addEventListener('load', () => resolve(), { once: true });
     chat.src = '/demo/chat.html';
   });
+  chat.contentWindow!.addEventListener('focusin', () => void learn(), { once: true });
   // The desktop sidebar is narrow too. Only the outer page decides whether
   // chat should flow with the page. Observe content, never the frame viewport.
   const doc = chat.contentDocument!;
