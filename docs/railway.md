@@ -65,6 +65,20 @@ Use one clean checkout of the reviewed **application commit**. The extension pac
 
 If Railway changes the signed-out page format, review and update the parser before retrying. The release commands do not push commits, change Railway settings or move production traffic. Railway and the website have separate controls. Keep the interval between them short and stop on any failed check. A standalone `pnpm build` is for independent hosts and cannot prepare the official release.
 
+### Release without a maintainer's computer
+
+The [Release WatchSesh.com](../.github/workflows/release.yml) workflow does the building, checking and uploading on GitHub. Only a maintainer can start it, for one exact commit on main. It needs two repository secrets: `CLOUDFLARE_API_TOKEN`, limited to the Editor role on the WatchSesh.com Worker alone, and `CLOUDFLARE_ACCOUNT_ID`, kept secret so public logs hide it.
+
+| Step           | What runs                                                                              |
+| -------------- | -------------------------------------------------------------------------------------- |
+| `rehearse`     | `prepare:release`, the receipt's SHA-256 and a dry-run upload                          |
+| `release`      | `prepare:release`, `release:verify` with the Railway test site, then uploads a version |
+| `release-live` | `prepare:release`, then `release:live`                                                 |
+| `website`      | `website:prepare`, then uploads a version                                              |
+| `website-live` | `website:prepare`, then `website:live`                                                 |
+
+Use the application commit for the release steps and compare the printed hash with the reviewed receipt. The upload takes its settings from the live Worker and stops if the Durable Objects, rate limits or compatibility date differ from the release. An uploaded version gets no visitors. Compare it with the serving version, deploy it at 100%, then run the matching live step. Do not connect the repository to Cloudflare's own builds, because they publish the account ID in a check on every commit.
+
 ## Website-only release
 
 Use this when only the look or wording of WatchSesh.com changed. There is no new version number, Railway test or Railway build. New Railway installations get the change with the next full release.

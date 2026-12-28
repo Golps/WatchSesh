@@ -1,0 +1,74 @@
+name: Release WatchSesh.com
+# Started by hand for one exact commit. Pushes and pull requests never run it.
+# It uploads a version that gets no visitors. A maintainer switches traffic separately.
+on:
+  workflow_dispatch:
+    inputs:
+      step:
+        description: What to run
+        type: choice
+        options: [rehearse, release, release-live, website, website-live]
+        default: rehearse
+      commit:
+        description: Full commit on main to build
+        required: true
+      test-origin:
+        description: Railway test site for the release step
+        default: ''
+permissions:
+  contents: read
+concurrency:
+  group: release
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: release
+    env:
+      STEP: ${{ inputs.step }}
+      COMMIT: ${{ inputs.commit }}
+      TEST_ORIGIN: ${{ inputs.test-origin }}
+    steps:
+      - run: '[[ "$COMMIT" =~ ^[a-f0-9]{40}$ ]]'
+        working-directory: .
+      # The upload tool comes from main, so it can release commits made before it existed.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: main
+          path: tools
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ inputs.commit }}
+          path: release
+          fetch-depth: 0
+          persist-credentials: false
+      - run: git merge-base --is-ancestor "$COMMIT" origin/main
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115
+        with:
+          package_json_file: release/package.json
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: 24
+      - run: pnpm install --frozen-lockfile
+      - if: startsWith(inputs.step, 'website')
+        run: pnpm website:prepare
+      - if: "!startsWith(inputs.step, 'website')"
+        run: |
+          pnpm prepare:release
+          sha256sum dist/official/release.json
+      - if: inputs.step == 'rehearse'
+        run: cp -r dist/official/site apps/web/dist
+      - if: inputs.step == 'release'
+        run: pnpm release:verify "$TEST_ORIGIN"
+      - if: "!endsWith(inputs.step, '-live')"
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          if [ "$STEP" = rehearse ]; then set -- --dry-run; else set --; fi
+          node ../tools/scripts/upload-site.mjs "$@"
+      - if: endsWith(inputs.step, '-live')
+        run: pnpm "${STEP/-/:}"
