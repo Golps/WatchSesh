@@ -1,3 +1,14 @@
+# WatchSesh 1.7.5 · Fewer interruptions during movie night
+
+- If you leave the streaming site during an ad or while the video is loading, the room no longer waits for you.
+- WatchSesh no longer navigates your watch tab after you've gone to another site. Go back to the show when you're ready.
+- After an ad, the room waits until your movie can actually play. If you skip or change the title during the ad, the wait carries over.
+- Pressing Pause while the player is still catching up now pauses for everyone. A late pause from a video the site has replaced no longer does.
+- If your friend drops out and someone new joins, the video stays paused until someone presses Play.
+- The room lobby shows chat messages you missed while disconnected, and Leave works even if the extension was slow to answer.
+- Hulu, Prime Video and Netflix get fixes for replaced players, shared links and late pauses.
+- [Update a ZIP installation](self-hosting.md#install-the-extension) to get the extension fixes. If you host a site, update it too for the room and lobby fixes. Versions 1.7.4 and 1.7.5 work together. New [Railway installations](railway.md#what-the-preview-covers) use 1.7.5.
+
 # WatchSesh 1.7.4 · Everyone starts together
 
 - Pressing Play again right after a skip no longer starts the movie while a friend is still loading. The same goes for Pause and then Play. The room waits up to 3 seconds, or 10 for a new title.
