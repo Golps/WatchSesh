@@ -60,7 +60,10 @@ test('a saved session retries admission after waking offline without duplicating
 
 const noop = async () => {};
 
-function joiningSession(chatLog: Record<string, unknown> = {}) {
+function joiningSession(
+  chatLog: Record<string, unknown> = {},
+  runtime: Record<string, unknown> = {},
+) {
   const blank: SeshState = {
     link: 'off',
     membership: null,
@@ -202,6 +205,7 @@ function joiningSession(chatLog: Record<string, unknown> = {}) {
         },
       },
       '../utils/service-access': { requireServiceAccess: noop },
+      ...runtime,
     },
   );
   return {
@@ -1026,4 +1030,38 @@ test('the tab learns that its skip was answered even when a later change hid the
   await flush();
   assert.equal(lines.at(-1)!.line.seq, 4);
   assert.equal(lines.at(-1)!.declinedPressId, pressId);
+});
+
+test('a player wait reported during wake wins over the saved wait', async () => {
+  for (const [saved, live] of [
+    ['ad', null],
+    [null, 'buffering'],
+  ] as const) {
+    const started = deferred<void>();
+    const storage = deferred<shared.Wait | null>();
+    const item = { getValue: noop };
+    const settings = {
+      savedName: item,
+      savedAvatar: item,
+      savedAvatarColor: item,
+      recallWait: () => {
+        started.resolve();
+        return storage.promise;
+      },
+      rememberWait: noop,
+    };
+    const h = joiningSession({}, { '../storage/settings': settings });
+    h.restore({ code: h.room.code, memberId: 'viewer', token: 'old' }, 7);
+    const waking = h.session.resume();
+    await started.promise;
+    await h.session.wait(live);
+    storage.resolve(saved);
+    await waking;
+    const link = h.links[0]!;
+    link.events.opened();
+    await flush();
+    assert.equal(h.state.link, 'live');
+    const reported = link.sent.filter(({ op }) => op === 'wait').map(({ args }) => args);
+    assert.deepEqual(reported, live === null ? [] : [{ wait: live }]);
+  }
 });
