@@ -109,7 +109,7 @@ export function initOwner(start: (issueRoom: IssueRoom) => void, startOnUnlock: 
       link,
     );
     notice.append(title, help);
-    controls.prepend(notice);
+    byId('lock-owner').before(notice);
   }
   async function issueRoom() {
     const epoch = generation;
