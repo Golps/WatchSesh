@@ -23,8 +23,11 @@ export type VideoState = Pick<HTMLVideoElement, 'currentTime' | 'paused' | 'mute
     Pick<HTMLVideoElement, 'playbackRate' | 'buffered' | 'seekable' | 'seeking' | 'currentSrc'>
   >;
 
+/** Local to the extension. A seek or clock report carries the play state without changing it. */
+export type PlayerIntent = ArgsOf<'intent'> & { positionOnly?: true };
+
 export type SyncHooks = {
-  intent(intent: Omit<ArgsOf<'intent'>, 'mediaId' | 'title'>): void;
+  intent(intent: Omit<PlayerIntent, 'mediaId' | 'title'>): void;
   ready(seq: number): void;
 };
 
@@ -632,6 +635,7 @@ export class PlayerSync {
     };
     this.hooks.intent({
       pos,
+      positionOnly: true,
       playing,
       rolling: !video.paused,
       at: now + follow.offset,
@@ -754,7 +758,13 @@ export class PlayerSync {
         this.#release();
         // Nobody to keep up with: the room follows this player.
         this.#awaiting = { seq: line.seq, since: clock };
-        this.hooks.intent({ pos: video.currentTime, playing: true, rolling: true, at: now });
+        this.hooks.intent({
+          pos: video.currentTime,
+          positionOnly: true,
+          playing: true,
+          rolling: true,
+          at: now,
+        });
         return;
       }
       if (reachable) {
