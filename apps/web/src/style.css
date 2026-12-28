@@ -799,6 +799,7 @@ code {
   font-weight: 600;
 }
 .site-nav a {
+  white-space: nowrap;
   color: var(--muted);
   text-decoration: none;
   padding: 10px 0;

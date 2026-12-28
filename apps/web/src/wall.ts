@@ -45,8 +45,8 @@ const ICONS =
 // What each picture stands on: a laptop's keyboard in perspective, or a desktop's stand.
 const STANDS = {
   laptop:
-    '<svg class="screen-stand" viewBox="0 0 1000 124" aria-hidden="true"><path class="stand-shell" d="M62 0H938L992 100V108Q992 122 976 122H24Q8 122 8 108V100Z"/><path class="stand-keys" d="M118 12H882L904 58H96Z"/><path class="stand-gaps" d="M113 22H887M108 33.5H892M102 46H898M177 12L163 46M235 12L224 46M294 12L286 46M353 12L347 46M412 12L408 46M471 12L469 46M529 12L531 46M588 12L592 46M647 12L653 46M706 12L714 46M765 12L776 46M823 12L837 46M157 46L153 58M208 46L204 58M259 46L256 58M685 46L688 58M741 46L744 58M796 46L800 58M847 46L852 58"/><path class="stand-line" d="M367 68H633L641 92H359ZM8 100H992"/></svg>',
-  imac: '<svg class="screen-stand" viewBox="0 0 400 92" aria-hidden="true"><path class="stand-shell" d="M146 0H254L262 70H138Z"/><path class="stand-shade" d="M146 0H254L257 24H143Z"/><path class="stand-shell" d="M118 70H282Q294 70 294 80T282 90H118Q106 90 106 80T118 70Z"/></svg>',
+    '<svg class="screen-stand" preserveAspectRatio="none" viewBox="0 0 1000 124" aria-hidden="true"><path class="stand-shell" d="M62 0H938L992 100V108Q992 122 976 122H24Q8 122 8 108V100Z"/><path class="stand-keys" d="M118 12H882L904 58H96Z"/><path class="stand-gaps" d="M113 22H887M108 33.5H892M102 46H898M177 12L163 46M235 12L224 46M294 12L286 46M353 12L347 46M412 12L408 46M471 12L469 46M529 12L531 46M588 12L592 46M647 12L653 46M706 12L714 46M765 12L776 46M823 12L837 46M157 46L153 58M208 46L204 58M259 46L256 58M685 46L688 58M741 46L744 58M796 46L800 58M847 46L852 58"/><path class="stand-line" d="M367 68H633L641 92H359ZM8 100H992"/></svg>',
+  imac: '<svg class="screen-stand" preserveAspectRatio="none" viewBox="0 0 400 92" aria-hidden="true"><path class="stand-shell" d="M146 0H254L262 70H138Z"/><path class="stand-shade" d="M146 0H254L257 24H143Z"/><path class="stand-shell" d="M118 70H282Q294 70 294 80T282 90H118Q106 90 106 80T118 70Z"/></svg>',
 };
 
 const clock = (seconds: number) =>
@@ -54,7 +54,10 @@ const clock = (seconds: number) =>
 
 export function startWall(wall: HTMLElement, status: HTMLElement): void {
   const calm = matchMedia('(prefers-reduced-motion: reduce)');
-  const narrow = matchMedia('(max-width: 720px)');
+  // Keep in step with the small screens in home.css.
+  const small = matchMedia(
+    '(max-width: 720px), (max-width: 1060px) and (min-aspect-ratio: 5/4), (max-height: 700px) and (min-aspect-ratio: 5/4)',
+  );
   // The demo below names the same excerpt and its poster.
   const source = document.querySelector<HTMLVideoElement>('.demo-show')!;
   const poster = new Image();
@@ -195,7 +198,7 @@ export function startWall(wall: HTMLElement, status: HTMLElement): void {
     status.setAttribute('aria-live', touched ? 'polite' : 'off');
     for (const [index, { el, says, place }] of screens.entries()) {
       el.classList.toggle('did-press', index === by);
-      says.textContent = index === by && !narrow.matches ? line : place;
+      says.textContent = index === by && !small.matches ? line : place;
     }
   }
   function setPlaying(next: boolean, by: number): void {
