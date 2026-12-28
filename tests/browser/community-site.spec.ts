@@ -1110,6 +1110,7 @@ async function leaveVideo(
   await page.evaluate((mode) => {
     const root = document.documentElement;
     let seat: string | null = null;
+    let delayedStatus: (() => void) | undefined;
     window.addEventListener('message', async (event) => {
       if (event.source !== window || event.data?.source !== 'watchsesh:site') return;
       if (document.body.dataset['view'] !== 'room') return;
@@ -1146,19 +1147,45 @@ async function leaveVideo(
         name: null,
         notice: null,
       };
-      window.postMessage(
-        { source: 'watchsesh:extension', id, answer: { ok: true, status } },
-        location.origin,
-      );
+      const reply = () =>
+        window.postMessage(
+          { source: 'watchsesh:extension', id, answer: { ok: true, status } },
+          location.origin,
+        );
+      if (command.do === 'status' && root.dataset['delayStatus'] === 'next') {
+        root.dataset['delayStatus'] = 'waiting';
+        delayedStatus = () => {
+          window.addEventListener('message', function delivered(message) {
+            if (message.data?.source !== 'watchsesh:extension' || message.data.id !== id) return;
+            window.removeEventListener('message', delivered);
+            root.dataset['delayStatus'] = 'delivered';
+          });
+          reply();
+        };
+        return;
+      }
+      reply();
+      if (command.do === 'join') delayedStatus?.();
     });
   }, behavior);
 
   await page.locator('#submit-room').click();
   const connection = page.locator('#connect-panel');
   await expect(connection).toHaveAttribute('data-state', 'found', { timeout: 15000 });
+  if (scenario === 'connected') {
+    // A probe started before the join can answer just after it.
+    await page.evaluate(() => {
+      document.documentElement.dataset['delayStatus'] = 'next';
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    await expect(page.locator('html')).toHaveAttribute('data-delay-status', 'waiting');
+  }
   await page.locator('#connect-video').click();
   await expect(page.locator('html')).toHaveAttribute('data-joining-video', 'new');
-  if (scenario === 'connected') await expect(connection).toHaveAttribute('data-state', 'connected');
+  if (scenario === 'connected') {
+    await expect(page.locator('html')).toHaveAttribute('data-delay-status', 'delivered');
+    await expect(connection).toHaveAttribute('data-state', 'connected');
+  }
   if (scenario === 'timed-out') {
     await page.clock.fastForward(15000);
     await expect(page.locator('#notice')).toHaveAttribute('data-support-code', 'E05');
