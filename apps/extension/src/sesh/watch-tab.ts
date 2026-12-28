@@ -1,6 +1,7 @@
 import { browser } from 'wxt/browser';
 import { SERVICES, servicePage, WatchSeshError, type RoomView } from '@watchsesh/shared';
 import { sendMessage, type Follow, type PlayerState } from '../messaging';
+import { hostOrigin } from '../storage/host';
 import { readSesh, updateSesh, withNotice, withoutNotice } from './state';
 
 // After steering the tab to new media, the old page can still report what it
@@ -37,6 +38,7 @@ export function watchPageAnswers(tabId: number): Promise<boolean> {
 export class WatchTab {
   /** The room media this tab was last steered to. */
   #steeredTo: string | null = null;
+  #claimedTab: number | undefined;
   #generation = 0;
   #session = 0;
   #route: { tabId: number; mediaId: string; result: Promise<boolean> } | null = null;
@@ -47,6 +49,7 @@ export class WatchTab {
   constructor(
     private readonly closed: () => void,
     private readonly loaded: (tabId: number) => Promise<void>,
+    private readonly away: () => void,
   ) {}
 
   listen(): void {
@@ -62,6 +65,7 @@ export class WatchTab {
   reset(): void {
     this.#generation++;
     this.#session++;
+    this.#claimedTab = undefined;
     this.#route = null;
     this.#seen = null;
     this.#steeredTo = null;
@@ -71,19 +75,42 @@ export class WatchTab {
   /**
    * Makes the tab play what the room plays. `openOnly` only starts loading the
    * room's media when the tab isn't on it, and hands over no timeline.
+   * Only an explicit join or Go back can claim a tab outside the service.
    */
-  async follow(room: RoomView, follow: Follow, openOnly = false): Promise<void> {
+  async follow(
+    room: RoomView,
+    follow: Follow,
+    openOnly = false,
+    claimedTab?: number,
+  ): Promise<void> {
     if (this.#seen?.code === room.code && room.rev < this.#seen.rev) return;
     this.#seen = { code: room.code, rev: room.rev };
     const generation = ++this.#generation;
+    // A page-complete event can supersede the join while the browser looks
+    // up the tab. Only the latest follow may consume this one-time handoff.
+    if (claimedTab !== undefined) this.#claimedTab = claimedTab;
     const mediaId = room.timeline.mediaId;
     if (this.#route?.mediaId !== mediaId) this.#route = null;
     const tabId = await this.find(room, generation);
-    if (tabId === null || generation !== this.#generation) return;
+    if (generation !== this.#generation) return;
+    if (tabId === null) {
+      this.#claimedTab = undefined;
+      return;
+    }
     if (mediaId !== this.#steeredTo) {
       const tab = await browser.tabs.get(tabId).catch(() => null);
       if (generation !== this.#generation) return;
-      const page = servicePage(tab?.url);
+      const url = tab?.pendingUrl || tab?.url;
+      const page = servicePage(url);
+      // An invite tab can change sites while the room is admitting this viewer.
+      const claimed =
+        this.#claimedTab === tabId &&
+        (url === 'about:blank' || url?.startsWith(hostOrigin() + '/'));
+      this.#claimedTab = undefined;
+      if (page?.service.id !== room.service && !claimed) {
+        await this.#navigated(tabId, url ?? '');
+        return;
+      }
       if (page?.service.id !== room.service || page.mediaId !== mediaId) {
         this.#steeredTo = null;
         this.#navigating = { to: mediaId, since: Date.now() };
@@ -101,6 +128,16 @@ export class WatchTab {
           }
           routed = await this.#route.result;
           if (generation !== this.#generation) return;
+          if (!routed) {
+            // The viewer may have left YouTube while the native router was answering.
+            const current = await browser.tabs.get(tabId).catch(() => null);
+            if (generation !== this.#generation) return;
+            if (servicePage(current?.pendingUrl || current?.url)?.service.id !== room.service) {
+              this.#route = null;
+              this.#navigating = null;
+              return;
+            }
+          }
         }
         if (!routed) {
           this.#route = null;
@@ -119,7 +156,7 @@ export class WatchTab {
       }
       this.#route = null;
       this.#steeredTo = mediaId;
-    }
+    } else this.#claimedTab = undefined;
     if (openOnly) return;
     await this.#deliver(async () => {
       if (generation !== this.#generation) return;
@@ -146,9 +183,9 @@ export class WatchTab {
   }
 
   /** Sends the tab back to the room's media, e.g. in a host-only sesh. */
-  steerBack(room: RoomView, follow: Follow): Promise<void> {
+  steerBack(room: RoomView, follow: Follow, claimedTab?: number): Promise<void> {
     this.#steeredTo = null;
-    return this.follow(room, follow);
+    return this.follow(room, follow, false, claimedTab);
   }
 
   async stop(tabId: number | null): Promise<void> {
@@ -190,6 +227,11 @@ export class WatchTab {
     // Off the service entirely, the sesh can't play here until they come back;
     // once they do, the notice has done its job.
     const away = page?.service.id !== state.room.service;
+    if (away) {
+      // The departing content script cannot report that its ad or stall ended.
+      this.away();
+      if (state.notice === 'P05') return;
+    }
     await updateSesh((now) => {
       if (session !== this.#session || now.tabId !== tabId) return now;
       return away ? withNotice(now, 'P05') : withoutNotice(now, 'P05');

@@ -107,6 +107,9 @@ export class Sesh {
   readonly tab = new WatchTab(
     () => void this.leave(true),
     (tabId) => this.pageLoaded(tabId),
+    () => {
+      if (this.#wait) void this.wait(null);
+    },
   );
   #link: RoomLink | null = null;
   // A reopened socket has no seat until its token has been accepted again.
@@ -470,8 +473,9 @@ export class Sesh {
   }
 
   /** The viewer is off the show (a profile picker, a sign-in, browsing) and wants it back. */
-  backToShow(): Promise<void> {
-    return this.#steer(true);
+  async backToShow(): Promise<void> {
+    const { tabId } = await readSesh();
+    if (tabId !== null) await this.#steer(true, tabId);
   }
 
   async chat(text: string, replyTo?: string): Promise<void> {
@@ -724,7 +728,7 @@ export class Sesh {
     if (this.#wait) void link.send('wait', { wait: this.#wait });
     // A tab that still has to load the show starts loading now; the timeline
     // follows once the clock is known.
-    await this.#steer(false, undefined, true);
+    await this.#steer(false, tabId ?? undefined, true);
     await clocked;
     if (this.#admitted !== link) return;
     this.#lastSample = { wall: Date.now(), steady: performance.now() };
@@ -847,10 +851,10 @@ export class Sesh {
       return;
     if (expectedTab !== undefined && expectedTab !== tabId) return;
     const follow = this.#followFor(room, membership.memberId);
-    if (back) await this.tab.steerBack(room, follow);
+    if (back) await this.tab.steerBack(room, follow, expectedTab);
     else {
       const target = declinedPressId ? { ...follow, declinedPressId } : follow;
-      await this.tab.follow(room, target, openOnly);
+      await this.tab.follow(room, target, openOnly, openOnly ? expectedTab : undefined);
     }
   }
 

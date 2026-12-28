@@ -68,6 +68,7 @@ function harness(url = movie) {
   const navigations: string[] = [];
   const loaded: number[] = [];
   let closes = 0;
+  let away = 0;
   let removed!: (id: number) => void;
   let updated!: (id: number, change: { url?: string; status?: string }) => void;
   let replaced!: (added: number, removed: number) => Promise<void>;
@@ -113,6 +114,7 @@ function harness(url = movie) {
   const module = loadSource('../apps/extension/src/sesh/watch-tab.ts', {
     'wxt/browser': { browser },
     '@watchsesh/shared': shared,
+    '../storage/host': { hostOrigin: () => 'https://watchsesh.com' },
     '../messaging': { sendMessage: (...args: Parameters<typeof io.send>) => io.send(...args) },
     './state': {
       readSesh: () => io.read(),
@@ -132,6 +134,9 @@ function harness(url = movie) {
       loaded.push(id);
       if (id === state.tabId) await tab.follow(room, follow);
     },
+    () => {
+      away++;
+    },
   );
   tab.listen();
   return {
@@ -142,6 +147,9 @@ function harness(url = movie) {
     navigations,
     loaded,
     removed,
+    get away() {
+      return away;
+    },
     get closes() {
       return closes;
     },
@@ -155,7 +163,7 @@ function harness(url = movie) {
 
 test('invite navigation delivers the timeline on completion; reload and Safari replacement redeliver it', async () => {
   const h = harness('https://watchsesh.com/join#room=ABCD2345EF');
-  await h.tab.follow(room, follow);
+  await h.tab.follow(room, follow, true, 7);
   assert.deepEqual(h.navigations, [movie]);
   assert.equal(h.messages.length, 0);
   h.updated(7, { url: movie });
@@ -169,6 +177,15 @@ test('invite navigation delivers the timeline on completion; reload and Safari r
   h.replaced(8, 7);
   await flush();
   assert.equal(h.messages.at(-1)?.tabId, 8);
+});
+
+test('an overlapping page load preserves the invite handoff only for its selected tab', async () => {
+  for (const selected of [7, 8]) {
+    const h = harness('about:blank');
+    const joining = h.tab.follow(room, follow, true, selected);
+    await Promise.all([joining, h.tab.follow(room, follow)]);
+    assert.deepEqual(h.navigations, selected === 7 ? [movie] : []);
+  }
 });
 
 test('old tab events awaiting storage cannot end or mark a replacement session', async () => {
@@ -453,6 +470,47 @@ test('the off-Netflix notice shows while away and goes once the tab is back', as
   assert.equal(h.state.notice, null);
 });
 
+test('a title change leaves an unrelated site alone and clears any player wait', async () => {
+  const h = harness();
+  await h.tab.follow(room, follow);
+  const url = 'https://example.com/draft';
+  h.io.get = async () => ({ id: 7, url });
+  h.updated(7, { url });
+  await flush();
+  assert.equal(h.away, 1);
+  const next = { ...room, rev: 2, timeline: { ...room.timeline, mediaId: '81122334' } };
+  await h.tab.follow(next, { ...follow, line: next.timeline });
+  assert.deepEqual(h.navigations, []);
+  assert.equal(h.state.notice, 'P05');
+  h.io.get = async () => ({ id: 7, url: movie });
+  await h.tab.follow(next, { ...follow, line: next.timeline });
+  assert.deepEqual(h.navigations, ['https://www.netflix.com/watch/81122334']);
+});
+
+test('a restored seat cannot take over an invite until an explicit return', async () => {
+  const h = harness('https://watchsesh.com/join#room=ABCD2345EF');
+  await h.tab.follow(room, follow, true);
+  await h.tab.follow(room, follow);
+  assert.deepEqual(h.navigations, []);
+  assert.equal(h.state.notice, 'P05');
+  await h.tab.steerBack(room, follow, 7);
+  assert.deepEqual(h.navigations, [movie]);
+});
+
+test('the invite handoff cannot outlive its page or leak to the next episode', async () => {
+  const draft = 'https://example.com/draft';
+  const h = harness(draft);
+  await h.tab.follow(room, follow, true, 7);
+  assert.deepEqual(h.navigations, []);
+  h.io.get = async () => ({ id: 7, url: movie });
+  await h.tab.follow(room, follow);
+  await h.tab.follow(room, follow, true, 7);
+  h.io.get = async () => ({ id: 7, url: movie, pendingUrl: 'https://watchsesh.com/' });
+  const next = { ...room, rev: 2, timeline: { ...room.timeline, mediaId: '81122334' } };
+  await h.tab.follow(next, { ...follow, line: next.timeline });
+  assert.deepEqual(h.navigations, []);
+});
+
 test('a tab loaded before WatchSesh was installed or updated is told apart', async () => {
   const h = harness();
   assert.equal(await h.answers(7), true);
@@ -540,6 +598,18 @@ for (const success of [true, false]) {
   });
 }
 
+test('a failed native route cannot overwrite a site opened while it was pending', async () => {
+  const h = harness('https://www.youtube.com/watch?v=aqz-KE-bpKQ');
+  const routed = deferred<boolean>();
+  h.io.send = async (name) => (name === 'sync:navigate' ? routed.promise : undefined);
+  const following = h.tab.follow(youtubeRoom, youtubeFollow);
+  await flush();
+  h.io.get = async () => ({ id: 7, url: 'https://example.com/draft' });
+  routed.resolve(false);
+  await following;
+  assert.deepEqual(h.navigations, []);
+});
+
 test('an unavailable native route still navigates normally', async () => {
   const h = harness('https://www.youtube.com/watch?v=aqz-KE-bpKQ');
   await h.tab.follow(youtubeRoom, youtubeFollow);
@@ -563,9 +633,9 @@ test('a rejected video navigation reports P04 and the next follow retries it', a
   h.io.navigate = async () => {
     throw new Error('Tab unavailable');
   };
-  await assert.rejects(h.tab.follow(room, follow), { code: 'P04' });
+  await assert.rejects(h.tab.follow(room, follow, true, 7), { code: 'P04' });
   h.io.navigate = async () => {};
-  await h.tab.follow(room, follow);
+  await h.tab.follow(room, follow, true, 7);
   assert.deepEqual(h.navigations, [movie]);
 });
 

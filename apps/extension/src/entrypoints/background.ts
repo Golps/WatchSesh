@@ -120,11 +120,19 @@ function reloadTabOnUpdate(): void {
   browser.runtime.onInstalled.addListener(async ({ reason }) => {
     if (reason !== 'update') return;
     await removeRetiredSettings();
-    const { tabId, membership } = await readSesh();
-    if (membership && tabId !== null) {
-      await browser.tabs.reload(tabId).catch(() => undefined);
-      await appendActivity(membership.code, ['WatchSesh updated, so this tab reloaded']);
+    const { tabId, membership, room } = await readSesh();
+    if (!membership || tabId === null || !room) return;
+    // The saved tab may now contain a draft, even on the same service.
+    const tab = await browser.tabs.get(tabId).catch(() => null);
+    if (!tab || tab.pendingUrl) return;
+    const page = servicePage(tab.url);
+    if (page?.service.id !== room.service || page.mediaId !== room.timeline.mediaId) return;
+    try {
+      await browser.tabs.reload(tabId);
+    } catch {
+      return;
     }
+    await appendActivity(membership.code, ['WatchSesh updated, so this tab reloaded']);
   });
 }
 
@@ -191,10 +199,14 @@ function listenToPopupAndChat(sesh: Sesh): void {
       async (service) => {
         if (service !== here) return newTab();
         // A page loaded before WatchSesh was installed or updated can't sync until it reloads.
-        if (!(await watchPageAnswers(data.tabId)))
+        if (!(await watchPageAnswers(data.tabId))) {
+          const current = await browser.tabs.get(data.tabId).catch(() => null);
+          if (current?.pendingUrl || servicePage(current?.url)?.service.id !== service)
+            return newTab();
           await browser.tabs.reload(data.tabId).catch(() => {
             throw new WatchSeshError('E04');
           });
+        }
         return data.tabId;
       },
       data.password,
