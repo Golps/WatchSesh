@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { WatchSeshError } from '../packages/shared/src/index';
 import * as policy from '../apps/extension/src/storage/host-policy';
-import { loadRuntime } from './helpers/runtime';
+import { deferred, flush, loadRuntime } from './helpers/runtime';
 
 const a = 'https://first.example';
 const b = 'https://other.example:444';
@@ -177,3 +177,102 @@ for (const supportsGetKeys of [true, false]) {
     },
   );
 }
+
+test('a failed cold storage read does not strand the host or its watchers', async () => {
+  const store = storage();
+  const selection = { origin: a, calls: true };
+  const key = 'local:room-membership';
+  let reads = 0;
+  let permissionChecks = 0;
+  let watchers = 0;
+  const host = loadRuntime<typeof import('../apps/extension/src/storage/host')>(hostFile, {
+    'wxt/browser': {
+      browser: {
+        permissions: {
+          async contains() {
+            permissionChecks++;
+            return true;
+          },
+        },
+      },
+    },
+    'wxt/utils/storage': {
+      storage: {
+        defineItem<T>(name: string, options: { fallback: T }) {
+          const item = store.defineItem(name, options);
+          if (name === 'local:watchsesh-paired-instance') {
+            return {
+              ...item,
+              async getValue() {
+                if (++reads === 1) throw Error('storage briefly unavailable');
+                return await item.getValue();
+              },
+            };
+          }
+          return {
+            ...item,
+            watch() {
+              watchers++;
+              return () => watchers--;
+            },
+          };
+        },
+      },
+    },
+    '@watchsesh/shared': { WatchSeshError },
+    './host-policy': policy,
+  });
+  await host.pairingItem.setValue(selection);
+  const saved = host.hostItem<string | null>(key, { fallback: null });
+  const unsubscribe = saved.watch(() => {});
+  const failure = host.loadHost();
+  assert.equal(host.loadHost(), failure);
+  await assert.rejects(failure, /storage briefly unavailable/);
+  await flush();
+
+  const retry = host.loadHost();
+  assert.equal(host.loadHost(), retry);
+  assert.deepEqual(await retry, selection);
+  await flush();
+  assert.equal(watchers, 1);
+  assert.equal(host.hostOrigin(), a);
+  assert.equal(host.hostRevision(), 0);
+  await saved.setValue('kept-seat');
+  assert.equal(await saved.getValue(), 'kept-seat');
+  assert.equal(store.entries.get(policy.scopedKey(key, a)), 'kept-seat');
+  assert.equal(reads, 2);
+  assert.equal(permissionChecks, 1);
+
+  unsubscribe();
+  assert.equal(watchers, 0);
+});
+
+test('an old cold read failing after a host change cannot undo the new host', async () => {
+  const checkingPermission = deferred<void>();
+  const oldPermission = deferred<boolean>();
+  const host = loadRuntime<typeof import('../apps/extension/src/storage/host')>(hostFile, {
+    'wxt/browser': {
+      browser: {
+        permissions: {
+          contains() {
+            checkingPermission.resolve();
+            return oldPermission.promise;
+          },
+        },
+      },
+    },
+    'wxt/utils/storage': { storage: storage() },
+    '@watchsesh/shared': { WatchSeshError },
+    './host-policy': policy,
+  });
+  await host.pairingItem.setValue({ origin: a, calls: true });
+  const oldHost = host.loadHost();
+  await checkingPermission.promise;
+  await host.changeHost(() => ({ origin: b, calls: false }));
+  const newHost = host.loadHost();
+  oldPermission.reject(new Error('delayed permission failure'));
+  await assert.rejects(oldHost, /delayed permission failure/);
+  assert.equal(host.loadHost(), newHost);
+  assert.deepEqual(await newHost, { origin: b, calls: false });
+  assert.equal(host.hostOrigin(), b);
+});
