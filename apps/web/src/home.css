@@ -426,39 +426,68 @@
     text-align: center;
     text-wrap: balance;
   }
+  /* The same two by two as on a wide screen, small enough to see all four pause at once. */
   .wall {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 60px 16px;
-    margin-top: 64px;
-  }
-  .screen {
-    width: auto;
-    justify-self: stretch;
-  }
-  .screen-0,
-  .screen-3 {
-    grid-column: 1 / -1;
-  }
-  .is-imac :is(input, .screen-tag span) {
-    display: none;
-  }
-  .is-imac .screen-bar {
-    justify-content: space-between;
-    padding: 0 8px 4px 4px;
-  }
-  .is-imac .screen-case {
-    padding: 6px 6px 0;
-    border-radius: 14px;
-  }
-  .is-imac .screen-case::after {
-    margin: 6px -6px 0;
+    gap: 68px 14px;
+    margin-top: 84px;
   }
   .screen-tag {
+    left: 50%;
+    top: -44px;
+    gap: 6px;
+    padding: 3px 12px 3px 6px;
     font-size: 15px;
+    translate: -50%;
   }
   .screen-tag img {
     width: 32px;
     height: 32px;
+  }
+  .screen-bar {
+    justify-content: space-between;
+    gap: 4px;
+    padding: 0 8px 0 0;
+    font-size: 13px;
+  }
+  /* Still 44px to press, but the drawn button leaves room for the picture. */
+  .screen-toggle,
+  .screen-toggle:hover {
+    background: radial-gradient(circle, var(--tomato) 15px, transparent 15.5px);
+  }
+  .screen-toggle svg {
+    width: 14px;
+    height: 14px;
+  }
+  .is-laptop .screen-case {
+    padding: 6px 6px 8px;
+    border-radius: 12px 12px 0 0;
+  }
+  .is-imac .screen-case {
+    padding: 6px 6px 0;
+    border-radius: 12px;
+  }
+  .is-imac .screen-case::after {
+    margin: 6px -6px 0;
+  }
+  .screen-glass {
+    border-radius: 5px;
+  }
+  /* At this size the drawn lines would swallow the keys. */
+  .screen-stand path {
+    stroke-width: 2.5px;
+  }
+  .screen-stand .stand-gaps {
+    stroke-width: 0.75px;
+  }
+  .screen-stand .stand-line {
+    stroke-width: 1.5px;
+  }
+}
+/* A phone keeps the remote and the clock. The city and the seek bar need more width. */
+@media (max-width: 600px) {
+  .screen-bar input,
+  .screen-tag span {
+    display: none;
   }
 }
 
