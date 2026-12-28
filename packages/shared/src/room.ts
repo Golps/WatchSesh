@@ -101,6 +101,11 @@ export type Room = {
   /** In join order, so the first is the host. */
   readonly members: readonly Member[];
   readonly cue: Cue | null;
+  /**
+   * The deadline of a cue that a pause interrupted. Until then players may still
+   * be seeking, and a paused one doesn't say when it's there. Absent in older rooms.
+   */
+  readonly settleBy?: number | null;
 };
 
 /** The room and visit to a title in which a player observed a gesture or chose a new title. */
@@ -644,32 +649,33 @@ function intent(room: Room, id: string, wish: Intent, now: number): Room {
     by: id,
   };
   // Any change replaces a start still being cued.
-  const open = { ...room, cue: null, closesAt: keepOpen(room, OPEN_FOR.idle, now) };
+  const open = {
+    ...room,
+    cue: null,
+    settleBy: null,
+    closesAt: keepOpen(room, OPEN_FOR.idle, now),
+  };
+  // Another press says nothing about the other decoders, so the deadline of a
+  // start they may still be seeking to stands, also across a pause.
+  const deadline = room.cue?.until ?? room.settleBy ?? 0;
+  const pending = deadline > now ? deadline : null;
 
   if (!wish.playing) {
-    return changeTimeline(open, {
-      ...base,
-      pos: clampPosition(wish.pos),
-      at: now,
-      rate: 0,
-      hold: false,
-    });
+    const pos = clampPosition(wish.pos);
+    const paused = changeTimeline(open, { ...base, pos, at: now, rate: 0, hold: false });
+    return { ...paused, settleBy: changedMedia ? null : pending };
   }
   // A rolling player is already past `pos` by the time this arrives.
   const here = clampPosition(wish.rolling ? wish.pos + (now - observed) / 1000 : wish.pos);
-  const jump =
-    wish.mediaId !== room.timeline.mediaId ||
-    Math.abs(here - positionAt(room.timeline, now)) > SAME_SPOT_SEC;
+  const jump = changedMedia || Math.abs(here - positionAt(room.timeline, now)) > SAME_SPOT_SEC;
   // A start somewhere else cues first, also while the room is held: whoever
   // isn't being waited for still has to get there before it resumes.
-  // A second Play near the target says nothing about the other decoders.
-  // Keep the deadline, and keep prior readiness only for the exact same target.
-  const pending = !jump && room.cue && room.cue.until > now ? room.cue : null;
-  if ((jump || pending) && connectedIds(room).length > 1) {
+  // So does a start while others may still be seeking. Only the exact same
+  // target keeps the readiness they already reported.
+  const until = jump ? now + (changedMedia ? CUE_LIMIT.media : CUE_LIMIT.seek) : pending;
+  if (until !== null && connectedIds(room).length > 1) {
     const cued = changeTimeline(open, { ...base, pos: here, at: now, rate: 0, hold: true });
-    const limit = wish.mediaId === room.timeline.mediaId ? CUE_LIMIT.seek : CUE_LIMIT.media;
-    const until = pending?.until ?? now + limit;
-    const ready = pending && here === room.timeline.pos ? pending.ready : [];
+    const ready = !jump && here === room.timeline.pos ? (room.cue?.ready ?? []) : [];
     return { ...cued, cue: { seq: cued.timeline.seq, until, ready } };
   }
   if (isHeld(room)) {
