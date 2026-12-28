@@ -1,3 +1,12 @@
+# WatchSesh 1.7.3 · Steadier rooms when tabs change
+
+- Opening another streaming service in your watch tab no longer changes the title for everyone in the room.
+- After you leave a room, an invite page you still have open won’t put you back in it. Choose **Join again** when you want to return.
+- A sleeping watch tab can’t hold up joining, reconnecting or leaving for more than a few seconds.
+- If the host’s computer goes silent while friends keep chatting, someone else gets the controls. That used to wait for the chat to go quiet.
+- On a phone, the four friends’ screens on the [homepage](https://watchsesh.com/) sit two by two. The Netflix card says what to expect with ads.
+- [Update a ZIP installation](self-hosting.md#install-the-extension) to get the extension fixes. If you host a site, update it too for the host controls fix. New [Railway installations](railway.md#what-the-preview-covers) use 1.7.3 and serve the same three extension downloads as WatchSesh.com.
+
 # WatchSesh 1.7.2 · A sturdier server for hosts
 
 - The server answers a room code it never gave out without opening a room. People joining see the same message as before. Rooms that are open during the update keep working.
