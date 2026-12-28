@@ -788,10 +788,10 @@ test('rapid lobby skips accumulate from the previous acknowledgement', async () 
 test('a queued lobby skip does not wait for the preceding chat activity write', async () => {
   const pending = deferred<void>();
   let slow = false;
-  const h = joiningSession({
-    appendActivity: (_code: string, lines: string[]) =>
-      slow && lines.length ? pending.promise : noop(),
-  });
+  const appendActivity = async (_code: string, lines: string[]) => {
+    if (slow && lines.length) await pending.promise;
+  };
+  const h = joiningSession({ appendActivity });
   await h.session.join(h.room.code, async () => 7);
   const link = h.links[0]!;
   const peer = { ...h.room.members[0]!, id: 'peer', name: 'Peer' };
