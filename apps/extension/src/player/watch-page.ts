@@ -257,6 +257,11 @@ export function runWatchPage(
     onMessage('sync:follow', ({ data }) => {
       // The same tab can now be showing a different streaming service.
       if (data.service !== undefined && data.service !== service.id) return;
+      // A native title change can leave the ad marker continuously visible.
+      const media = data.line.mediaId;
+      if (adFor !== null && media !== adFor && pageMedia() === media && service.ad?.()) {
+        adFor = media;
+      }
       bind();
       follow = data;
       holdPort();

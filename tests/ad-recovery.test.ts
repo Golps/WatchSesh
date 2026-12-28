@@ -7,7 +7,13 @@ import { PlayerSync } from '../apps/extension/src/player/player-sync';
 import { PLAYERS } from '../apps/extension/src/player/players';
 import { youtubeService } from '../apps/extension/src/player/youtube';
 import * as waits from '../apps/extension/src/player/waits';
+import type { WatchTab } from '../apps/extension/src/sesh/watch-tab';
 import { loadRuntime } from './helpers/runtime';
+
+type Handler = (message?: { data: unknown }) => unknown;
+
+const leaveTab = () => undefined;
+const loadTab = async () => undefined;
 
 const hrefs = {
   hulu: 'https://www.hulu.com/watch/0f1e2d3c-4b5a-4968-8776-655443322110',
@@ -38,6 +44,7 @@ const makeVideo = () =>
 function fixture(t: TestContext, service: keyof typeof hrefs, playingBeforeAd: boolean) {
   t.mock.timers.enable({ apis: ['Date', 'setInterval', 'setTimeout'], now: 10_000 });
   const page = shared.servicePage(hrefs[service])!;
+  let displayed = page.mediaId;
   let room = shared.openRoom(
     'QA234DEFGH',
     { service, mediaId: page.mediaId!, title: '', pos: 0, playing: true, control: 'everyone' },
@@ -71,8 +78,17 @@ function fixture(t: TestContext, service: keyof typeof hrefs, playingBeforeAd: b
           return root;
         case '#movie_player video.html5-main-video':
           return video;
+        case 'ytd-app':
+          return {
+            dispatchEvent: (event: CustomEvent) => {
+              assert.equal(event.type, 'yt-navigate');
+              displayed = event.detail.endpoint.watchEndpoint.videoId;
+              location.href = shared.SERVICES.youtube.watchUrl(displayed!);
+              tab.get('popstate')!();
+            },
+          };
         case 'ytd-watch-flexy':
-          return { getAttribute: () => page.mediaId };
+          return { getAttribute: () => displayed };
         default:
           return null;
       }
@@ -94,7 +110,7 @@ function fixture(t: TestContext, service: keyof typeof hrefs, playingBeforeAd: b
       else Reflect.deleteProperty(globalThis, key);
     });
   }
-  const callbacks = new Map<string, (arg?: { data: Follow }) => void>();
+  const callbacks = new Map<string, Handler>();
   const tab = new Map<string, () => void>();
   const ticks: (() => void)[] = [];
   const deliver = () => {
@@ -118,7 +134,7 @@ function fixture(t: TestContext, service: keyof typeof hrefs, playingBeforeAd: b
       '@watchsesh/shared': shared,
       '../utils/media-title': { showTitle: () => 'Movie' },
       '../messaging': {
-        onMessage: (name: string, fn: (arg?: { data: Follow }) => void) => callbacks.set(name, fn),
+        onMessage: (name: string, fn: Handler) => callbacks.set(name, fn),
         async sendMessage(name: string, wait: shared.Wait | null) {
           if (name !== 'player:wait') return;
           room = shared.step(room, { kind: 'wait', id: 'guest', wait }, Date.now());
@@ -130,6 +146,7 @@ function fixture(t: TestContext, service: keyof typeof hrefs, playingBeforeAd: b
       './waits': waits,
     },
   );
+  const adapter = service === 'youtube' ? youtubeService() : html5Service(PLAYERS.hulu);
   runWatchPage(
     {
       onInvalidated() {},
@@ -138,7 +155,7 @@ function fixture(t: TestContext, service: keyof typeof hrefs, playingBeforeAd: b
         if (ms === 250) ticks.push(tick);
       },
     } as never,
-    service === 'youtube' ? youtubeService() : html5Service(PLAYERS.hulu),
+    adapter,
   );
   deliver();
 
@@ -182,6 +199,50 @@ function fixture(t: TestContext, service: keyof typeof hrefs, playingBeforeAd: b
     browse() {
       location.href = new URL('/', location.href).href;
       tab.get('popstate')!();
+    },
+    async switchTitleDuringAd() {
+      const mediaId = 'dQw4w9WgXcQ';
+      room = shared.step(
+        room,
+        {
+          kind: 'intent',
+          id: 'host',
+          intent: { mediaId, pos: 0, playing: true, rolling: false, at: Date.now() },
+        },
+        Date.now(),
+      );
+      const view = shared.viewOf(room, 2, Date.now());
+      const { WatchTab: Tab } = loadRuntime<{ WatchTab: typeof WatchTab }>(
+        new URL('../apps/extension/src/sesh/watch-tab.ts', import.meta.url),
+        {
+          '@watchsesh/shared': shared,
+          'wxt/browser': {
+            browser: {
+              tabs: {
+                get: async () => ({ url: location.href }),
+                update() {
+                  throw Error('The native router must navigate the existing page.');
+                },
+              },
+            },
+          },
+          '../messaging': {
+            sendMessage: async (name: string, data: unknown) => callbacks.get(name)!({ data }),
+          },
+          './state': { readSesh: async () => ({ room: view, tabId: 7 }) },
+        },
+      );
+      const watchTab = new Tab(leaveTab, loadTab);
+      const follow: Follow = {
+        line: view.timeline,
+        source: shared.playbackSource(view),
+        service,
+        offset: 0,
+        mayControl: true,
+        alone: false,
+      };
+      await watchTab.follow(view, follow);
+      assert.equal(shared.servicePage(location.href)?.mediaId, mediaId);
     },
     pause() {
       const { mediaId, pos } = room.timeline;
@@ -279,4 +340,14 @@ test('a decoder that never returns after an ad cannot hold the room indefinitely
   assert.equal(page.room.timeline.rate, 1);
   page.advance();
   assert.equal(page.room.timeline.rate, 1);
+});
+
+test('a continuous ad marker tracks a title the room opens in YouTube', async (t) => {
+  const page = fixture(t, 'youtube', false);
+  await page.switchTitleDuringAd();
+  page.advance();
+  assert.equal(page.room.members[1]?.wait, 'ad');
+  page.finishAd(true);
+  page.advance();
+  assert.equal(page.room.members[1]?.wait, 'buffering');
 });
