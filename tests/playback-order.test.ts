@@ -43,6 +43,7 @@ for (const start of ['seek', 'media'] as const) {
       let now = 0;
       let pos = 0;
       let paused = false;
+      let interrupted = false;
       let waiting = false;
       const pending = new Set(['a', 'b']);
       const apply = (input: RoomInput) => {
@@ -62,7 +63,14 @@ for (const start of ['seek', 'media'] as const) {
           // A second skip back can land at zero again while a peer is still seeking.
           // Only a different target needs fresh acknowledgements from both players.
           paused = event === 'pause';
-          if (paused) pending.clear();
+          if (paused) {
+            // A paused player reports nothing, so a peer may still be seeking.
+            interrupted ||= pending.size > 0;
+            pending.clear();
+          } else if (interrupted) {
+            interrupted = false;
+            pending.add('a').add('b');
+          }
           if (event === 'nudge') {
             pos++;
             if (pending.size) pending.add('a').add('b');

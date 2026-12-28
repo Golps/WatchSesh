@@ -16,7 +16,7 @@ These requirements apply equally to UI cleanups and backend work. Keep the exten
 - When a second player joins a solo viewer who is already in an ad or buffering, apply the existing wait immediately. Reevaluate the hold when the waiting viewer recovers or leaves.
 - A newcomer joining must never start playback, whoever the hold is named after. A hold for someone who dropped out ends as a pause when they never return, and a held room never starts playing to nobody.
 - A start somewhere else cues every connected player there, also while the room waits for an ad or buffering.
-- Pressing Play again near a pending start must respect the original readiness deadline. Only the exact same target can reuse earlier ready signals.
+- Pressing Play again near a pending start must respect the original readiness deadline. Only the exact same target can reuse earlier ready signals. A Pause in between doesn’t end that wait: Play before the deadline asks every player again.
 - A queued playback command needs uninterrupted control. In host-only mode, handing over control invalidates the old host's queued command even if they become host again.
 - The chat only says "Everyone is ready" when everyone is. When the room stops waiting it says it plays on, and a play pressed into a wait says what the room still waits for.
 - A page's first wait reading is always reported, so a reload during an ad cannot leave the room waiting for it. The background keeps the reported wait across a suspension.

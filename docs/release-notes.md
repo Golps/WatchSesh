@@ -1,3 +1,11 @@
+# WatchSesh 1.7.4 · Everyone starts together
+
+- Pressing Play again right after a skip no longer starts the movie while a friend is still loading. The same goes for Pause and then Play. The room waits up to 3 seconds, or 10 for a new title.
+- When only the host has the controls, a late Play from someone who filled in as host no longer restarts the movie after the host has come back.
+- The extension loads about 70% less code on streaming pages, and it goes idle when you're not in a room.
+- Leaving while offline and then coming back to the same room no longer risks losing your spot.
+- The playback fixes are in the server, so update your site if you host one. The lighter extension needs the 1.7.4 ZIP. Extension 1.7.3 still works with updated sites. New [Railway installations](railway.md#what-the-preview-covers) use 1.7.4.
+
 # WatchSesh 1.7.3 · Steadier rooms when tabs change
 
 - Opening another streaming service in your watch tab no longer changes the title for everyone in the room.
