@@ -1679,7 +1679,7 @@ test('a pending start follows clock corrections even with the same timeline sequ
   assert.deepEqual(p.taken(), [{ kind: 'play' }]);
 });
 
-test('a paused decoder at the end of an ad needs playable content before resuming', () => {
+test('an ad landing needs playable content or progress before resuming', () => {
   const ad = checkWait(notWaiting, null, true, 0);
   const video = {
     paused: true,
@@ -1692,7 +1692,14 @@ test('a paused decoder at the end of an ad needs playable content before resumin
   assert.equal(loading.wait, 'buffering');
   const buffered = { length: 1, start: () => 44, end: () => 49 };
   assert.equal(checkWait(loading, { ...video, buffered }, false, 500).wait, null);
-  assert.equal(checkWait(ad, { ...video, paused: false }, false, 250).wait, null);
+  const autoplay = { ...video, paused: false };
+  const autoplayLoading = checkWait(ad, autoplay, false, 250);
+  assert.equal(autoplayLoading.wait, 'buffering');
+  assert.equal(checkWait(ad, { ...autoplay, buffered }, false, 250).wait, null);
+  assert.equal(
+    checkWait(autoplayLoading, { ...autoplay, currentTime: 45.25 }, false, 500).wait,
+    null,
+  );
   assert.equal(checkWait(loading, { ...video, ended: true }, false, 500).wait, null);
   assert.equal(checkWait(ad, null, false, 250).wait, null);
 });
