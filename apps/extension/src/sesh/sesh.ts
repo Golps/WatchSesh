@@ -111,7 +111,7 @@ export class Sesh {
     () => void this.leave(true),
     (tabId) => this.pageLoaded(tabId),
     () => {
-      if (this.#wait) void this.wait(null);
+      if (this.#wait) void this.wait(null).catch(() => undefined);
     },
   );
   #link: RoomLink | null = null;
@@ -470,7 +470,19 @@ export class Sesh {
   async wait(wait: Wait | null): Promise<void> {
     this.#wait = wait;
     void rememberWait(wait);
-    await this.#link?.send('wait', { wait });
+    const link = this.#link;
+    if (!link) return;
+    const reply = await link.send('wait', { wait });
+    // On a live connection let the page retry the current sample once. A
+    // reconnect already restores the latest wait after checking the tab.
+    if (
+      !reply.ok &&
+      (reply.code === 'S02' || reply.code === 'N02' || reply.code === 'N05') &&
+      link === this.#admitted &&
+      link.open &&
+      this.#wait === wait
+    )
+      throw new WatchSeshError(reply.code);
   }
 
   async ready(seq: number): Promise<void> {
