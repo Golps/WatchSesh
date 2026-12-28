@@ -437,12 +437,13 @@ test('a missing, mismatched or expired read leaves the next Play free to send', 
   assert.deepEqual(await reconnect('expired-read', expire), expected);
 });
 
+const join = (id: string): shared.RoomInput => ({ kind: 'join', id, name: id, key: id });
+const view = (state: shared.Room, rev: number) =>
+  shared.roomViewSchema.parse(shared.viewOf(state, rev, Date.now()));
+
 test('an offline press needs uninterrupted control even across repeated drops', async (t) => {
   const at = shared.DROP_OUT_AFTER;
   t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: at + 1_000 });
-  const join = (id: string): shared.RoomInput => ({ kind: 'join', id, name: id, key: id });
-  const view = (state: shared.Room, rev: number) =>
-    shared.roomViewSchema.parse(shared.viewOf(state, rev, Date.now()));
   for (const control of ['host', 'everyone'] as const) {
     let before: shared.Room = { ...initial, control };
     for (const id of ['viewer', 'peer', 'guest']) before = shared.step(before, join(id), 0);
@@ -458,12 +459,8 @@ test('an offline press needs uninterrupted control even across repeated drops', 
     assert.deepEqual(await reconnect(silent), ['join', 'rejoin', play]);
     const scrubbed = { ...silent, tick: (ms: number) => t.mock.timers.tick(ms) };
     assert.deepEqual(await reconnect(scrubbed), ['join', 'rejoin', play]);
-    assert.deepEqual(await reconnect(silent, undefined, 'join'), [
-      'join',
-      'rejoin',
-      'rejoin',
-      play,
-    ]);
+    const repeated = await reconnect(silent, undefined, 'join');
+    assert.deepEqual(repeated, ['join', 'rejoin', 'rejoin', play]);
 
     for (const playing of [true, false]) {
       const intent = { mediaId: initial.timeline.mediaId, pos: 0, playing, rolling: false, at };
@@ -486,7 +483,7 @@ test('an offline press needs uninterrupted control even across repeated drops', 
 });
 
 test('a control change while a replay is in flight cannot hide behind the same timeline', () => {
-  const joined = shared.step(initial, { kind: 'join', id: 'viewer', key: 'k', name: 'Viewer' }, 0);
+  const joined = shared.step(initial, join('viewer'), 0);
   const args = {
     mediaId: joined.timeline.mediaId,
     pos: 0,
