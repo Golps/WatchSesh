@@ -4,6 +4,7 @@ import {
   CUE_LIMIT,
   DROP_OUT_AFTER,
   LIFETIME,
+  OPEN_FOR,
   PLAYER_LIMIT,
   RECONNECT_GRACE,
   WAIT_LIMIT,
@@ -857,6 +858,40 @@ for (const first of ['close', 'lobby frame'] as const) {
   });
 }
 
+for (const live of [true, false]) {
+  for (const first of ['join', 'alarm'] as const) {
+    test(`idle expiry checks for a live player (${first} first, live=${live})`, async (t) => {
+      t.mock.timers.enable({ apis: ['Date'], now: 100_000 });
+      const stored = new Map<string, unknown>();
+      const { server, host, peer, sockets, room } = await playbackRoom(stored);
+      // Both players go silent just long enough to time out at the idle deadline.
+      t.mock.timers.tick(OPEN_FOR.idle - SILENT_AFTER - 1);
+      host.answeredAt = peer.answeredAt = Date.now();
+      t.mock.timers.tick(SILENT_AFTER - 1);
+      const guest = new FakeSocket(newSeat(Date.now()), 'guest');
+      sockets.push(guest);
+      await server.onConnect(guest as never);
+      // The clock check wakes the room immediately before the players go silent.
+      await send(server, guest, 'time');
+      assert.equal(peer.closed, null);
+      t.mock.timers.tick(2);
+      if (live) host.answeredAt = Date.now();
+      if (first === 'alarm') await server.onAlarm();
+      if (!guest.closed) await send(server, guest, 'join', { code: 'QA234DEFGH', name: 'Guest' });
+      if (first === 'join') await server.onAlarm();
+      if (live) {
+        assert.equal(host.closed, null);
+        assert.ok(guest.state.memberId);
+        assert.ok(room().closesAt > Date.now());
+      } else {
+        assert.equal(guest.closed, 'J08');
+        assert.equal(guest.state.memberId, null);
+        assert.equal(stored.has('sesh'), false);
+      }
+    });
+  }
+}
+
 for (const event of ['close', 'restart'] as const) {
   test(`a ${event} at the room lifetime cannot start a due seek`, async (t) => {
     t.mock.timers.enable({ apis: ['Date'], now: 100_000 });
@@ -865,12 +900,19 @@ for (const event of ['close', 'restart'] as const) {
     // Keep both viewers active through the idle deadline.
     t.mock.timers.tick(LIFETIME - CUE_LIMIT.seek);
     await press(host, true, 90);
+    // Losing the last unready player would normally release the cue.
+    assert.ok((await send(server, host, 'ready', { seq: room().timeline.seq }))?.['ok']);
     assert.equal(room().timeline.hold, true);
     t.mock.timers.tick(CUE_LIMIT.seek);
     peer.readyState = 3;
     if (event === 'close') await server.onClose(peer as never);
-    const active = event === 'restart' ? await roomWith({ now: allowed }, stored) : { server };
+    const active =
+      event === 'restart' ? await roomWith({ now: allowed }, stored) : { server, socket: host };
     assert.equal(room().timeline.rate, 0);
+    assert.equal(
+      active.socket.sent.some((frame) => frame['ev'] === 'timeline'),
+      false,
+    );
     await active.server.onAlarm();
     assert.equal(stored.has('sesh'), false);
   });
