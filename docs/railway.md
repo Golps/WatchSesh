@@ -12,6 +12,24 @@ Use [Host your own](https://watchsesh.com/host) to set up **one site for your gr
 
 _The 1.5.2 Railway setup page at an example address. Open WatchSesh in your browser toolbar and check that both addresses match. If the extension is blank, use **Copy link** here and paste the link into the extension._
 
+## Update your site
+
+Railway can install new WatchSesh releases for you. An update restarts the site, usually in under a minute. Your address, owner key, rooms and volume stay the same.
+
+### Turn on automatic updates
+
+In [Railway](https://railway.com/dashboard), open your project and the WatchSesh service, then **Settings → Source**. If it already says **Auto updates enabled**, there is nothing to do. If it shows the GitHub repository `Golps/WatchSesh`, switch it once:
+
+1. Choose **Disconnect**, then **Connect Image**. Enter `ghcr.io/golps/watchsesh:stable` and press Enter.
+2. Choose **Configure auto updates → Update to the latest tag**. Pick hours when nobody watches and choose **Save**. Railway shows them in UTC, so its **Overnight** choice falls in the evening in the Americas. Use **Custom window** there.
+3. Choose **Deploy**. Leave the volume, variables and address as they are.
+
+Railway can take a few hours to notice a release, then waits for the hours you picked. Your guests may need to rejoin if they are watching at that moment.
+
+### When the dashboard says an update is available
+
+**Host dashboard** compares your site with the newest release each time you unlock it. With automatic updates on, you can leave it to Railway. To update right away, open the service’s **Deployments** tab in Railway and choose **Redeploy** from the menu of the active deployment. If the site still uses the GitHub repository, follow the steps above.
+
 ## Free plan and limits
 
 [Railway Free](https://docs.railway.com/pricing/free-plan) includes $5 of usage per billing cycle across the workspace. Free allows one project and one volume. CPU, memory, egress and storage all count. Services stop when the allowance runs out until it resets or you upgrade. Free containers may sleep after 5–10 minutes without outbound traffic and use a Railway-generated address. The 30-day trial gives a separate one-time $5 and has different limits. When the trial ends or its $5 runs out, switch to Free on the Plans page and redeploy the existing service. Keep the same volume, site address and key.
