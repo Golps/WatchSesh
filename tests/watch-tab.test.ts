@@ -655,18 +655,19 @@ test('Netflix reports an existing stop once the tab follows a Netflix room', () 
   assert.deepEqual(messages, ['player:stopped screens']);
 });
 
+const visibleDecoder = () =>
+  Object.assign(new EventTarget(), {
+    currentTime: 0,
+    readyState: 4,
+    paused: false,
+    muted: false,
+    volume: 1,
+    isConnected: true,
+  });
+
 test('a visibility-only switch drops the retired player’s pause and follows the new one', (t) => {
   t.mock.timers.enable({ apis: ['Date'], now: 10_000 });
-  const makeVideo = () =>
-    Object.assign(new EventTarget(), {
-      currentTime: 0,
-      readyState: 4,
-      paused: false,
-      muted: false,
-      volume: 1,
-      isConnected: true,
-    });
-  const previous = makeVideo();
+  const previous = visibleDecoder();
   let current = previous;
   let deliver!: (message: { data: Follow }) => void;
   const states: boolean[] = [];
@@ -710,7 +711,7 @@ test('a visibility-only switch drops the retired player’s pause and follows th
   );
   deliver({ data: { ...follow, line: { ...room.timeline, rate: 1, pos: 0, at: Date.now() } } });
   t.mock.timers.tick(1_000);
-  current = makeVideo();
+  current = visibleDecoder();
   current.currentTime = previous.currentTime = 1;
   previous.paused = true;
   previous.dispatchEvent(new Event('pause'));
