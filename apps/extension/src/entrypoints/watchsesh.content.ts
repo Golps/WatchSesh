@@ -14,20 +14,38 @@ import { loadHost, pairingItem } from '../storage/host';
 import { sendMessage } from '../messaging';
 import { watchRailwayDashboard } from '../utils/railway-dashboard';
 
+const BRIDGE_RETRY_MS = 250;
+
+/** Retry a transient startup failure while the same document is still paired. */
+async function openOnceMore<T>(
+  ctx: ContentScriptContext,
+  read: () => Promise<T | undefined>,
+): Promise<T | undefined> {
+  const first = await read().catch(() => undefined);
+  if (first !== undefined || ctx.isInvalid) return first;
+  await new Promise<void>((resolve) => setTimeout(resolve, BRIDGE_RETRY_MS));
+  return ctx.isInvalid ? undefined : read().catch(() => undefined);
+}
+
 // The background registers this bridge only for an explicitly paired host. Match patterns can span ports, so compare origins too.
 export default defineContentScript({
   registration: 'runtime',
   matches: [],
   runAt: 'document_start',
   async main(ctx) {
-    const origin = (await loadHost())?.origin;
-    if (!origin || window !== window.top || window.location.origin !== origin) return;
+    const host = await openOnceMore(ctx, loadHost);
+    const origin = host?.origin;
+    if (!origin || ctx.isInvalid || window !== window.top || window.location.origin !== origin)
+      return;
     ctx.onInvalidated(
       pairingItem.watch((next) => {
         if (next?.origin !== origin) ctx.abort();
       }),
     );
-    const ready = await sendMessage('site:command', { do: 'status' }).catch(() => null);
+    const ready = await openOnceMore(ctx, async () => {
+      const status = await sendMessage('site:command', { do: 'status' });
+      return !status.ok && status.code === 'S01' ? undefined : status;
+    });
     if (!ready?.ok || ctx.isInvalid) return;
     recoverInvite(ctx);
     watchRailwayDashboard(ctx);
