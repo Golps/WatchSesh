@@ -79,6 +79,12 @@ The [Release WatchSesh.com](../.github/workflows/release.yml) workflow does the 
 
 Use the application commit for the release steps and compare the printed hash with the reviewed receipt. The upload takes its settings from the live Worker and stops if the Durable Objects, rate limits or compatibility date differ from the release. An uploaded version gets no visitors. Compare it with the serving version, deploy it at 100%, then run the matching live step. Do not connect the repository to Cloudflare's own builds, because they publish the account ID in a check on every commit.
 
+### Publish the ready-made image
+
+The [Railway image](../.github/workflows/railway-image.yml) workflow turns the published `deploy/railway/dist/` into `ghcr.io/golps/watchsesh`. On pull requests it only builds the image and [checks it](../scripts/check-railway-image.mjs): startup, the release it serves, the owner key, a clean stop and a second start on the same volume. On main it also publishes the image under its version, such as `1.7.7`. A version is never replaced.
+
+Sites with automatic updates follow the `stable` tag. After `release:live` passes, start the workflow by hand on main with the new version to move that tag. Railway can take a few hours to notice, then waits for the hours each host picked. To take back a release, start it again with the previous version.
+
 ## Website-only release
 
 Use this when only the look or wording of WatchSesh.com changed. There is no new version number, Railway test or Railway build. New Railway installations get the change with the next full release.

@@ -1,0 +1,71 @@
+name: Railway image
+# Publishes deploy/railway/dist as a ready-made image. Railway hosts who turned on
+# automatic updates follow the stable tag, so only a maintainer moves it.
+on:
+  pull_request:
+    paths: &paths
+      - deploy/railway/dist/**
+      - scripts/check-railway-image.mjs
+      - .github/workflows/railway-image.yml
+  push:
+    branches: [main]
+    paths: *paths
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Published version to offer to every host, such as 1.7.7
+        required: true
+permissions:
+  contents: read
+concurrency:
+  group: railway-image-${{ github.event_name }}-${{ github.ref }}
+env:
+  IMAGE: ghcr.io/golps/watchsesh
+jobs:
+  build:
+    if: github.event_name != 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - run: docker build --platform linux/amd64 --provenance=false --tag watchsesh:review deploy/railway/dist
+      - run: node scripts/check-railway-image.mjs watchsesh:review
+      # A version is published once. The same release again is fine, another one needs a new version.
+      - if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          label() { docker inspect --format "{{index .Config.Labels \"org.opencontainers.image.$2\"}}" "$1"; }
+          version=$(label watchsesh:review version)
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin <<< "$TOKEN"
+          if docker manifest inspect "$IMAGE:$version" > /dev/null 2> missing.txt; then
+            docker pull --quiet "$IMAGE:$version"
+            test "$(label "$IMAGE:$version" revision)" = "$(label watchsesh:review revision)"
+            echo "$version is already published"
+          else
+            grep -qiE 'manifest unknown|not found|name unknown' missing.txt || { cat missing.txt; exit 1; }
+            docker tag watchsesh:review "$IMAGE:$version"
+            docker push "$IMAGE:$version"
+          fi
+  offer:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      packages: write
+    steps:
+      - env:
+          TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.version }}
+        run: |
+          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin <<< "$TOKEN"
+          docker pull "$IMAGE:$VERSION"
+          docker tag "$IMAGE:$VERSION" "$IMAGE:stable"
+          docker push "$IMAGE:stable"
