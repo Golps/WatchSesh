@@ -83,7 +83,12 @@ test('the voice meter reuses one sample buffer and sleeps without tracks', () =>
 });
 
 test('arrival checks skip unchanged HTML5 titles but keep readiness and ad guards', () => {
-  const video = Object.assign(new EventTarget(), { readyState: 4, currentTime: 0, paused: true });
+  const video = Object.assign(new EventTarget(), {
+    isConnected: true,
+    readyState: 4,
+    currentTime: 0,
+    paused: true,
+  });
   const handlers = new Map<string, (message: unknown) => void>();
   const arrived: string[] = [];
   let media = 'first';

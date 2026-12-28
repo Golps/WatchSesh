@@ -345,10 +345,102 @@ test('a fresh content script requests its timeline after installing the receivin
   assert.deepEqual(messages, ['page:loaded']);
 });
 
+function decoder(currentTime: number, paused = false, readyState = 4) {
+  return Object.assign(new EventTarget(), { isConnected: true, readyState, currentTime, paused });
+}
+
+for (const swap of ['detached', 'reused', 'overlapping'] as const) {
+  test(`a previous player's pause cannot pause the room (${swap})`, (t) => {
+    t.mock.timers.enable({ apis: ['Date'], now: 1000 });
+    const old = decoder(35);
+    let current: typeof old | null = old;
+    let ad = false;
+    let followPage!: (message: { data: Follow }) => void;
+    let changed!: () => void;
+    let frame!: () => void;
+    let tick!: () => void;
+    const intents: boolean[] = [];
+    const page = loadSource(
+      '../apps/extension/src/player/watch-page.ts',
+      {
+        'wxt/browser': {
+          browser: { runtime: { connect: () => ({ onDisconnect: { addListener() {} } }) } },
+        },
+        '@watchsesh/shared': shared,
+        '../utils/media-title': { showTitle: () => '' },
+        '../messaging': {
+          onMessage(name: string, fn: typeof followPage) {
+            if (name === 'sync:follow') followPage = fn;
+          },
+          sendMessage: async (name: string, data: { playing: boolean }) => {
+            if (name === 'player:intent') intents.push(data.playing);
+          },
+        },
+        './player-sync': { PlayerSync },
+        './seek-gesture': { isSeekGesture },
+        './waits': { watchWaits() {} },
+      },
+      {
+        document: { documentElement: {} },
+        window: {},
+        location: { href: movie },
+        URL,
+        MutationObserver: class {
+          constructor(fn: () => void) {
+            changed = fn;
+          }
+          observe() {}
+        },
+      },
+    ) as { runWatchPage(ctx: unknown, service: unknown): void };
+    page.runWatchPage(
+      {
+        onInvalidated() {},
+        addEventListener() {},
+        setInterval(fn: () => void, ms: number) {
+          if (ms === 250) tick = fn;
+        },
+        requestAnimationFrame(fn: () => void) {
+          frame = fn;
+          return 1;
+        },
+      },
+      { id: 'netflix', video: () => current, ad: () => ad, controls: () => ({}) },
+    );
+    followPage({ data: { ...follow, line: { ...follow.line, pos: 35, at: Date.now(), rate: 1 } } });
+
+    // The provider can retire the old video before or after inserting the new one.
+    old.isConnected = swap === 'overlapping';
+    current = swap === 'reused' ? null : decoder(35);
+    changed();
+    old.paused = true;
+    old.dispatchEvent(new Event('pause'));
+    assert.deepEqual(intents, []);
+    if (swap === 'reused') {
+      old.isConnected = true;
+      old.paused = false;
+      current = old;
+      changed();
+    }
+    frame();
+    assert.ok(current);
+    ad = true;
+    current.paused = true;
+    current.dispatchEvent(new Event('pause'));
+    assert.deepEqual(intents, []);
+    ad = false;
+    current.paused = false;
+    tick();
+    current.paused = true;
+    current.dispatchEvent(new Event('pause'));
+    assert.deepEqual(intents, [false], 'a genuine pause on the current player still counts');
+  });
+}
+
 test('YouTube sync read recovers missed metadata without accepting an old or ad clock', () => {
   const listeners = new Map<string, (...args: any[]) => any>();
   const windowEvents = new Map<string, () => void>();
-  const video = Object.assign(new EventTarget(), { readyState: 0, currentTime: 0, paused: false });
+  const video = decoder(0, false, 0);
   const loc = { href: 'https://www.youtube.com/watch?v=aqz-KE-bpKQ' };
   let sample = {
     media: 'aqz-KE-bpKQ',
@@ -570,7 +662,7 @@ test('a rejected video navigation reports P04 and the next follow retries it', a
 });
 
 test('a different service in the watch tab cannot report a title or hold the room for ads', () => {
-  const video = Object.assign(new EventTarget(), { readyState: 4, currentTime: 0, paused: true });
+  const video = decoder(0, true);
   const messages: string[] = [];
   let deliver!: (message: { data: Follow }) => void;
   let waits!: { ad(): boolean };
