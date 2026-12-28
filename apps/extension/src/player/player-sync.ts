@@ -385,12 +385,10 @@ export class PlayerSync {
     if (this.#seekingSince !== null || video.seeking) {
       // The local clock may still be on either side of the correction.
       // Use the running room's position and refuse a stale playback line.
-      if (
-        this.#seekingSince !== null &&
-        !this.#awaiting &&
-        targetAt(follow.line, now + follow.offset).playing
-      )
+      const running = targetAt(follow.line, now + follow.offset).playing;
+      if (this.#seekingSince !== null && !this.#awaiting && running) {
         this.#sendPress(follow, video, { replaySeq: follow.line.seq });
+      }
       return;
     }
     // The gesture can precede both the Play receipt and the native pause event.
