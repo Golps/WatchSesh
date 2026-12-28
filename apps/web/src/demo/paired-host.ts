@@ -29,4 +29,7 @@ export const hasHost = (): boolean => true;
 
 export const hostOrigin = (): string => location.origin;
 
+// The demo is bound to this page for its whole lifetime.
+export const hostRevision = (): number => 0;
+
 export const refreshViewOnHostChange = (): void => {};
