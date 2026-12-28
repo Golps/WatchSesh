@@ -411,7 +411,8 @@ export class PlayerSync {
   // changing the room's play intention. What the viewer asked for last wins,
   // even if the room has yet to answer.
   #meansToPlay(video: VideoState): boolean {
-    if (this.#awaiting) return this.#awaiting.seek?.playing ?? !video.paused;
+    const pending = this.#awaiting;
+    if (pending) return pending.seek?.playing ?? pending.press?.latest ?? !video.paused;
     const line = this.#follow?.line;
     return !video.paused || !!line?.hold || line?.rate === 1;
   }

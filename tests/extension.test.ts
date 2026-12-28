@@ -1502,6 +1502,36 @@ test('a scrub during a scheduled start preserves the shared play intention', (t)
   assert.deepEqual(player.taken(), [{ kind: 'intent', pos: 20, playing: true, rolling: false }]);
 });
 
+test('a second scrub while Play is pending preserves the last explicit transport change', (t) => {
+  for (const pause of [false, true]) {
+    const player = fakePlayer(t, { currentTime: 10, paused: true, seeking: false });
+    player.follow(line({ pos: 10 }));
+    player.video.paused = false;
+    player.sync.noticed('play');
+    assert.equal(player.intents.length, 1);
+    if (pause) player.sync.userPause(); // The decoder has yet to emit the native pause event.
+
+    player.sync.userSeeking();
+    player.video.seeking = true;
+    player.video.paused = true;
+    player.sync.noticed('pause'); // A slow seek can temporarily pause the decoder.
+    t.mock.timers.tick(120);
+
+    player.sync.userSeeking(); // A second skip before the first seek lands.
+    player.video.currentTime = 30;
+    player.video.seeking = false;
+    player.sync.noticed('seeked');
+    assert.deepEqual(
+      player.intents.map(({ pos, playing, rolling }) => [pos, playing, rolling]),
+      [
+        [10, true, true],
+        [30, !pause, false],
+      ],
+    );
+    player.sync.stop();
+  }
+});
+
 test('a scrub keeps an explicit local pause that has not reached the room yet', (t) => {
   const player = fakePlayer(t, { currentTime: 10, paused: false });
   player.follow(line({ pos: 10, rate: 1 }));
