@@ -114,6 +114,20 @@ for (const [id, page] of Object.entries(WATCH) as [
   });
 }
 
+test('Prime Video share and storefront referrals keep the title ID', () => {
+  const id = '0PSWNKLZU06NCWW1V2J4CVRBI5';
+  const page = 'https://www.primevideo.com';
+  for (const url of [
+    `${page}/detail/${id}/ref=atv_dp_share_cu_r`,
+    `${page}/detail/${id}/ref=atv_hm_hom_c_8pZiqd_2_1`,
+    `${page}/region/na/detail/movie-name/${id}/ref=atv_dp_share_cu_r/?language=en_US`,
+  ]) {
+    assert.equal(servicePage(url)?.mediaId, id);
+  }
+  assert.equal(servicePage(`${page}/detail/short/ref=atv_dp_share_cu_r`)?.mediaId, null);
+  assert.equal(servicePage(`${page}/detail/${id}/unrelated`)?.mediaId, null);
+});
+
 test('Prime Video takes only Amazon’s video pages, never the rest of the store', () => {
   assert.equal(servicePage('https://www.amazon.com/dp/B0ABCDEF12'), null);
   assert.deepEqual(SERVICES.primevideo.pages, [
