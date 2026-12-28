@@ -20,7 +20,7 @@ import {
   type StreamStop,
   type Wait,
 } from '@watchsesh/shared';
-import type { Follow, PlayerState } from '../messaging';
+import type { ChatSubmission, Follow, PlayerState } from '../messaging';
 import {
   savedName,
   savedAvatar,
@@ -522,7 +522,17 @@ export class Sesh {
     if (tabId !== null) await this.#steer(true, tabId);
   }
 
-  async chat(text: string, replyTo?: string): Promise<void> {
+  async chat({ code, memberId, text, replyTo }: ChatSubmission): Promise<void> {
+    const link = this.#link;
+    const { membership } = await readSesh();
+    if (!link?.open || link !== this.#admitted) throw new WatchSeshError('N04');
+    if (
+      link !== this.#link ||
+      link.code !== code ||
+      membership?.code !== code ||
+      membership.memberId !== memberId
+    )
+      throw new WatchSeshError('J09');
     await this.#require('chat', { text, ...(replyTo ? { replyTo } : {}) });
   }
 

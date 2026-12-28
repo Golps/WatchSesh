@@ -901,6 +901,40 @@ test('an old lobby cannot control or leave a new room, even across a queued join
   assert.equal(h.state.membership, null);
 });
 
+test('a delayed chat submit stays with the seat that composed it', async () => {
+  const h = joiningSession();
+  const code = h.room.code;
+  await h.session.join(code, async () => 7);
+  const message = { code, memberId: h.state.membership!.memberId, text: 'Private draft' };
+  await h.session.leave();
+  const next = 'QB234DEFGH';
+  await h.session.join(next, async () => 8);
+  const link = h.links[1]!;
+  await assert.rejects(h.session.chat(message), { code: 'J09' });
+  await assert.rejects(h.session.chat({ ...message, code: next, memberId: 'former' }), {
+    code: 'J09',
+  });
+  assert.deepEqual(
+    link.sent.filter(({ op }) => op === 'chat'),
+    [],
+  );
+
+  // Reconnecting the same seat preserves a reply. Only the chat fields go to the room.
+  const reply = { ...message, code: next, text: 'Back', replyTo: 'previous' };
+  link.open = false;
+  link.events.dropped();
+  await flush();
+  await assert.rejects(h.session.chat(reply), { code: 'N04' });
+  link.open = true;
+  link.events.opened();
+  await flush();
+  await h.session.chat(reply);
+  assert.deepEqual(
+    link.sent.filter(({ op }) => op === 'chat'),
+    [{ op: 'chat', args: { text: 'Back', replyTo: 'previous' } }],
+  );
+});
+
 test('rapid lobby skips accumulate from the previous acknowledgement', async () => {
   const h = joiningSession();
   const { code } = h.room;
