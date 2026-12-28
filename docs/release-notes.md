@@ -2,7 +2,7 @@
 
 - Pressing Play again right after a skip no longer starts the movie while a friend is still loading. The same goes for Pause and then Play. The room waits up to 3 seconds, or 10 for a new title.
 - When only the host has the controls, a late Play from someone who filled in as host no longer restarts the movie after the host has come back.
-- These fixes are in the server. If you host a site, update it to get them. Rooms on WatchSesh.com need nothing from you.
+- These fixes are in the server. If you host a site, update it to get them.
 - The extension works the same as 1.7.3, so there is no need to update a ZIP installation from 1.7.3. New [Railway installations](railway.md#what-the-preview-covers) use 1.7.4.
 
 # WatchSesh 1.7.3 · Steadier rooms when tabs change
