@@ -1,43 +1,96 @@
 name: Community build
-on: [pull_request, push, workflow_dispatch]
+# A pull request already tests its merge with main, so its branch pushes don't run again.
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
 permissions:
   contents: read
 jobs:
-  community:
+  # Pull requests that only edit guides skip the browser and Worker tests.
+  # Main always runs everything, because releases rely on its result.
+  scope:
     runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      docs-only: ${{ steps.changes.outputs.docs-only }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+          fetch-depth: 2
+      - id: changes
+        run: |
+          docs_only=false
+          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
+            files=$(git diff --name-only --no-renames HEAD^1 HEAD)
+            printf '%s\n' "$files"
+            if [ -n "$files" ] && ! grep -qvE '^(README\.md|docs/[^/]+\.md)$' <<< "$files"; then
+              docs_only=true
+            fi
+          fi
+          echo "docs-only=$docs_only" | tee -a "$GITHUB_OUTPUT"
+  code:
+    needs: scope
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - &checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - &pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115
+      - &node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version: 24
           cache: pnpm
-      - run: pnpm install --frozen-lockfile
+      - &install
+        run: pnpm install --frozen-lockfile
       - run: pnpm check
       - run: pnpm test
-      - run: pnpm build
-      - run: pnpm run deploy --dry-run
-      - run: pnpm exec playwright install --with-deps chromium
-      - run: pnpm test:integration
-      - run: pnpm test:community
-  browser-regressions:
+      - if: needs.scope.outputs.docs-only != 'true'
+        run: pnpm build
+      - if: needs.scope.outputs.docs-only != 'true'
+        run: pnpm run deploy --dry-run
+      - if: needs.scope.outputs.docs-only != 'true'
+        run: pnpm test:integration
+  website:
+    needs: scope
+    if: needs.scope.outputs.docs-only != 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 15
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          persist-credentials: false
-      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
-        with:
-          node-version: 24
-          cache: pnpm
-      - run: pnpm install --frozen-lockfile
+      - *checkout
+      - *pnpm
+      - *node
+      - *install
       - run: pnpm build
-      - run: pnpm exec playwright install --with-deps chromium
+      - &chromium
+        run: pnpm exec playwright install --with-deps chromium
+      - run: pnpm test:community
+  # Playwright gives every test to exactly one part. Each part has its own machine,
+  # so playback timing isn't disturbed by tests running beside it.
+  extension:
+    needs: scope
+    if: needs.scope.outputs.docs-only != 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4]
+    steps:
+      - *checkout
+      - *pnpm
+      - *node
+      - *install
+      - run: pnpm build
+      - *chromium
       - name: Check Chrome's native site permission in an isolated display
+        if: matrix.part == 4
         run: |
           sudo apt-get install -y --no-install-recommends at-spi2-core gir1.2-atspi-2.0 python3-gi
           export ACCESSIBILITY_ENABLED=1 NO_AT_BRIDGE=0
@@ -46,4 +99,24 @@ jobs:
               --method org.freedesktop.DBus.Properties.Set org.a11y.Status IsEnabled "<true>"
             node scripts/test-community-browser.mjs --native-invites
           '
-      - run: pnpm test:community:browser
+      - run: pnpm test:community:browser --fully-parallel --shard=${{ matrix.part }}/${{ strategy.job-total }}
+  # Main requires the next two names. They pass only if everything they stand for passed,
+  # or was skipped because the pull request only edits guides.
+  community:
+    needs: [scope, code, website]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - env:
+          PASSED: ${{ needs.scope.result == 'success' && needs.code.result == 'success' && (needs.website.result == 'success' || (needs.website.result == 'skipped' && needs.scope.outputs.docs-only == 'true')) }}
+        run: test "$PASSED" = true
+  browser-regressions:
+    needs: [scope, extension]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - env:
+          PASSED: ${{ needs.scope.result == 'success' && (needs.extension.result == 'success' || (needs.extension.result == 'skipped' && needs.scope.outputs.docs-only == 'true')) }}
+        run: test "$PASSED" = true
