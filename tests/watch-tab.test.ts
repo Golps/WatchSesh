@@ -568,3 +568,89 @@ test('a rejected video navigation reports P04 and the next follow retries it', a
   await h.tab.follow(room, follow);
   assert.deepEqual(h.navigations, [movie]);
 });
+
+test('a different service in the watch tab cannot report a title or hold the room for ads', () => {
+  const video = Object.assign(new EventTarget(), { readyState: 4, currentTime: 0, paused: true });
+  const messages: string[] = [];
+  let deliver!: (message: { data: Follow }) => void;
+  let waits!: { ad(): boolean };
+  let ad = false;
+  const page = loadSource(
+    '../apps/extension/src/player/watch-page.ts',
+    {
+      'wxt/browser': {
+        browser: { runtime: { connect: () => ({ onDisconnect: { addListener() {} } }) } },
+      },
+      '@watchsesh/shared': shared,
+      '../utils/media-title': { showTitle: () => 'Another video' },
+      '../messaging': {
+        onMessage(name: string, fn: typeof deliver) {
+          if (name === 'sync:follow') deliver = fn;
+        },
+        sendMessage: async (name: string) => messages.push(name),
+      },
+      './player-sync': { PlayerSync },
+      './seek-gesture': { isSeekGesture },
+      './waits': { watchWaits: (options: typeof waits) => (waits = options) },
+    },
+    {
+      document: { documentElement: {} },
+      window: {},
+      location: { href: 'https://www.youtube.com/watch?v=abcdefghijk' },
+      URL,
+      MutationObserver: class {
+        observe() {}
+      },
+    },
+  ) as { runWatchPage(ctx: unknown, service: unknown): void };
+  page.runWatchPage(
+    { onInvalidated() {}, addEventListener() {}, setInterval() {} },
+    { id: 'youtube', video: () => video, ad: () => ad, controls: () => ({}) },
+  );
+  deliver({ data: { ...youtubeFollow, service: 'primevideo' } });
+  ad = true;
+  assert.equal(waits.ad(), false);
+  assert.deepEqual(messages, ['page:loaded']);
+
+  ad = false;
+  deliver({ data: { ...youtubeFollow, service: 'youtube' } });
+  assert.deepEqual(messages, ['page:loaded', 'player:arrived']);
+  ad = true;
+  assert.equal(waits.ad(), true);
+});
+
+test('Netflix reports an existing stop once the tab follows a Netflix room', () => {
+  let check!: () => void;
+  let following = false;
+  let reason: shared.StreamStop | null = 'screens';
+  const messages: string[] = [];
+  const { netflixService } = loadSource(
+    '../apps/extension/src/player/netflix.ts',
+    {
+      '@watchsesh/shared': shared,
+      '../messaging': {
+        sendMessage: async (name: string, stop: string) => messages.push(`${name} ${stop}`),
+      },
+      './netflix-cadmium': {},
+      './netflix-stops': { readWatchPageText: () => '', classifyStreamStop: () => reason },
+    },
+    { URL, location: { href: movie }, document: { querySelector: () => null } },
+  ) as typeof import('../apps/extension/src/player/netflix');
+  const page = netflixService();
+  const ctx = { setInterval: (fn: () => void) => (check = fn) };
+  page.install!(ctx as never, () => following);
+  check();
+  assert.equal(page.stopped!(), true);
+  assert.deepEqual(messages, []);
+  following = true;
+  check();
+  check();
+  assert.deepEqual(messages, ['player:stopped screens']);
+  reason = null;
+  check();
+  assert.equal(page.stopped!(), false);
+  following = false;
+  reason = 'idle';
+  check();
+  assert.deepEqual(messages, ['player:stopped screens']);
+});

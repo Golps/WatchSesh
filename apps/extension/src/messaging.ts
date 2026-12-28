@@ -22,6 +22,8 @@ export type PlayerState = {
 
 /** What the sesh's tab should play, and how it may respond to its viewer. */
 export type Follow = {
+  /** Media IDs can overlap across services. Older backgrounds omit the service. */
+  readonly service?: ServiceId;
   readonly line: Timeline;
   /**
    * A press or seek whose receipt will never come: it was discarded while

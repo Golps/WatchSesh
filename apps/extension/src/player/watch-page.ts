@@ -253,6 +253,8 @@ export function runWatchPage(
 
   ctx.onInvalidated(
     onMessage('sync:follow', ({ data }) => {
+      // The same tab can now be showing a different streaming service.
+      if (data.service !== undefined && data.service !== service.id) return;
       bind();
       follow = data;
       holdPort();

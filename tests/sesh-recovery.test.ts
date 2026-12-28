@@ -280,6 +280,10 @@ test('a stalled rejoin returns before the invite deadline without a duplicate jo
 
 test('the extension distinguishes choosing a different title from an old watch-tab playback event', async () => {
   const h = joiningSession();
+  let followed: shared.ServiceId | undefined;
+  h.io.follow = async (_room, follow) => {
+    followed = follow?.service;
+  };
   await h.session.join('QA234DEFGH', async () => 7);
   const room = h.state.room!;
   const link = h.links[0]!;
@@ -294,7 +298,10 @@ test('the extension distinguishes choosing a different title from an old watch-t
   h.io.send = (op) => (op === 'intent' ? Promise.resolve({ ok: false, code: 'N04' }) : null);
   await h.session.intent({ ...state, rolling: false, at: Date.now() });
   await h.session.arrived({ ...state, source: { ...source, since: source.since + 1 } });
+  // The same ID can be valid for both Prime Video and YouTube.
+  await h.session.arrived({ ...state, source, service: 'primevideo', mediaId: 'dQw4w9WgXcQ' });
   assert.equal(link.sent.filter((m) => m.op === 'intent').length, 0);
+  assert.equal(followed, room.service);
   await h.session.arrived({ ...state, source });
   const sent = link.sent.filter((m) => m.op === 'intent').map((m) => m.args as shared.Intent);
   assert.equal(sent.length, 1);
