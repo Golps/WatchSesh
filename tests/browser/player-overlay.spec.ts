@@ -65,7 +65,8 @@ const hoverMotion = async (page: Page, button: Locator): Promise<string> => {
 /** The latest timeline received over this fixture room's real Worker connection. */
 async function timeline(worker: Worker) {
   return worker.evaluate(async (key) => {
-    type Sesh = { room?: { timeline: { seq: number; rate: number; hold: boolean; pos: number } } };
+    type Line = Pick<RoomView['timeline'], 'seq' | 'rate' | 'hold' | 'pos' | 'at'>;
+    type Sesh = { room?: { timeline: Line } };
     const api = (
       globalThis as unknown as {
         chrome: { storage: { local: { get(key: string): Promise<Record<string, Sesh>> } } };
@@ -378,6 +379,21 @@ for (const player of PLAYERS) {
               .toBe(!playing);
             await expect.poll(() => video.evaluate((v: HTMLVideoElement) => v.seeking)).toBe(false);
             if (playing) {
+              // A new room pauses the movie briefly, then starts it on the room clock.
+              // Wait for that start, so its own play event isn't blamed on the chat.
+              await expect
+                .poll(async () => {
+                  const { at, pos } = (await timeline(worker))!;
+                  return video.evaluate(
+                    (v: HTMLVideoElement, start) => {
+                      const elapsed = (Date.now() - start.at) / 1000;
+                      const drift = Math.abs(v.currentTime - start.pos - elapsed);
+                      return elapsed > 0 && !v.paused && !v.seeking && drift < 0.15;
+                    },
+                    { at, pos },
+                  );
+                })
+                .toBe(true);
               const watching = await clock();
               await expect.poll(clock).toBeGreaterThan(watching + 0.2);
             }
