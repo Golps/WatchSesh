@@ -7,7 +7,11 @@ const idle = { membership: null };
 const joined = { membership: { code: 'QA234DEFGH' }, link: 'reconnecting' };
 type State = typeof idle | typeof joined;
 
-function start(t: TestContext, readSesh: () => Promise<State>) {
+function start(
+  t: TestContext,
+  readSesh: () => Promise<State>,
+  beforeAlarm?: (op: 'get' | 'create' | 'clear') => Promise<void> | void,
+) {
   t.mock.timers.enable({ apis: ['setInterval', 'setTimeout'] });
   let changed!: (state: State) => void;
   let switched!: () => void;
@@ -36,12 +40,15 @@ function start(t: TestContext, readSesh: () => Promise<State>) {
       onAlarm: { addListener: (listener: typeof wake) => (wake = listener) },
       async get() {
         calls.plans++;
+        await beforeAlarm?.('get');
         return calls.alarm;
       },
       async create() {
+        await beforeAlarm?.('create');
         calls.alarm = true;
       },
       async clear() {
+        await beforeAlarm?.('clear');
         calls.alarm = false;
       },
     },
@@ -106,6 +113,49 @@ test('only a saved seat keeps the background pulsing, including while reconnecti
   t.mock.timers.tick(3_600_000);
   assert.equal(calls.pulses, 3);
   assert.equal(calls.alarm, false);
+});
+
+for (const failure of ['get', 'create'] as const) {
+  test(`a live seat recovers its backup alarm after ${failure} fails`, async (t) => {
+    let reads = 0;
+    let failures = 0;
+    const read = async () => {
+      reads++;
+      return { ...joined, link: 'live' };
+    };
+    const { calls } = start(t, read, (op) => {
+      if (op === failure && failures++ < 2) throw new Error('alarm API temporarily unavailable');
+    });
+    await flush();
+    assert.deepEqual(calls, { pulses: 0, resumes: 1, plans: 1, alarm: false });
+    for (let n = 0; n < 3; n++) {
+      t.mock.timers.tick(10_000);
+      await flush();
+    }
+    assert.deepEqual(calls, { pulses: 3, resumes: 1, plans: 3, alarm: true });
+    assert.equal(reads, 3, 'heartbeats stop rereading storage once the alarm is set');
+  });
+}
+
+test('leaving during a retry cannot rearm the pulse alarm', async (t) => {
+  const pendingRead = deferred<State>();
+  let reads = 0;
+  const { calls, changed } = start(
+    t,
+    async () => (++reads === 1 ? joined : pendingRead.promise),
+    (op) => {
+      if (op === 'create') throw new Error('alarm API temporarily unavailable');
+    },
+  );
+  await flush();
+  t.mock.timers.tick(10_000);
+  await flush();
+  assert.equal(reads, 2);
+  changed(idle);
+  pendingRead.resolve(joined);
+  await flush();
+  t.mock.timers.tick(60_000);
+  assert.deepEqual(calls, { pulses: 1, resumes: 1, plans: 2, alarm: false });
 });
 
 test('a stale startup read cannot revive a seat after a quick join and leave', async (t) => {
