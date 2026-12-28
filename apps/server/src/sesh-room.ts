@@ -800,14 +800,20 @@ export class SeshRoom extends Server<Env> {
     if (next === before) return;
     // Whoever is no longer in the room must stop hearing its call, however they
     // went: their call sessions are closed even if their page never says goodbye.
-    let retiring = extra;
-    for (const gone of before?.members ?? []) {
-      if (member(next, gone.id)) continue;
-      retiring = {
-        ...(await memberRetirements(this.ctx.storage, gone.id, Date.now())),
-        ...retiring,
-      };
-    }
+    const gone =
+      before && before.members !== next.members
+        ? before.members.filter((each) => !member(next, each.id))
+        : null;
+    const retiring = gone?.length
+      ? {
+          ...(await memberRetirements(
+            this.ctx.storage,
+            new Set(gone.map(({ id }) => id)),
+            Date.now(),
+          )),
+          ...extra,
+        }
+      : extra;
     const usage = await this.#store(next, undefined, retiring);
     try {
       if (retiring !== extra) this.#retireAt = await nextRetirement(this.ctx.storage);
