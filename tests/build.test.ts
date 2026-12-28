@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { buildStamp } from '../scripts/build-stamp.mjs';
+import { checkBrowserDownloads } from '../scripts/zip-directory.mjs';
 import { buildStampSchema } from '../packages/shared/src/index';
 
 test('the build stamp names a commit and nothing else', () => {
@@ -36,6 +37,28 @@ test('uncommitted source cannot claim the same build as a published commit', () 
     git('commit', '-qm', 'Update fixture');
     writeFileSync(join(directory, 'new.txt'), 'new source');
     assert.deepEqual(buildStamp(directory), { commit: 'local', time: 0 });
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+test('static builds reject same-version downloads for the wrong browser', () => {
+  const bundle = new URL('../deploy/railway/dist/', import.meta.url);
+  const releases = new URL('payload/site/downloads/', bundle);
+  const { version } = JSON.parse(readFileSync(new URL('runtime/release.json', bundle), 'utf8'));
+  const directory = mkdtempSync(join(tmpdir(), 'watchsesh-download-test-'));
+  const check = () => checkBrowserDownloads(directory, version);
+  try {
+    for (const browser of ['chrome', 'firefox', 'safari']) {
+      const file = 'watchsesh-' + browser + '.zip';
+      copyFileSync(new URL(file, releases), join(directory, file));
+    }
+    assert.doesNotThrow(check);
+    for (const browser of ['chrome', 'firefox']) {
+      const actual = 'watchsesh-' + browser + '.zip';
+      copyFileSync(new URL(actual, releases), join(directory, 'watchsesh-safari.zip'));
+      assert.throws(check, /Wrong browser package in watchsesh-safari/);
+    }
   } finally {
     rmSync(directory, { recursive: true, force: true });
   }
