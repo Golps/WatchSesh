@@ -43,15 +43,17 @@ async function fixture(t: TestContext, failedHead = false) {
     res.setHeader('etag', tag);
     res.setHeader('last-modified', modified);
     if (req.headers['if-none-match'] === tag) return res.writeHead(304).end();
-    if (failedHead && req.method === 'HEAD') {
+    if (failedHead && req.method === 'HEAD')
       return res.writeHead(503, { 'content-length': 10 }).end();
-    }
     // Match the standalone asset server's full response to a Range request.
     res.writeHead(200, { 'content-type': 'video/mp4', 'content-length': bytes.length });
     res.end(req.method === 'HEAD' ? undefined : bytes);
   });
   const upstreamPort = await listen(t, upstream);
-  const port = await listen(t, gateway(host, upstreamPort, () => true));
+  const port = await listen(
+    t,
+    gateway(host, upstreamPort, () => true),
+  );
 
   return async (condition: Record<string, string> = {}) => {
     const req = request({
@@ -77,10 +79,11 @@ async function fixture(t: TestContext, failedHead = false) {
   };
 }
 
-test('Railway serves a demo byte range when the seek validator matches', async (t) => {
+test('Railway serves only the requested demo bytes when a conditional seek matches', async (t) => {
   const get = await fixture(t);
-  for (const validator of [undefined, tag, modified]) {
-    const r = await get(validator ? { 'if-range': validator } : {});
+  const conditions: Record<string, string>[] = [{}, { 'if-range': tag }, { 'if-range': modified }];
+  for (const condition of conditions) {
+    const r = await get(condition);
     assert.equal(r.status, 206);
     assert.equal(r.headers['content-range'], 'bytes 512-1023/' + bytes.length);
     assert.equal(r.headers['content-length'], '512');
