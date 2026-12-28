@@ -539,6 +539,7 @@ test('playback and chat received during tab selection follow the admission snaps
 test('queued chat writes batch without crossing playback or losing the newest lines', async () => {
   let saved: ChatLog = { code: null, entries: [] };
   let writes = 0;
+  let fail: 'before' | 'after' | null = null;
   const h = joiningSession(
     loadRuntime(new URL('../apps/extension/src/sesh/chat-log.ts', import.meta.url), {
       '../storage/host': {
@@ -546,7 +547,11 @@ test('queued chat writes batch without crossing playback or losing the newest li
           getValue: async () => saved,
           setValue: async (log: ChatLog) => {
             writes++;
+            const failure = fail;
+            fail = null;
+            if (failure === 'before') throw new Error('write failed');
             saved = log;
+            if (failure === 'after') throw new Error('acknowledgement lost');
           },
         }),
       },
@@ -567,12 +572,24 @@ test('queued chat writes batch without crossing playback or losing the newest li
   say(161);
   await flush();
   assert.equal(writes, 4); // Two bounded chat batches, the activity and the final two lines.
-  assert.deepEqual(saved.entries.map((entry) => entry.text), [
+  const messages = () => saved.entries.map((entry) => entry.text);
+  assert.deepEqual(messages(), [
     ...Array.from({ length: 147 }, (_, i) => String(i + 13)),
     'You pressed play',
     '160',
     '161',
   ]);
+  // A transient error may arrive before or after the store applies the write.
+  fail = 'before';
+  say(162);
+  say(163);
+  await flush();
+  fail = 'after';
+  say(164);
+  say(165);
+  await flush();
+  assert.equal(writes, 8);
+  assert.deepEqual(messages().slice(-5), ['161', '162', '163', '164', '165']);
 });
 
 test('slow or failed activity storage cannot block a playback update', async () => {

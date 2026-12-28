@@ -31,11 +31,15 @@ function updateChatLog(updater: (log: ChatLog) => ChatLog): Promise<void> {
   return next;
 }
 
-function append(code: string, entries: ChatEntry[]): Promise<void> {
+function append(code: string, entries: ChatEntry[], retry = false): Promise<void> {
   if (!entries.length) return Promise.resolve();
-  return updateChatLog((log) =>
-    log.code === code ? { code, entries: [...log.entries, ...entries].slice(-CHAT_LIMIT) } : log,
-  );
+  return updateChatLog((log) => {
+    if (log.code !== code) return log;
+    // A batch is written as a single value. If it landed before the error,
+    // its last ID is already present. Keep activity and messages in wire order.
+    if (retry && log.entries.some((entry) => entry.id === entries.at(-1)!.id)) return log;
+    return { code, entries: [...log.entries, ...entries].slice(-CHAT_LIMIT) };
+  });
 }
 
 /** Starts the timeline for a sesh, keeping it when rejoining the same one. */
@@ -67,9 +71,15 @@ export function clearChatLog(): Promise<void> {
   return updateChatLog(() => emptyChatLog);
 }
 
-export function appendChatLines(code: string, lines: readonly ChatLine[]): Promise<void> {
+export async function appendChatLines(code: string, lines: readonly ChatLine[]): Promise<void> {
   const entries = lines.map((line) => ({ kind: 'message' as const, ...line }));
-  return append(code, entries);
+  try {
+    await append(code, entries);
+  } catch (error) {
+    if (lines.length < 2) throw error;
+    // One failed write could lose a whole burst. Retry once.
+    await append(code, entries, true);
+  }
 }
 
 /** Adds what happened in the sesh. `at` is room time, like the messages around it. */
