@@ -880,6 +880,32 @@ test('a real viewer can start a seek and leave after playback begins', async (t)
   assert.equal(room().timeline.rate, 1);
 });
 
+for (const event of ['leave', 'lobby frame'] as const) {
+  test(`a silent last peer cannot start a cue before a ${event}`, async (t) => {
+    t.mock.timers.enable({ apis: ['Date'], now: 100_000 });
+    const { server, host, peer, room, press, sockets } = await playbackRoom();
+    const viewer = new FakeSocket({ ...newSeat(Date.now()), lobbyName: 'Viewer' }, 'viewer');
+    sockets.push(viewer);
+    peer.answeredAt = Date.now();
+    t.mock.timers.tick(SILENT_AFTER - 1);
+    await press(host, true, 90);
+    assert.equal(room().timeline.hold, true);
+    t.mock.timers.tick(CUE_LIMIT.seek);
+
+    // The connection still reports OPEN even though its keep-alives stopped.
+    assert.equal(peer.readyState, 1);
+    if (event === 'leave') {
+      assert.equal((await send(server, host, 'leave'))?.['ok'], true);
+    } else {
+      host.readyState = 3;
+      await send(server, viewer, 'time');
+      assert.equal(viewer.closed, null);
+    }
+    assert.equal(room().timeline.rate, 0);
+    assert.equal(room().timeline.pos, 90);
+  });
+}
+
 for (const first of ['close', 'lobby frame'] as const) {
   test(`a ${first} ahead of queued closes cannot start a cue for a lobby viewer`, async (t) => {
     t.mock.timers.enable({ apis: ['Date'], now: 100_000 });
