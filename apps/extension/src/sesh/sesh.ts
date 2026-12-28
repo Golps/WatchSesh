@@ -401,6 +401,12 @@ export class Sesh {
     const retryingTitle = args.replaySeq !== undefined && source.mediaId !== args.mediaId;
     if (reply.ok) {
       if (args.pressId) this.#answered = { pressId: args.pressId, seq: reply.value.timeline.seq };
+      if (
+        retryingTitle &&
+        args.mediaId === reply.value.timeline.mediaId &&
+        watchingAlone(reply.value)
+      )
+        this.tab.confirmedTitle(reply.value);
       await this.#show(reply.value);
       if (args.mediaId !== reply.value.timeline.mediaId) {
         if (retryingTitle) {
@@ -860,15 +866,17 @@ export class Sesh {
       const moved = this.#arrival;
       this.#admitted = link;
       this.#arrival = null;
-      // An accepted title already matches the tab. If an older host ignored the
-      // sample, or an ad hid it, a viewer still alone has the page offer it again.
-      // If a peer joined first, follow the room's actual title.
       if (token) {
-        const { room, resumedTitle, memberId } = reply.value;
-        const follow = this.#followFor(room, memberId);
-        const offer =
-          moved && follow.alone && follow.mayControl && matchesPlaybackSource(room, moved.source);
-        this.tab.rejoined(resumedTitle || offer ? room : undefined);
+        // An ad can hide the content clock. Only offer it later if the host
+        // can reject a newly joined peer even without a timeline change.
+        const { room, resumedTitle, canRetryTitle } = reply.value;
+        const retry =
+          canRetryTitle &&
+          !resumeTitle &&
+          moved &&
+          moved.controlSeq === (room.controlSeq ?? 0) &&
+          matchesPlaybackSource(room, moved.source);
+        this.tab.rejoined(resumedTitle || retry ? room : undefined);
       }
     }
     const { memberId, photos, timing } = reply.value;

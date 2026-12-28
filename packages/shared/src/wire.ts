@@ -308,6 +308,8 @@ export const chatLineSchema = z.object({
 export const joinedSchema = z.object({
   /** This host adopted the episode offered by a returning solo viewer. */
   resumedTitle: z.literal(true).optional(),
+  /** The host can recheck solo status if the player was unreadable at rejoin. */
+  canRetryTitle: z.literal(true).optional(),
   /** Server clock at reply, so a new player can follow on its first round trip. */
   timing: z.object({ received: z.number(), sent: z.number() }).optional(),
   memberId: z.string(),

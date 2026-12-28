@@ -550,9 +550,21 @@ test('the extension distinguishes choosing a different title from an old watch-t
 });
 
 test('rejoining corrects interrupted choices without overriding a new live choice', async () => {
-  for (const stage of ['offline', 'alone', 'older host', 'in flight', 'accepted', 'live']) {
+  for (const stage of [
+    'offline',
+    'alone',
+    'older host',
+    'in flight',
+    'accepted',
+    'live',
+    'ad',
+    'handoff',
+    'accepted retry',
+  ]) {
     const moves: string[] = [];
-    let asked = 0;
+    const hidden = stage === 'ad' || stage === 'handoff';
+    const adopted = stage === 'alone' || stage === 'accepted retry';
+    const offers: number[] = [];
     let url = '';
     let read: () => SeshState;
     const tabs = {
@@ -566,9 +578,10 @@ test('rejoining corrects interrupted choices without overriding a new live choic
       '@watchsesh/shared': shared,
       'wxt/browser': { browser: { tabs } },
       '../messaging': {
-        sendMessage: async (kind: string, data?: { resumeControlSeq?: number }) => {
-          if (kind === 'sync:read') return arrival;
-          if (kind === 'sync:follow' && data?.resumeControlSeq !== undefined) asked++;
+        sendMessage: async (kind: string, data?: Follow) => {
+          if (kind === 'sync:read') return hidden ? null : arrival;
+          if (kind === 'sync:follow' && data?.resumeControlSeq !== undefined)
+            offers.push(data.resumeControlSeq);
         },
       },
       './state': { readSesh: async () => read() },
@@ -596,7 +609,7 @@ test('rejoining corrects interrupted choices without overriding a new live choic
     const peer = { ...h.room.members[0]!, id: 'peer', name: 'Peer' };
     const group = { ...h.room, members: [...h.room.members, peer] };
     const chosen = {
-      ...(stage === 'alone' ? h.room : group),
+      ...(adopted ? h.room : group),
       rev: h.room.rev + 1,
       timeline: { ...h.room.timeline, mediaId: arrival.mediaId },
     };
@@ -605,11 +618,19 @@ test('rejoining corrects interrupted choices without overriding a new live choic
       if (op === 'intent') return prior.promise;
       if (op !== 'join' || stage === 'older host') return null;
       const args = link.sent.at(-1)!.args as shared.ArgsOf<'join'>;
-      const keep = stage === 'alone' && args.resumeTitle?.mediaId === arrival.mediaId;
-      const room = stage === 'accepted' || keep ? chosen : stage === 'alone' ? h.room : group;
+      const keep = adopted && args.resumeTitle?.mediaId === arrival.mediaId;
+      const current = stage === 'handoff' ? { ...h.room, controlSeq: 2 } : h.room;
+      const room = stage === 'accepted' || keep ? chosen : adopted || hidden ? current : group;
       return Promise.resolve({
         ok: true,
-        value: { ...h.state.membership, room, photos: {}, chat: [], resumedTitle: keep },
+        value: {
+          ...h.state.membership,
+          room,
+          photos: {},
+          chat: [],
+          ...(keep && { resumedTitle: true }),
+          ...(hidden && { canRetryTitle: true }),
+        },
       });
     };
     url = watch(arrival.mediaId);
@@ -620,7 +641,7 @@ test('rejoining corrects interrupted choices without overriding a new live choic
     prior.resolve({ ok: false, code: 'N02' });
     await lost;
     await flush();
-    const solo = stage === 'alone' || stage === 'older host';
+    const solo = adopted || hidden || stage === 'older host';
     const offline = stage === 'offline' || solo;
     if (offline) await h.session.arrived(arrival);
     rejoining = true;
@@ -642,25 +663,22 @@ test('rejoining corrects interrupted choices without overriding a new live choic
     await flush();
     history.resolve();
     await flush();
-    // An older host ignores the title sent with the join, so the page offers it again.
-    assert.equal(asked, solo ? 1 : 0, stage);
-    const { timeline } = h.room;
-    const replay = { replaySeq: timeline.seq, replayControlSeq: 0 };
-    const offered = stage === 'older host' ? h.session.arrived({ ...arrival, ...replay }) : null;
-    await flush();
-    answer.resolve({ ok: true, value: { ...chosen, members: h.state.room!.members } });
+    answer.resolve({ ok: true, value: chosen });
     await pending;
-    await offered;
-    const sent = !offline || stage === 'older host' ? 1 : 0;
-    assert.equal(link.sent.filter((frame) => frame.op === 'intent').length, sent, stage);
+    assert.equal(link.sent.filter((frame) => frame.op === 'intent').length, offline ? 0 : 1, stage);
     // Watching alone, the viewer keeps the episode they moved on to.
-    const kept = ['alone', 'older host', 'live', 'accepted'].includes(stage);
+    assert.deepEqual(offers, adopted || stage === 'ad' ? [0] : [], stage);
+    if (stage === 'ad') {
+      assert.deepEqual(moves, [], 'wait for a readable content frame');
+      continue;
+    }
+    const kept = adopted || ['live', 'accepted'].includes(stage);
     assert.deepEqual(moves, kept ? [] : [original], stage);
     assert.equal(url, watch(h.state.room!.timeline.mediaId));
 
-    if (stage === 'alone') {
-      const declined = deferred<unknown>();
-      h.io.send = (op) => (op === 'intent' ? declined.promise : null);
+    if (adopted) {
+      const receipt = deferred<unknown>();
+      h.io.send = (op) => (op === 'intent' ? receipt.promise : null);
       const newer = 'abcdefghijk';
       url = watch(newer);
       const retry = h.session.arrived({
@@ -673,12 +691,18 @@ test('rejoining corrects interrupted choices without overriding a new live choic
       await flush();
       assert.equal(link.sent.at(-1)?.op, 'intent');
       url = 'https://www.youtube.com/feed/subscriptions';
-      declined.resolve({
+      receipt.resolve({
         ok: true,
-        value: { ...chosen, members: group.members, rev: chosen.rev + 1 },
+        value: {
+          ...chosen,
+          ...(stage === 'accepted retry'
+            ? { timeline: { ...chosen.timeline, mediaId: newer } }
+            : { members: group.members }),
+          rev: chosen.rev + 1,
+        },
       });
       await retry;
-      assert.deepEqual(moves, [], 'declining a retry cannot replace a newer page');
+      assert.deepEqual(moves, [], 'a retry reply cannot replace a newer page');
     }
   }
 });
