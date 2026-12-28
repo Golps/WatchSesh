@@ -30,7 +30,10 @@ test('an alarm retries a failed room deletion and then closes its sockets', asyn
   await assert.rejects(server.onAlarm(), /room storage unavailable/);
   assert.ok(persisted.has('sesh'));
   assert.equal(socket.closed, null);
-  assert.equal(socket.sent.some((frame) => frame['ev'] === 'closed'), false);
+  assert.equal(
+    socket.sent.some((frame) => frame['ev'] === 'closed'),
+    false,
+  );
 
   storage.transaction = transaction;
   await server.onAlarm();

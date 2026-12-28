@@ -50,7 +50,10 @@ async function fixture(t: TestContext, failedHead = false) {
     res.end(req.method === 'HEAD' ? undefined : bytes);
   });
   const upstreamPort = await listen(t, upstream);
-  const port = await listen(t, gateway(host, upstreamPort, () => true));
+  const port = await listen(
+    t,
+    gateway(host, upstreamPort, () => true),
+  );
 
   return async (condition: Record<string, string> = {}) => {
     const req = request({
