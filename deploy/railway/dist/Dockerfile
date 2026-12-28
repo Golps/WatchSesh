@@ -10,8 +10,8 @@ RUN node --input-type=module -e 'import {writeFileSync} from "node:fs"; import {
 
 FROM base AS app
 LABEL org.opencontainers.image.source="https://github.com/Golps/WatchSesh" \
-      org.opencontainers.image.version="1.7.4" \
-      org.opencontainers.image.revision="76ba4b819c1b51fd4431b2a5894b9175c1915d4e"
+      org.opencontainers.image.version="1.7.5" \
+      org.opencontainers.image.revision="10c66591e08a695b76c83a3ef657fb3c5b1250c9"
 # The slim base has no system trust store. workerd checks it during startup.
 # Materialize the public Mozilla CA set from this exact pinned Node release only.
 RUN node -e 'const fs=require("node:fs"),tls=require("node:tls"),{X509Certificate}=require("node:crypto"); const roots=tls.rootCertificates; if(roots.length<100||!roots.every(c=>new X509Certificate(c).ca)) throw Error("Unexpected Node trust store"); fs.mkdirSync("/etc/ssl/certs",{recursive:true});fs.writeFileSync("/etc/ssl/certs/ca-certificates.crt",roots.join("\n")+"\n",{flag:"wx",mode:0o644}); console.log("Trusted public roots",roots.length)'
@@ -20,7 +20,7 @@ COPY --from=runtime-binary /build/package/bin/workerd /usr/local/bin/workerd
 COPY --chown=0:0 payload/ ./payload/
 COPY --chown=0:0 runtime/ ./runtime/
 COPY --chown=0:0 payload-lock.json LICENSE ./
-RUN echo 'ab7dbf1990fb08e339d20038e475189eb4846dea9a075854f97f3bcfb2df06cb  payload-lock.json' | sha256sum -c - \
+RUN echo 'b1b256eab16836fc9cfdc8f2224a0b67b945ec39735cd7cdd6aba6fd9d58a474  payload-lock.json' | sha256sum -c - \
  && chmod -R a=rX /srv && node runtime/verify.mjs
 # The entry process prepares /data/watchsesh and drops privileges before either listener starts.
 ENTRYPOINT ["node","/srv/runtime/start.mjs"]
