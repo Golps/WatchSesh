@@ -5,6 +5,7 @@ import { SERVICES } from '../../packages/shared/src/services/index';
 import { hostCurrentVideo, roomKey, saveSettings, withExtension } from './extension';
 import { PLAYERS, servePlayer, type Player } from './players';
 import { compareFadeCurves } from './players/fade-curves';
+import { checkSharedPlayback } from './players/paired-playback';
 import { CHAT_GLYPH } from '../../apps/extension/src/overlay/player-chat-button';
 
 // One set of checks for WatchSesh's chat button on a watch page, run against a
@@ -303,6 +304,16 @@ test('YouTube registered tooltips keep chat and native controls awake equally', 
 });
 
 for (const player of PLAYERS) {
+  // Run each playback check alongside its service's controls. Grouping all
+  // eight together can exhaust one test server's connection limit.
+  test.describe(player.id, () => {
+    test.use({ screenshot: 'off', trace: 'off', video: 'off' });
+    test('both players follow a seek, reload, play and pause', async () => {
+      test.setTimeout(90_000);
+      await checkSharedPlayback(player);
+    });
+  });
+
   test(`${player.id}: the chat and native controls follow the same fade curve`, async () => {
     await withExtension((context) => compareFadeCurves(context, player), {
       args: ['--autoplay-policy=no-user-gesture-required'],

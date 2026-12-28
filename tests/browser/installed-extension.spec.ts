@@ -2,16 +2,8 @@ import { test, expect, type BrowserContext, type Page } from '@playwright/test';
 import { rm, readFile, mkdtemp, mkdir } from 'node:fs/promises';
 import { execFileSync } from 'node:child_process';
 import { resolve } from 'node:path';
-import { PLAYERS, servePlayer } from './players';
-import {
-  fixtureOrigin,
-  hostCurrentVideo,
-  openExtension,
-  roomKey,
-  saveSettings,
-  withExtension,
-} from './extension';
-import { servicePage } from '../../packages/shared/src/services';
+import { media, PLAYERS, servePlayer } from './players';
+import { fixtureOrigin, hostCurrentVideo, openExtension, roomKey, saveSettings } from './extension';
 
 // The private dashboard and invitation must stay out of browser failure artifacts.
 test.use({ screenshot: 'off', trace: 'off', video: 'off' });
@@ -30,13 +22,6 @@ async function website(page: Page) {
     await route.fulfill({ response });
   });
 }
-
-const media = (page: Page) =>
-  page.locator('video').evaluate((v: HTMLVideoElement) => ({
-    paused: v.paused,
-    pos: v.currentTime,
-    playable: v.readyState >= 2 && !v.seeking,
-  }));
 
 test.describe('first use', () => {
   test('the downloaded Chrome package starts in a new profile without host permission', async ({
@@ -316,70 +301,6 @@ test('installed extension preserves join errors across the background boundary',
 });
 
 const CHAT_FRAME_SELECTOR = 'iframe[src*="chat.html"]';
-
-// Exercise each actual adapter with two independent extensions. A correct
-// room clock alone can't tell us whether the provider accepted the seek.
-for (const player of PLAYERS) {
-  test(`${player.id}: both players follow a seek, reload, play and pause`, async () => {
-    test.setTimeout(90_000);
-    const options = { args: ['--autoplay-policy=no-user-gesture-required'] };
-    const title = servicePage(player.watchUrl)!;
-    const destination = title.service.watchUrl(title.mediaId!);
-    await withExtension(async (host, hostId) => {
-      await saveSettings(host, hostId, { name: 'Host' });
-      await servePlayer(host, player);
-      const first = await host.newPage();
-      await first.goto(player.watchUrl);
-      await first.locator('video').evaluate(async (video: HTMLVideoElement) => {
-        await video.play();
-        video.pause();
-      });
-      await first.evaluate(() => window.fixture.controls(true));
-      await first.locator(player.controls).getByRole('button', { name: 'Watch together' }).click();
-      const lobby = await hostCurrentVideo(first, 'Host');
-      await expect(lobby.locator('#connect-panel')).toHaveAttribute('data-state', 'connected', {
-        timeout: 20_000,
-      });
-      await withExtension(async (guest, guestId) => {
-        await saveSettings(guest, guestId, { name: 'Guest' });
-        // An Amazon watch page opens at the canonical Prime Video URL for guests.
-        await servePlayer(guest, { ...player, pages: new URL(destination).origin + '/**' });
-        const second = await guest.newPage();
-        await second.goto(lobby.url());
-        await expect(second).toHaveURL(destination, { timeout: 20_000 });
-        await expect(lobby.locator('#members li')).toHaveCount(2);
-        const readings = () => Promise.all([media(first), media(second)]);
-        const both = (paused: boolean, target: number) =>
-          expect
-            .poll(
-              async () => {
-                const [a, b] = await readings();
-                return (
-                  [a, b].every((v) => v.playable && v.paused === paused && v.pos >= target) &&
-                  Math.abs(a.pos - b.pos) < 0.6
-                );
-              },
-              { timeout: 15_000 },
-            )
-            .toBe(true);
-        await both(true, 0);
-        await lobby.bringToFront();
-        const before = (await media(first)).pos;
-        await lobby.locator('[data-control="forward"]').click();
-        await both(true, before + 9.5);
-        const target = (await media(first)).pos;
-        expect(target).toBeLessThan(before + 10.5);
-        await second.reload();
-        await both(true, target - 0.5);
-        const toggle = lobby.locator('[data-control="toggle"]');
-        await toggle.click();
-        await both(false, target + 0.5);
-        await toggle.click();
-        await both(true, target + 0.4);
-      }, options);
-    }, options);
-  });
-}
 
 test('three installed viewers create, join, seek and recover from an ad', async () => {
   test.setTimeout(120_000);
