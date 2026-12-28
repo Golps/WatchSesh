@@ -93,6 +93,8 @@ function joiningSession(chatLog: Record<string, unknown> = {}) {
   );
   const io = {
     stateReads: 0,
+    savedWait: null as shared.Wait | null,
+    away: false,
     messages: [] as string[],
     follow: async (_room?: shared.RoomView, _follow?: Follow) => {},
     read: async (): Promise<PlayerState | null> => null,
@@ -152,8 +154,10 @@ function joiningSession(chatLog: Record<string, unknown> = {}) {
         savedName: value,
         savedAvatar: value,
         savedAvatarColor: value,
-        recallWait: async () => null,
-        rememberWait: noop,
+        recallWait: async () => io.savedWait,
+        rememberWait: async (wait: shared.Wait | null) => {
+          io.savedWait = wait;
+        },
       },
       './chat-log': {
         startChatLog: noop,
@@ -178,6 +182,11 @@ function joiningSession(chatLog: Record<string, unknown> = {}) {
       './room-link': { RoomLink: Link },
       './watch-tab': {
         WatchTab: class {
+          constructor(
+            _closed: unknown,
+            _loaded: unknown,
+            readonly away: () => void,
+          ) {}
           chose() {
             return true;
           }
@@ -187,6 +196,7 @@ function joiningSession(chatLog: Record<string, unknown> = {}) {
           reset() {}
           async stop() {}
           follow(view: shared.RoomView, follow: Follow) {
+            if (io.away) this.away();
             return io.follow(view, follow);
           }
         },
@@ -207,6 +217,23 @@ function joiningSession(chatLog: Record<string, unknown> = {}) {
     },
   };
 }
+
+test('a waking background verifies the tab before replaying a saved ad wait', async () => {
+  for (const away of [false, true]) {
+    const h = joiningSession();
+    h.restore({ code: h.room.code, memberId: 'viewer', token: 'old' }, 7);
+    h.io.savedWait = 'ad';
+    h.io.away = away;
+    await h.session.resume();
+    const link = h.links[0]!;
+    link.events.opened();
+    await flush();
+    assert.equal(h.state.link, 'live');
+    const holds = link.sent.filter((m) => m.op === 'wait' && (m.args as { wait: unknown }).wait);
+    assert.equal(holds.length, away ? 0 : 1);
+    assert.equal(h.io.savedWait, away ? null : 'ad');
+  }
+});
 
 test('the first invite after restart waits for the room to accept or refuse the saved seat', async () => {
   for (const result of ['accepted', 'J01', 'J09', 'dropped'] as const) {

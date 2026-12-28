@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test, { type TestContext } from 'node:test';
+import { servicePage } from '../packages/shared/src/services';
 import { deferred, flush, loadRuntime } from './helpers/runtime';
 
 const idle = { membership: null };
@@ -11,9 +12,26 @@ function start(t: TestContext, readSesh: () => Promise<State>) {
   let changed!: (state: State) => void;
   let switched!: () => void;
   let wake!: (alarm: { name: string }) => void;
+  let installed!: (event: { reason: string }) => Promise<void>;
+  const tabs = {
+    url: '',
+    pendingUrl: '',
+    reloads: [] as number[],
+    activity: 0,
+    async get() {
+      return { url: this.url, pendingUrl: this.pendingUrl };
+    },
+    async reload(id: number) {
+      this.reloads.push(id);
+    },
+  };
   const calls = { pulses: 0, resumes: 0, plans: 0, alarm: false };
   const browser = {
-    runtime: { onInstalled: { addListener() {} }, onConnect: { addListener() {} } },
+    tabs,
+    runtime: {
+      onInstalled: { addListener: (listener: typeof installed) => (installed = listener) },
+      onConnect: { addListener() {} },
+    },
     alarms: {
       onAlarm: { addListener: (listener: typeof wake) => (wake = listener) },
       async get() {
@@ -40,11 +58,18 @@ function start(t: TestContext, readSesh: () => Promise<State>) {
   loadRuntime(new URL('../apps/extension/src/entrypoints/background.ts', import.meta.url), {
     'wxt/browser': { browser },
     'wxt/utils/define-background': { defineBackground: (init: () => void) => init() },
-    '@watchsesh/shared': {},
+    '@watchsesh/shared': { servicePage },
     '../messaging': { onMessage() {} },
-    '../storage/host': { onHostChange: (listener: typeof switched) => (switched = listener) },
+    '../storage/host': {
+      onHostChange: (listener: typeof switched) => (switched = listener),
+      async removeRetiredSettings() {},
+    },
     '../storage/pairing': { configurePairing() {} },
-    '../sesh/chat-log': {},
+    '../sesh/chat-log': {
+      async appendActivity() {
+        tabs.activity++;
+      },
+    },
     '../sesh/sesh': { Sesh },
     '../sesh/watch-tab': {},
     '../sesh/state': {
@@ -54,7 +79,7 @@ function start(t: TestContext, readSesh: () => Promise<State>) {
     '../storage/overlay': {},
     '../storage/settings': {},
   });
-  return { calls, changed, switched, wake };
+  return { calls, changed, switched, wake, tabs, installed };
 }
 
 test('only a saved seat keeps the background pulsing, including while reconnecting', async (t) => {
@@ -119,4 +144,35 @@ test('re-read a saved seat on host activation and recover from a failed startup 
   await flush();
   t.mock.timers.tick(10_000);
   assert.equal(calls.pulses, 2);
+});
+
+test('an extension update only reloads a tab still on its room service', async (t) => {
+  const { installed, tabs } = start(t, async () => ({
+    ...joined,
+    tabId: 7,
+    room: { service: 'netflix', timeline: { mediaId: '81234567' } },
+  }));
+  for (const url of [
+    'https://example.com/draft',
+    'https://www.youtube.com/watch?v=abcdefghijk',
+    'https://www.netflix.com/account',
+    'https://www.netflix.com/watch/80000001',
+  ]) {
+    tabs.url = url;
+    await installed({ reason: 'update' });
+  }
+  tabs.url = 'https://www.netflix.com/watch/81234567';
+  tabs.pendingUrl = 'https://example.com/draft';
+  await installed({ reason: 'update' });
+  assert.deepEqual(tabs.reloads, []);
+  assert.equal(tabs.activity, 0);
+  tabs.pendingUrl = '';
+  await installed({ reason: 'update' });
+  assert.deepEqual(tabs.reloads, [7]);
+  assert.equal(tabs.activity, 1);
+  tabs.reload = async () => {
+    throw new Error('tab closed');
+  };
+  await installed({ reason: 'update' });
+  assert.equal(tabs.activity, 1);
 });

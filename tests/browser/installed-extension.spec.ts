@@ -826,6 +826,17 @@ test('three installed viewers create, join, seek and recover from an ad', async 
     expect((await room(0))!.timeline.seq).toBe(pending.seq + 1);
     await toggle.click();
     await checkSpread('explicit resume after ad', 400, 15_000);
+    // On an unrelated page there is no content script to clear the guest's ad.
+    await otherAd.evaluate((el) => el.classList.add('ad-showing'));
+    await expect.poll(waits, { timeout: 10_000 }).toEqual(['', '', 'ad']);
+    const guest = viewers[1]!.video;
+    const watch = guest.url();
+    await guest.goto('about:blank');
+    await expect.poll(waits, { timeout: 10_000 }).toEqual(['', '', '']);
+    await expect.poll(async () => (await room(0))?.timeline.rate).toBe(1);
+    await expect(guest).toHaveURL('about:blank');
+    await guest.goto(watch);
+    await expect.poll(guestClock, { timeout: 10_000 }).toBeGreaterThan(3);
     await viewers[0]!.video.bringToFront();
     for (const index of [2, 1]) {
       await send(index, 'sesh:leave', {});
