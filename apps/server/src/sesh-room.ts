@@ -864,7 +864,14 @@ export class SeshRoom extends Server<Env> {
     const usage = await this.#store(next, undefined, retiring);
     try {
       if (retiring !== extra) this.#retireAt = await nextRetirement(this.ctx.storage);
-      await this.#planAlarm();
+      // The room is already saved. Repeating a wait is a no-op, so a
+      // client retry cannot restore its deadline or notify the other players.
+      // Retry only the alarm, recomputing it from the current deadlines.
+      try {
+        await this.#planAlarm();
+      } catch {
+        await this.#planAlarm();
+      }
       if (announce) this.#announce(before, next, sender);
     } finally {
       // An expiring seat can change the rate just as a report is due. Send
