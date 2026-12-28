@@ -1,3 +1,14 @@
+# WatchSesh 1.7.6 · Better recovery after a lost connection
+
+- If your connection drops during a skip, reconnecting no longer undoes a Play or Pause someone else pressed.
+- If the connection drops while you change episodes, your tab returns to what the room is watching. If you're watching alone, you keep the episode you picked.
+- If everyone else drops out, the video now pauses for the last person even when the room notices late.
+- A chat message sent just as you switch rooms can't land in the new one.
+- When the site replaces its video player, the new one catches up with the room right away.
+- On Hulu, WatchSesh follows the right video after an ad and in more page layouts.
+- Arrow keys in more subtitle and audio menus no longer count as skipping.
+- [Update a ZIP installation](self-hosting.md#install-the-extension) to get the extension fixes. If you host a site, update it too for the room fixes. Versions 1.7.5 and 1.7.6 work together. New [Railway installations](railway.md#what-the-preview-covers) use 1.7.6.
+
 # WatchSesh 1.7.5 · Fewer interruptions during movie night
 
 - If you leave the streaming site during an ad or while the video is loading, the room no longer waits for you.
