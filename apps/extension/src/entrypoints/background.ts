@@ -285,7 +285,13 @@ async function status(): Promise<ExtensionStatus> {
   };
 }
 
-function destinationPage(tab: Awaited<ReturnType<typeof browser.tabs.get>> | null) {
+type TabDestination = {
+  status?: string | undefined;
+  pendingUrl?: string | undefined;
+  url?: string | undefined;
+};
+
+function destinationPage(tab: TabDestination | null) {
   // Firefox and Safari don't expose pendingUrl. While a tab is loading, its
   // last committed URL cannot establish which page it is navigating to.
   if (
