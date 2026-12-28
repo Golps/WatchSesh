@@ -526,8 +526,15 @@ for (const player of PLAYERS) {
                 wrap.innerHTML = markup + markup;
                 (wrap.firstElementChild as HTMLElement).style.visibility = 'hidden';
                 el.append(wrap);
+                const retired = el.cloneNode(false) as HTMLElement;
+                retired.dataset.testRetiredPlayer = '';
+                retired.style.visibility = 'hidden';
+                el.before(retired);
+                if (!retired.getClientRects().length)
+                  throw new Error('The retained player needs a layout box');
               }, player.adMarker!);
               await expect.poll(waitReason).toBe('ad');
+              await page.locator('[data-test-retired-player]').evaluate((el) => el.remove());
               const readPlayer = () =>
                 worker.evaluate(async (key) => {
                   const api = (
