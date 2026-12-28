@@ -45,6 +45,7 @@ export class WatchTab {
   #seen: { code: string; rev: number } | null = null;
   #delivery: Promise<unknown> = Promise.resolve();
   #navigating: { to: string; since: number } | null = null;
+  readonly #pendingNavigation = new Map<number, symbol>();
 
   constructor(
     private readonly closed: () => void,
@@ -52,11 +53,14 @@ export class WatchTab {
     private readonly away: () => void,
   ) {}
 
-  listen(): void {
+  listen(onNavigate?: (tabId: number, url: string) => void): void {
     browser.tabs.onRemoved.addListener((tabId) => void this.#removed(tabId));
     browser.tabs.onReplaced.addListener((added, removed) => void this.#replaced(added, removed));
     browser.tabs.onUpdated.addListener((tabId, change) => {
-      if (change.url) void this.#navigated(tabId, change.url);
+      if (change.url) {
+        onNavigate?.(tabId, change.url);
+        void this.#navigated(tabId, change.url);
+      }
       if (change.status === 'complete') void this.loaded(tabId);
     });
   }
@@ -249,23 +253,31 @@ export class WatchTab {
 
   async #navigated(tabId: number, url: string): Promise<void> {
     const session = this.#session;
-    const state = await readSesh();
-    if (session !== this.#session || tabId !== state.tabId || !state.room) return;
-    const page = servicePage(url);
-    if (page?.mediaId && page.mediaId === this.#navigating?.to) this.#navigating = null;
-    // Off the service entirely, the sesh can't play here until they come back;
-    // once they do, the notice has done its job.
-    const away = page?.service.id !== state.room.service;
-    if (away) {
-      // The departing content script cannot report that its ad or stall ended.
-      this.#steeredTo = null;
-      this.away();
-      if (state.notice === 'P05') return;
+    const event = Symbol();
+    this.#pendingNavigation.set(tabId, event);
+    const current = () => session === this.#session && this.#pendingNavigation.get(tabId) === event;
+    try {
+      const state = await readSesh();
+      // An older departure can finish reading after this tab has come back.
+      if (!current() || tabId !== state.tabId || !state.room) return;
+      const page = servicePage(url);
+      if (page?.mediaId && page.mediaId === this.#navigating?.to) this.#navigating = null;
+      // Off the service entirely, the sesh can't play here until they come back;
+      // once they do, the notice has done its job.
+      const away = page?.service.id !== state.room.service;
+      if (away) {
+        // The departing content script cannot report that its ad or stall ended.
+        this.#steeredTo = null;
+        this.away();
+        if (state.notice === 'P05') return;
+      }
+      await updateSesh((now) => {
+        if (!current() || now.tabId !== tabId) return now;
+        return away ? withNotice(now, 'P05') : withoutNotice(now, 'P05');
+      });
+    } finally {
+      if (this.#pendingNavigation.get(tabId) === event) this.#pendingNavigation.delete(tabId);
     }
-    await updateSesh((now) => {
-      if (session !== this.#session || now.tabId !== tabId) return now;
-      return away ? withNotice(now, 'P05') : withoutNotice(now, 'P05');
-    });
   }
 
   async #replaced(added: number, removed: number): Promise<void> {
