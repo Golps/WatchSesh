@@ -74,6 +74,7 @@ function harness(url = movie) {
   const io = {
     read: async () => state,
     navigate: async (_url: string) => {},
+    query: async (): Promise<{ id: number; url: string; pendingUrl?: string }[]> => [],
     get: async (_id: number) => ({ id: 7, url }),
     send: async (
       name: string,
@@ -101,7 +102,7 @@ function harness(url = movie) {
         },
       },
       get: (id: number) => io.get(id),
-      query: async () => [],
+      query: () => io.query(),
       update: async (_id: number, patch: { url: string }) => {
         await io.navigate(patch.url);
         url = patch.url;
@@ -152,6 +153,83 @@ function harness(url = movie) {
     },
   };
 }
+
+test('recovery does not take over a different title or a browsing tab', async () => {
+  for (const url of ['https://www.netflix.com/watch/81234568', 'https://www.netflix.com/browse']) {
+    const h = harness();
+    h.io.get = async (id) => {
+      if (id === 7) throw new Error('closed while the background slept');
+      return { id, url };
+    };
+    h.io.query = async () => [{ id: 8, url }];
+    await h.tab.follow(room, follow);
+    assert.deepEqual(h.navigations, []);
+    assert.deepEqual(h.messages, []);
+    assert.equal(h.state.tabId, 7);
+  }
+});
+
+test('recovery finds a single matching title among other tabs, including pending URLs', async () => {
+  const h = harness();
+  h.io.get = async (id) => {
+    if (id === 7) throw new Error('closed while the background slept');
+    return { id, url: movie };
+  };
+  h.io.query = async () => [
+    { id: 8, url: movie, pendingUrl: 'https://www.netflix.com/browse' },
+    { id: 9, url: 'https://www.netflix.com/watch/81234568' },
+    { id: 10, url: movie },
+  ];
+  await h.tab.follow(room, follow);
+  assert.equal(h.state.tabId, 10);
+  assert.equal(h.messages.at(-1)?.tabId, 10);
+  assert.equal(h.messages.at(-1)?.name, 'sync:follow');
+  assert.deepEqual(h.navigations, []);
+});
+
+test('recovery leaves a matching tab alone if it changes titles during lookup', async () => {
+  const h = harness();
+  h.io.get = async (id) => {
+    if (id === 7) throw new Error('closed while the background slept');
+    return { id, url: 'https://www.netflix.com/watch/81234568' };
+  };
+  h.io.query = async () => [{ id: 8, url: movie }];
+  await h.tab.follow(room, follow);
+  assert.equal(h.state.tabId, 7);
+  assert.deepEqual(h.navigations, []);
+  assert.deepEqual(h.messages, []);
+});
+
+test('recovery cannot replace a watch tab that was selected during lookup', async () => {
+  const h = harness();
+  h.io.get = async (id) => {
+    if (id === 7) throw new Error('closed while the background slept');
+    return { id, url: movie };
+  };
+  h.io.query = async () => {
+    h.state.tabId = 9;
+    return [{ id: 8, url: movie }];
+  };
+  await h.tab.follow(room, follow);
+  assert.equal(h.state.tabId, 9);
+  assert.deepEqual(h.navigations, []);
+  assert.deepEqual(h.messages, []);
+});
+
+test('recovery leaves duplicate matching titles alone', async () => {
+  const h = harness();
+  h.io.get = async () => {
+    throw new Error('closed while the background slept');
+  };
+  h.io.query = async () => [
+    { id: 8, url: movie },
+    { id: 9, url: movie },
+  ];
+  await h.tab.follow(room, follow);
+  assert.equal(h.state.tabId, 7);
+  assert.deepEqual(h.navigations, []);
+  assert.deepEqual(h.messages, []);
+});
 
 test('invite navigation delivers the timeline on completion; reload and Safari replacement redeliver it', async () => {
   const h = harness('https://watchsesh.com/join#room=ABCD2345EF');
