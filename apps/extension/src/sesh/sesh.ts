@@ -398,15 +398,26 @@ export class Sesh {
     if (this.#pendingPress === press) this.#pendingPress = null;
     if (press && this.#unsent === press) this.#unsent = null;
     if (version === this.#intentVersion && positionOnly) this.#interruptedSeek = undefined;
+    const retryingTitle = args.replaySeq !== undefined && source.mediaId !== args.mediaId;
     if (reply.ok) {
       if (args.pressId) this.#answered = { pressId: args.pressId, seq: reply.value.timeline.seq };
       await this.#show(reply.value);
-      if (args.mediaId !== reply.value.timeline.mediaId) await this.#steer(true);
+      if (args.mediaId !== reply.value.timeline.mediaId) {
+        if (retryingTitle) {
+          if (version === this.#intentVersion && this.tab.retryDeclined(args.mediaId))
+            await this.#steer();
+        } else await this.#steer(true);
+      }
     }
     // A native press moved the player, so restore it. The lobby needs a
     // refusal it can show if control changed since its last status check.
     else if (reply.code === 'J12') {
       if (via === 'remote') throw new WatchSeshError(reply.code);
+      if (
+        retryingTitle &&
+        (version !== this.#intentVersion || !this.tab.retryDeclined(args.mediaId))
+      )
+        return;
       await this.#steer();
     }
   }
@@ -493,7 +504,11 @@ export class Sesh {
       return;
     }
     const follow = this.#followFor(room, membership.memberId);
-    if (!follow.mayControl) return this.#steer(true);
+    if (!follow.mayControl) {
+      if (state.replaySeq === undefined) return this.#steer(true);
+      if (this.tab.retryDeclined(state.mediaId)) await this.#steer();
+      return;
+    }
     const source = state.source ?? playbackSource(room);
     // A one-shot retry already carries its admission guards. Never turn it
     // into a new offer on another disconnect.

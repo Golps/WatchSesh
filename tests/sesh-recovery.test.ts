@@ -645,6 +645,29 @@ test('rejoining corrects interrupted choices without overriding a new live choic
     const kept = ['alone', 'live', 'accepted'].includes(stage);
     assert.deepEqual(moves, kept ? [] : [original], stage);
     assert.equal(url, watch(h.state.room!.timeline.mediaId));
+
+    if (stage === 'alone') {
+      const declined = deferred<unknown>();
+      h.io.send = (op) => (op === 'intent' ? declined.promise : null);
+      const newer = 'abcdefghijk';
+      url = watch(newer);
+      const retry = h.session.arrived({
+        ...arrival,
+        mediaId: newer,
+        source: shared.playbackSource(chosen),
+        replaySeq: chosen.timeline.seq,
+        replayControlSeq: chosen.controlSeq ?? 0,
+      });
+      await flush();
+      assert.equal(link.sent.at(-1)?.op, 'intent');
+      url = 'https://www.youtube.com/feed/subscriptions';
+      declined.resolve({
+        ok: true,
+        value: { ...chosen, members: group.members, rev: chosen.rev + 1 },
+      });
+      await retry;
+      assert.deepEqual(moves, [], 'declining a retry cannot replace a newer page');
+    }
   }
 });
 

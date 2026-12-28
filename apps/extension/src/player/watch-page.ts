@@ -291,22 +291,18 @@ export function runWatchPage(
         adFor = media;
       }
       bind();
-      // A solo viewer can move on again while the join reply is in flight.
-      // Re-sample only that newer choice, using the newly admitted timeline.
-      if (
-        data.resumeControlSeq !== undefined &&
-        data.alone &&
-        data.mayControl &&
-        arrivedAt &&
-        arrivedAt !== media &&
-        arrivedAt === pageMedia()
-      ) {
-        retry = {
-          mediaId: arrivedAt,
-          replaySeq: data.line.seq,
-          replayControlSeq: data.resumeControlSeq,
-        };
-        arrivedAt = null;
+      // A newer episode may already be open, even if an ad or slow
+      // decoder delayed its first readable frame until after admission.
+      if (data.resumeControlSeq !== undefined && data.alone && data.mayControl) {
+        const current = pageMedia();
+        if (current && current !== media) {
+          retry = {
+            mediaId: current,
+            replaySeq: data.line.seq,
+            replayControlSeq: data.resumeControlSeq,
+          };
+          arrivedAt = null;
+        }
       }
       follow = data;
       holdPort();

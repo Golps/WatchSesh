@@ -1149,6 +1149,16 @@ test('a different service in the watch tab cannot report a title or hold the roo
   location.href = watch;
   moved();
   assert.ok(read(), 'the same video remains usable without another metadata event');
+  // This episode was open during admission, but no frame was readable
+  // until after a guest had time to join and change the clock.
+  ad = true;
+  deliver({ data: { ...solo, resumeControlSeq: 8 } });
+  assert.equal(arrivals.length, 2);
+  ad = false;
+  deliver({ data: { ...solo, alone: false, line: { ...solo.line, seq: solo.line.seq + 1 } } });
+  assert.equal(arrivals.length, 3);
+  assert.equal(arrivals[2]!.replaySeq, solo.line.seq);
+  assert.equal(arrivals[2]!.replayControlSeq, 8);
   location.href = 'https://www.youtube.com/watch?v=aqz-KE-bpKQ';
   moved();
   assert.equal(read(), null, 'a new title still needs its own metadata');

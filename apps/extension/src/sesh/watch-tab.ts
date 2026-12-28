@@ -242,6 +242,13 @@ export class WatchTab {
     } else if (this.#choice) this.#choice.status = 'interrupted';
   }
 
+  /** Restore only the rejected page. Browsing away retires the choice. */
+  retryDeclined(mediaId: string): boolean {
+    if (this.#choice?.mediaId !== mediaId) return false;
+    this.#choice.status = 'restore';
+    return true;
+  }
+
   #stillOnChoice(tab: Browser.tabs.Tab | null, room: RoomView, choice: TitleChoice): boolean {
     if (!tab || tab.pendingUrl || tab.status === 'loading' || this.#choice !== choice) return false;
     const page = servicePage(tab.url);
