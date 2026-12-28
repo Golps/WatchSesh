@@ -8,6 +8,8 @@ const code = 'QA234DEFGH';
 const movie = 'https://www.netflix.com/watch/81234567';
 const nextMovie = 'https://www.netflix.com/watch/81234568';
 const elsewhere = 'https://example.test/';
+const closed = () => undefined;
+const loaded = async () => undefined;
 
 type WaitMessage = {
   data: shared.Wait | null;
@@ -86,11 +88,7 @@ function harness(t: TestContext) {
     '../messaging': {},
   });
   class Sesh {
-    tab = new Tab(
-      () => undefined,
-      async () => undefined,
-      () => void this.wait(null),
-    );
+    tab = new Tab(closed, loaded, () => void this.wait(null));
     async wait(wait: shared.Wait | null) {
       room = shared.step(room, { kind: 'wait', id: 'viewer', wait }, Date.now());
       state = { ...state, room: shared.viewOf(room, state.room.rev + 1, Date.now()) };
@@ -117,10 +115,7 @@ function harness(t: TestContext) {
     get room() {
       return room;
     },
-    report(
-      wait: shared.Wait | null,
-      sender: WaitMessage['sender'] = { url, tab: { id: 7, url } },
-    ) {
+    report(wait: shared.Wait | null, sender: WaitMessage['sender'] = { url, tab: { id: 7, url } }) {
       return handlers.get('player:wait')!({ data: wait, sender });
     },
     deferRead() {
