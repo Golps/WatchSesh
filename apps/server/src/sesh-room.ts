@@ -531,16 +531,21 @@ export class SeshRoom extends Server<Env> {
         return done();
       case 'profile':
         if (!request.args.name.replace(/\p{Cc}/gu, '').trim()) return refuse('J11');
-        this.#tellPhoto(id, member(room, id)?.avatar, request.args.avatar);
-        await this.#apply({
-          kind: 'profile',
-          id,
-          name: request.args.name,
-          avatar: request.args.avatar,
-          ...(request.args.avatarColor !== undefined
-            ? { avatarColor: request.args.avatarColor }
-            : {}),
-        });
+        try {
+          await this.#apply({
+            kind: 'profile',
+            id,
+            name: request.args.name,
+            avatar: request.args.avatar,
+            ...(request.args.avatarColor !== undefined
+              ? { avatarColor: request.args.avatarColor }
+              : {}),
+          });
+        } finally {
+          // Photos travel separately. Use the saved change, even if scheduling
+          // an alarm failed after the write and a retry would be a no-op.
+          this.#tellPhoto(id, member(room, id)?.avatar, member(this.#room!, id)?.avatar);
+        }
         return done(this.#view(this.#room!, this.#rev, now));
       case 'password': {
         if (hostOf(room) !== id) return refuse('J13');

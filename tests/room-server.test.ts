@@ -509,6 +509,54 @@ test('a client that never sends keep-alives is not taken for a dead one', async 
   assert.equal((stored.get('sesh') as { room: Room }).room.members[0]?.goneSince, null);
 });
 
+test('profile photos reach peers only after the change is saved', async () => {
+  const { server, socket, sockets, storage, stored } = await roomWith({ now: allowed });
+  const peer = new FakeSocket(newSeat(Date.now()), 'peer');
+  sockets.push(peer);
+  const joined = await send(server, peer, 'join', { code: 'QA234DEFGH', name: 'Alex' });
+  assert.equal(joined?.['ok'], true);
+  const photos = () => peer.sent.filter((frame) => frame['ev'] === 'photos');
+  const saved = () => (stored.get('sesh') as { room: Room }).room.members[0]?.avatar;
+  const photo = 'data:image/jpeg;base64,/9j/4AAQ';
+  const put = storage.put;
+  for (const avatar of [photo, null]) {
+    const prior = saved();
+    const sent = photos();
+    storage.put = async () => {
+      throw new Error('storage unavailable');
+    };
+    const refused = await send(server, socket, 'profile', { name: 'Sam', avatar });
+    storage.put = put;
+    assert.equal(refused?.['ok'], false);
+    assert.equal(saved(), prior);
+    assert.deepEqual(photos(), sent);
+    const retried = await send(server, socket, 'profile', { name: 'Sam', avatar });
+    assert.equal(retried?.['ok'], true);
+    assert.equal(saved(), avatar);
+    assert.deepEqual(photos(), [...sent, { ev: 'photos', photos: { sam: avatar } }]);
+  }
+});
+
+test('an alarm failure after saving a photo does not lose or repeat the photo', async () => {
+  const { server, socket, storage, stored } = await roomWith({ now: allowed });
+  const avatar = 'data:image/jpeg;base64,/9j/4AAQ';
+  const profile = () => send(server, socket, 'profile', { name: 'Sam', avatar });
+  const alarm = storage.setAlarm;
+  storage.setAlarm = async () => {
+    throw new Error('alarm unavailable');
+  };
+  // The first frame after a wake replans the alarm after the room write.
+  const refused = await profile();
+  storage.setAlarm = alarm;
+  assert.equal(refused?.['ok'], false);
+  assert.equal((stored.get('sesh') as { room: Room }).room.members[0]?.avatar, avatar);
+  assert.equal((await profile())?.['ok'], true);
+  assert.deepEqual(
+    socket.sent.filter((frame) => frame['ev'] === 'photos'),
+    [{ ev: 'photos', photos: { sam: avatar } }],
+  );
+});
+
 test('a failed chat write stays out of later messages and join history', async () => {
   const { server, socket, sockets, storage, stored } = await roomWith({ now: allowed });
   const put = storage.put;
