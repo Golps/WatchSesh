@@ -16,6 +16,12 @@ type WaitMessage = {
   sender: { url?: string; tab?: { id: number; url?: string } };
 };
 
+type NewWatchTab = new (
+  onClose: () => void,
+  onLoad: () => Promise<void>,
+  onLeave: () => void,
+) => WatchTab;
+
 function harness(t: TestContext) {
   t.mock.timers.enable({ apis: ['Date', 'setTimeout', 'setInterval'], now: 10_000 });
   let room = shared.openRoom(
@@ -76,13 +82,8 @@ function harness(t: TestContext) {
     withoutNotice: (current: typeof state, notice: string) =>
       current.notice === notice ? { ...current, notice: null } : current,
   };
-  const { WatchTab: Tab } = loadRuntime<{
-    WatchTab: new (
-      closed: () => void,
-      loaded: () => Promise<void>,
-      away: () => void,
-    ) => WatchTab;
-  }>(new URL('../apps/extension/src/sesh/watch-tab.ts', import.meta.url), {
+  const watchTabFile = new URL('../apps/extension/src/sesh/watch-tab.ts', import.meta.url);
+  const { WatchTab: Tab } = loadRuntime<{ WatchTab: NewWatchTab }>(watchTabFile, {
     'wxt/browser': { browser },
     './state': storage,
     '../messaging': {},
@@ -115,8 +116,9 @@ function harness(t: TestContext) {
     get room() {
       return room;
     },
-    report(wait: shared.Wait | null, sender: WaitMessage['sender'] = { url, tab: { id: 7, url } }) {
-      return handlers.get('player:wait')!({ data: wait, sender });
+    report(wait: shared.Wait | null, sender?: WaitMessage['sender']) {
+      const reporting = sender ?? { url, tab: { id: 7, url } };
+      return handlers.get('player:wait')!({ data: wait, sender: reporting });
     },
     deferRead() {
       const before = state;
