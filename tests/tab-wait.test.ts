@@ -46,6 +46,7 @@ function harness(t: TestContext) {
     room: shared.viewOf(room, 0, Date.now()),
     notice: null as string | null,
   };
+  let replaced!: (added: number, removed: number) => void;
   let updated!: (tabId: number, change: { url?: string }) => void;
   let queuedRead: ReturnType<typeof deferred<typeof state>> | undefined;
   let url = movie;
@@ -57,9 +58,9 @@ function harness(t: TestContext) {
   const browser = {
     tabs: {
       onRemoved: { addListener() {} },
-      onReplaced: { addListener() {} },
+      onReplaced: { addListener: (listener: typeof replaced) => (replaced = listener) },
       onUpdated: { addListener: (listener: typeof updated) => (updated = listener) },
-      async get() {
+      async get(id: number) {
         if (lookupFails) throw new Error('temporarily unavailable');
         const pause = pausedLookup;
         pausedLookup = undefined;
@@ -67,7 +68,7 @@ function harness(t: TestContext) {
         const done = afterLookup;
         afterLookup = undefined;
         done?.();
-        return { id: 7, url, pendingUrl };
+        return { id, url, pendingUrl };
       },
     },
     runtime: { onInstalled: { addListener() {} }, onConnect: { addListener() {} } },
@@ -147,6 +148,10 @@ function harness(t: TestContext) {
         reached.resolve();
       };
       return { reached: reached.promise, release: () => pending.resolve(state) };
+    },
+    replace(target: string) {
+      url = target;
+      replaced(8, 7);
     },
     navigate(target: string) {
       url = target;
@@ -276,5 +281,16 @@ test('a final clear can release the original wait while leaving the service', as
   assert.equal(h.room.timeline.hold, true);
   h.pending(elsewhere);
   await h.report(null);
+  assert.equal(h.room.timeline.hold, false);
+});
+
+test('a preloaded replacement off the service releases the old player’s hold', async (t) => {
+  const h = harness(t);
+  await flush();
+  await h.report('buffering');
+  assert.equal(h.room.timeline.hold, true);
+  h.replace(elsewhere);
+  await flush();
+  assert.equal(h.room.members[0]?.wait, null);
   assert.equal(h.room.timeline.hold, false);
 });
