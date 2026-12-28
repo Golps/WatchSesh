@@ -1210,6 +1210,48 @@ test('a lossy or slow call link steps call video down', () => {
   assert.equal(stepQuality(low, calm, 35_000).quality, 'high');
 });
 
+test('Netflix settles a lagging command only on its original episode and decoder', (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const decoder = {
+    paused: false,
+    currentSrc: 'blob:episode',
+    play() {
+      this.paused = false;
+      return Promise.resolve();
+    },
+    pause() {
+      this.paused = true;
+    },
+  };
+  let video = { ...decoder };
+  const path = `/watch/${MOVIE}`;
+  const location = { pathname: path };
+  const document = { querySelector: () => video };
+  for (const [key, value] of Object.entries({ location, document })) {
+    const prior = Object.getOwnPropertyDescriptor(globalThis, key);
+    Object.defineProperty(globalThis, key, { configurable: true, value });
+    t.after(() => {
+      if (prior) Object.defineProperty(globalThis, key, prior);
+      else Reflect.deleteProperty(globalThis, key);
+    });
+  }
+  const session = netflixSession(Number(MOVIE), true);
+  for (const action of ['play', 'pause'] as const) {
+    for (const change of ['none', 'episode', 'preview', 'decoder', 'source']) {
+      location.pathname = path;
+      const paused = action === 'play';
+      video = { ...decoder, paused };
+      carryOut({ do: action }, session, video as unknown as HTMLVideoElement);
+      if (change === 'preview') location.pathname = '/browse';
+      if (change === 'episode') location.pathname = '/watch/81234568';
+      if (change === 'decoder') video = { ...decoder, paused };
+      if (change === 'source') video.currentSrc = 'blob:preview';
+      t.mock.timers.tick(200);
+      assert.equal(video.paused, change === 'none' ? !paused : paused, `${action}: ${change}`);
+    }
+  }
+});
+
 test('stopping sync cancels the Netflix watchdog without pausing independent playback', (t) => {
   t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: 0 });
   const video = {
