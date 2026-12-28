@@ -572,7 +572,7 @@ export class SeshRoom extends Server<Env> {
       case 'leave': {
         // The final viewer can leave before queued close callbacks run.
         // Settle all losses together so no closed player can release a hold.
-        const beforeLeave = this.#hasLivePlayer(room, id)
+        const beforeLeave = this.#hasLivePlayer(room, now, id)
           ? room
           : step(room, { kind: 'lostMany', ids: room.members.map((m) => m.id) }, now);
         await this.#commit(step(beforeLeave, { kind: 'leave', id }, now));
@@ -712,14 +712,15 @@ export class SeshRoom extends Server<Env> {
 
   // --- lifecycle --------------------------------------------------------------
 
-  #hasLivePlayer(room: Room, departing?: string | null): boolean {
+  #hasLivePlayer(room: Room, now: number, departing?: string | null): boolean {
     return [...this.getConnections<Seat>()].some((socket) => {
       const id = socket.state?.memberId;
       return (
         socket.readyState === WebSocket.OPEN &&
         id &&
         id !== departing &&
-        member(room, id)?.goneSince === null
+        member(room, id)?.goneSince === null &&
+        !this.#wentSilent(socket, now)
       );
     });
   }
@@ -729,7 +730,10 @@ export class SeshRoom extends Server<Env> {
   async #tickIfDue(now: number, departing?: string | null): Promise<void> {
     const room = this.#room;
     if (!room || nextDeadline(room) > now || isOver(room, now)) return;
-    if (room.members.some((m) => m.goneSince === null) && !this.#hasLivePlayer(room, departing)) {
+    if (
+      room.members.some((m) => m.goneSince === null) &&
+      !this.#hasLivePlayer(room, now, departing)
+    ) {
       if (departing) return;
       await this.#missVanished();
     }
