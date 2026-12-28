@@ -24,20 +24,31 @@ const SEEK: Readonly<Record<ServiceId, SeekControls>> = {
 
 // Arrow keys in audio and subtitle menus change a local selection. Claiming a
 // seek there could publish a sync correction as a viewer action.
+const EDIT_FIELD = 'input,textarea,[contenteditable="true"]';
 const LOCAL_SELECTION =
-  'select,[role="menu"],[role="listbox"],[role="combobox"],[role="textbox"],[contenteditable=""],[contenteditable="plaintext-only"]';
+  EDIT_FIELD +
+  ',select,[role="menu"],[role="listbox"],[role="combobox"],[role="textbox"],[contenteditable=""],[contenteditable="plaintext-only"]';
+
+type SeekTarget = Pick<Element, 'closest'> & {
+  readonly shadowRoot?: Pick<ShadowRoot, 'activeElement'> | null;
+};
 
 /** Native seek controls only: profile/chat fields and unrelated shortcuts stay local. */
-export function isSeekGesture(
-  service: ServiceId,
-  target: Pick<Element, 'closest'>,
-  key?: string,
-): boolean {
+export function isSeekGesture(service: ServiceId, target: SeekTarget, key?: string): boolean {
   const seek = SEEK[service];
   if (!target.closest(seek.player)) return false;
-  if (target.closest('input,textarea,[contenteditable="true"]')) return false;
-  if (key !== undefined) return seek.keys.test(key) && !target.closest(LOCAL_SELECTION);
-  return !!target.closest(seek.controls);
+  if (key === undefined) return !target.closest(EDIT_FIELD) && !!target.closest(seek.controls);
+  if (!seek.keys.test(key)) return false;
+  // The document sees a web component's host as the key target. Keep the
+  // player scope above, but check the focused control inside each open root.
+  let focused: SeekTarget | null = target;
+  while (focused) {
+    if (focused.closest(LOCAL_SELECTION)) return false;
+    // A known scrubber may implement its own timeline with a range input.
+    if (focused.shadowRoot && focused.closest(seek.controls)) return true;
+    focused = focused.shadowRoot?.activeElement ?? null;
+  }
+  return true;
 }
 
 const NETFLIX_PAUSE =
