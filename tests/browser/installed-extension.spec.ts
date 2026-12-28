@@ -325,7 +325,10 @@ test('three installed viewers create, join, seek and recover from an ad', async 
         >;
       };
     };
-    tabs: { query(data: Record<string, unknown>): Promise<{ id: number }[]> };
+    tabs: {
+      query(data: Record<string, unknown>): Promise<{ id: number }[]>;
+      sendMessage(id: number, data: unknown): Promise<{ res?: unknown }>;
+    };
     runtime: {
       sendMessage(
         data: unknown,
@@ -405,7 +408,36 @@ test('three installed viewers create, join, seek and recover from an ad', async 
       await saveSettings(context, id, { name: `Viewer ${i + 1}`, theme: 'dark' });
       const video = await context.newPage();
       video.on('pageerror', (error) => console.log('fixture error', error.message));
-      await video.goto('https://www.youtube.com/watch?v=aqz-KE-bpKQ');
+      const watchUrl = 'https://www.youtube.com/watch?v=aqz-KE-bpKQ';
+      await video.goto(i === 0 ? 'https://www.youtube.com/' : watchUrl);
+      if (i === 0) {
+        // Start the real content script on the catalog before using YouTube's
+        // in-page URL change. Its browser sender can still name the catalog.
+        await expect
+          .poll(() =>
+            popup.evaluate(async () => {
+              try {
+                const api = (globalThis as unknown as { chrome: Api }).chrome;
+                const [tab] = await api.tabs.query({ url: 'https://www.youtube.com/*' });
+                if (!tab) return false;
+                const answer = await api.tabs.sendMessage(tab.id, {
+                  id: Date.now(),
+                  timestamp: Date.now(),
+                  type: 'sync:read',
+                });
+                return answer?.res === null;
+              } catch {
+                return false;
+              }
+            }),
+          )
+          .toBe(true);
+        await video.evaluate((url) => {
+          history.pushState(null, '', url);
+          document.querySelector('video')!.src = '/fixture.mp4?watch=1';
+          window.dispatchEvent(new Event('yt-navigate-finish'));
+        }, watchUrl);
+      }
       await expect
         .poll(() => video.locator('video').evaluate((v) => (v as HTMLVideoElement).readyState))
         .toBeGreaterThanOrEqual(3);
