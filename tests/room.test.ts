@@ -819,6 +819,65 @@ test('when the one waited for never comes back the room stays paused, whoever pr
   assert.equal(room.timeline.hold, false);
 });
 
+for (const wait of ['ad', 'buffering'] as const) {
+  test(`a newcomer cannot release a dropout hold through the lone viewer's ${wait} wait`, () => {
+    let room = playingRoom('a', 'c');
+    room = step(room, { kind: 'lost', id: 'c' }, 0);
+    room = step(room, { kind: 'tick' }, DROP_OUT_AFTER);
+    room = step(room, { kind: 'wait', id: 'a', wait }, 11_000);
+    const guest = { kind: 'join', id: 'd', name: 'D', key: 'key-d' } as const;
+    const clear = { kind: 'wait', id: 'a', wait: null } as const;
+    const before = step(step(room, clear, 11_999), guest, 12_000);
+    const after = step(step(room, guest, 12_000), clear, 12_001);
+    for (const paused of [before, after]) {
+      assert.equal(paused.timeline.rate, 0);
+      assert.equal(paused.timeline.hold, false);
+      assert.equal(paused.timeline.pos, room.timeline.pos);
+    }
+    const back = step(room, { ...guest, id: 'c' }, 12_000);
+    assert.equal(back.timeline.hold, true);
+    assert.equal(step(back, clear, 12_001).timeline.rate, 1);
+  });
+}
+
+test('a seek cannot restart a lone viewer when a dropout ends without a return', () => {
+  let room = playingRoom('a', 'b', 'c');
+  room = step(room, { kind: 'lost', id: 'c' }, 0);
+  room = step(room, { kind: 'tick' }, DROP_OUT_AFTER);
+  const at = RECONNECT_GRACE - 1_000;
+  const play = {
+    kind: 'intent',
+    id: 'a',
+    intent: intent({ pos: 600, playing: true, at }),
+  } as const;
+  const seeking = step(room, play, at);
+  const seq = seeking.timeline.seq;
+  const lone = step(seeking, { kind: 'leave', id: 'b' }, at + 100);
+  const guest = { kind: 'join', id: 'd', name: 'D', key: 'key-d' } as const;
+  // Joining an ordinary seek still waits for the players, as does a real return.
+  assert.equal(step(seeking, guest, at + 200).cue?.seq, seq);
+  const returned = step(lone, { ...guest, id: 'c' }, at + 200);
+  assert.equal(step(returned, { kind: 'tick' }, at + CUE_LIMIT.seek).timeline.rate, 1);
+
+  for (const change of [guest, { kind: 'tick' } as const]) {
+    // Whether the decoder reports ready just before or after losing the
+    // dropout hold, the remaining viewer must still press Play.
+    const when = change.kind === 'join' ? at + 200 : RECONNECT_GRACE;
+    const ready = { kind: 'ready', id: 'a', seq } as const;
+    const before = step(step(lone, ready, when - 1), change, when);
+    const after = step(step(lone, change, when), ready, when + 1);
+    for (const paused of [before, after]) {
+      assert.equal(step(paused, { kind: 'tick' }, at + CUE_LIMIT.seek).timeline.rate, 0);
+      assert.equal(paused.cue, null);
+      assert.equal(paused.timeline.hold, false);
+      assert.equal(paused.timeline.pos, 600);
+    }
+    const resumed = step(after, play, when + 2);
+    if (change.kind === 'join') assert.equal(resumed.cue?.until, at + CUE_LIMIT.seek);
+    else assert.equal(resumed.timeline.rate, 1);
+  }
+});
+
 test('a held room does not start playing to nobody when the last watcher leaves', () => {
   let room = playingRoom('a', 'b');
   room = step(room, { kind: 'lost', id: 'b' }, 1_000);

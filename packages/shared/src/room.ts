@@ -428,11 +428,12 @@ function join(
   let joined = known
     ? updateMember(room, id, () => fresh)
     : { ...room, members: [...room.members, fresh] };
-  // The room is paused until someone who dropped out is back. A newcomer isn't
-  // them: their arrival must never start the video, so a hold it would
-  // release becomes a pause instead.
-  if (!known && joined.timeline.hold && !joined.cue && !isHeld(joined))
-    joined = changeTimeline(joined, { ...joined.timeline, hold: false, by: null });
+  // A newcomer cannot release a dropout hold, even if a seek or a wait
+  // will keep the room held for a little longer after they join.
+  if (!known && joined.timeline.hold) {
+    const dropout = room.members.some((each) => each.dropped) && connectedIds(room).length === 1;
+    if (dropout || (!joined.cue && !isHeld(joined))) joined = pauseAfterDropout(joined);
+  }
   joined = { ...joined, closesAt: keepOpen(room, OPEN_FOR.idle, now) };
   // A solo viewer's ad or buffering now matters to a second player. Anchor
   // the hold where the wait began so the time spent waiting isn't skipped.
@@ -485,8 +486,8 @@ function withoutMember(room: Room, id: string, now: number): Room {
   let next: Room = { ...room, members, closesAt: keepOpen(room, ttl, now) };
   // The room waited for them to come back and they won't: it stays paused
   // where it is, for someone still here to press play.
-  if (gone.dropped && heldNow(room) && !isHeld(next))
-    next = changeTimeline(next, { ...room.timeline, hold: false, by: null });
+  if (gone.dropped && room.timeline.hold && isHeld(room) && !isHeld(next))
+    next = pauseAfterDropout(next);
   return settleMembership(room, next, now);
 }
 
@@ -568,10 +569,11 @@ function holdOrResume(before: Room, next: Room, by: string, now: number, since =
   return changeTimeline(next, { ...line, pos, at: now, rate: 0, hold: true, by });
 }
 
-/** Whether the room is paused right now only because someone holds it (not for a cued start). */
-function heldNow(room: Room): boolean {
-  const line = room.timeline;
-  return line.hold && line.rate === 0 && !room.cue && isHeld(room);
+// The last viewer can still be seeking when the dropout hold ends. Cancel
+// that automatic start but keep its deadline for an explicit Play.
+function pauseAfterDropout(room: Room): Room {
+  const paused = room.cue ? { ...room, cue: null, settleBy: room.cue.until } : room;
+  return changeTimeline(paused, { ...room.timeline, hold: false, by: null });
 }
 
 function resumeIfClear(room: Room, now: number): Room {
