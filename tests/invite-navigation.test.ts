@@ -57,7 +57,12 @@ const destinations = {
   },
 } satisfies Record<ServiceId, { id: string; browse: string; watch: string }>;
 
-type Tab = { url: string; pendingUrl?: string; openerTabId?: number };
+type Tab = {
+  url: string;
+  pendingUrl?: string;
+  openerTabId?: number;
+  status?: 'loading' | 'complete';
+};
 type TabUpdate = { active?: boolean; url?: string };
 type SiteMessage = { data: SiteCommand; sender: { id: string; url: string; tab: { id: number } } };
 type TabControl = new (
@@ -69,7 +74,13 @@ type TabControl = new (
   steerBack(room: RoomView, follow: Follow, claimedTab?: number): Promise<void>;
 };
 
-function harness(t: TestContext, player: Tab, returning = true, service: ServiceId = 'netflix') {
+function harness(
+  t: TestContext,
+  player: Tab,
+  returning = true,
+  service: ServiceId = 'netflix',
+  scheme = 'chrome-extension',
+) {
   t.mock.timers.enable({ apis: ['setInterval'] });
   const room = shared.viewOf(
     shared.openRoom(
@@ -126,6 +137,7 @@ function harness(t: TestContext, player: Tab, returning = true, service: Service
     },
     runtime: {
       id: 'extension',
+      getURL: (path: string) => `${scheme}://extension${path}`,
       onInstalled: { addListener: noop },
       onConnect: { addListener: noop },
       getManifest: () => ({ version: 'fixture' }),
@@ -246,6 +258,33 @@ test('creating a room preserves an opener’s in-flight navigation away', async 
 
 test('creating a room reuses the opener when it is still on the requested title', async (t) => {
   const h = harness(t, { url: movie }, false);
+  await h.join('new');
+  assert.equal(h.tabId, watchTab);
+  assert.deepEqual(h.focused, [watchTab]);
+});
+
+for (const [browser, scheme] of [
+  ['Firefox', 'moz-extension'],
+  ['Safari', 'safari-web-extension'],
+]) {
+  test(`${browser}: returning leaves a tab with an unknown destination alone`, async (t) => {
+    const h = harness(t, { url: catalog, status: 'loading' }, true, 'netflix', scheme);
+    await h.join('here');
+    assert.equal(h.tabId, siteTab);
+    assert.deepEqual(h.focused, []);
+    assert.deepEqual(h.navigated, [[siteTab, movie]]);
+  });
+
+  test(`${browser}: a loading opener cannot be selected by its old title`, async (t) => {
+    const h = harness(t, { url: movie, status: 'loading' }, false, 'netflix', scheme);
+    await h.join('new');
+    assert.equal(h.tabId, newTab);
+    assert.deepEqual(h.focused, [newTab]);
+  });
+}
+
+test('Chromium reuses a loading title when no other navigation is pending', async (t) => {
+  const h = harness(t, { url: movie, status: 'loading' }, false);
   await h.join('new');
   assert.equal(h.tabId, watchTab);
   assert.deepEqual(h.focused, [watchTab]);
