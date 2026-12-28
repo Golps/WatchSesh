@@ -82,6 +82,35 @@ export function initOwner(start: (issueRoom: IssueRoom) => void, startOnUnlock: 
       ? 'New rooms are paused while this server is in maintenance.'
       : 'Choose a video and get a fresh room invite.';
   }
+  /** A Railway site can fall behind WatchSesh.com. A failed check stays silent. */
+  async function checkUpdate(current: () => boolean) {
+    const response = await fetch('/api/admin/update', {
+      credentials: 'omit',
+      cache: 'no-store',
+      signal: AbortSignal.timeout(15000),
+      headers: { Authorization: 'Bearer ' + key },
+    });
+    const { available } = await response.json();
+    if (!current() || available !== true || byId('owner-update')) return;
+    const notice = document.createElement('section');
+    notice.id = 'owner-update';
+    notice.className = 'card';
+    const title = document.createElement('h2');
+    title.textContent = 'Update available';
+    const help = document.createElement('p');
+    help.className = 'help';
+    const link = document.createElement('a');
+    link.href = 'https://github.com/Golps/WatchSesh/blob/main/docs/railway.md#update-your-site';
+    link.target = '_blank';
+    link.rel = 'noopener noreferrer';
+    link.textContent = 'How to update';
+    help.append(
+      'A newer WatchSesh is out. With automatic updates on, Railway installs it for you. ',
+      link,
+    );
+    notice.append(title, help);
+    controls.prepend(notice);
+  }
   async function issueRoom() {
     const epoch = generation;
     const result = await request({ do: 'createRoom' });
@@ -111,6 +140,7 @@ export function initOwner(start: (issueRoom: IssueRoom) => void, startOnUnlock: 
       if (!current()) return;
       auth.hidden = true;
       controls.hidden = false;
+      if (__RAILWAY__) void checkUpdate(current).catch(() => {});
       if (startOnUnlock && !create.disabled) start(issueRoom);
       else create.focus();
     });
