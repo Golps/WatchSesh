@@ -314,6 +314,24 @@ async function status(): Promise<ExtensionStatus> {
   };
 }
 
+type TabDestination = {
+  status?: string | undefined;
+  pendingUrl?: string | undefined;
+  url?: string | undefined;
+};
+
+function destinationPage(tab: TabDestination | null) {
+  // Firefox and Safari don't expose pendingUrl. While a tab is loading, its
+  // last committed URL cannot establish which page it is navigating to.
+  if (
+    tab?.status === 'loading' &&
+    !tab.pendingUrl &&
+    !browser.runtime.getURL('/').startsWith('chrome-extension:')
+  )
+    return null;
+  return servicePage(tab?.pendingUrl || tab?.url);
+}
+
 async function joinFromWebsite(
   command: Extract<SiteCommand, { do: 'join' }>,
   siteTabId: number,
@@ -330,7 +348,7 @@ async function joinFromWebsite(
     if (saved !== null && saved !== siteTabId) {
       const tab = await browser.tabs.get(saved).catch(() => null);
       guard();
-      const page = servicePage(tab?.pendingUrl || tab?.url);
+      const page = destinationPage(tab);
       if (room && page?.service.id === room.service) {
         const onShow = page.mediaId === room.timeline.mediaId;
         // Let an in-flight navigation to another title finish in its own tab.
@@ -375,7 +393,7 @@ async function joinFromWebsite(
       const openerId = ownerTab?.openerTabId;
       if (openerId !== undefined) {
         const opener = await browser.tabs.get(openerId).catch(() => null);
-        const page = servicePage(opener?.pendingUrl || opener?.url);
+        const page = destinationPage(opener);
         if (page?.service.id === service && page.mediaId === mediaId) {
           try {
             await bringForward(openerId);
