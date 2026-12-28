@@ -552,6 +552,58 @@ test('any friend’s remote pauses, moves and resumes every screen', async ({ pa
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(321);
 });
 
+test('all four screens and their heading fit in one window', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.goto('/');
+  await page.evaluate(() => document.fonts.ready);
+  for (const [width, height, hero] of [
+    // Laptops and desktops: the section starts before the first scroll.
+    [1280, 640, 1],
+    [1440, 730, 0.9],
+    [1470, 800, 0.9],
+    [1920, 950, 0.9],
+    [2560, 1300, 0.9],
+    // Tablets both ways up.
+    [1024, 698, 0.9],
+    [820, 1106, 1],
+    // A folding phone, open and closed, then ordinary phones.
+    [951, 585, 1],
+    [669, 867, 1.1],
+    [594, 368, 1.2],
+    [382, 580, 1.3],
+    [390, 664, 1.2],
+    [844, 390, 1.2],
+  ] as const) {
+    await page.setViewportSize({ width, height });
+    const layout = await page.evaluate(() => {
+      // WatchSesh.com has no invite form here. Other hosts show it above this section.
+      document.querySelector<HTMLElement>('.hero-cta')?.style.setProperty('display', 'none');
+      const [band, title, wall] = ['#together', '#together-title', '.wall'].map((selector) =>
+        document.querySelector(selector)!.getBoundingClientRect(),
+      );
+      const header = document.querySelector('.site-header')!;
+      const covered = getComputedStyle(header).position === 'sticky' ? header.clientHeight : 0;
+      const tags = [...document.querySelectorAll('.screen-tag')].map((tag) =>
+        tag.getBoundingClientRect(),
+      );
+      return {
+        start: (band!.top + scrollY) / innerHeight,
+        height: wall!.bottom - title!.top,
+        room: innerHeight - covered,
+        overflow: document.documentElement.scrollWidth - innerWidth,
+        apart: tags[0]!.right <= tags[1]!.left && tags[2]!.right <= tags[3]!.left,
+        inside: tags.every((tag) => tag.left >= 0 && tag.right <= innerWidth),
+      };
+    });
+    const size = `${width}x${height}`;
+    expect(layout.start, size).toBeLessThan(hero);
+    expect(layout.height, size).toBeLessThanOrEqual(layout.room);
+    expect(layout.overflow, size).toBeLessThanOrEqual(0);
+    expect(layout.apart, size).toBe(true);
+    expect(layout.inside, size).toBe(true);
+  }
+});
+
 test('the service card shows one service’s fine print at a time', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.goto('/');

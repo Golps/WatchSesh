@@ -54,7 +54,10 @@ const clock = (seconds: number) =>
 
 export function startWall(wall: HTMLElement, status: HTMLElement): void {
   const calm = matchMedia('(prefers-reduced-motion: reduce)');
-  const narrow = matchMedia('(max-width: 720px)');
+  // Keep in step with the small screens in home.css.
+  const small = matchMedia(
+    '(max-width: 720px), (max-width: 1060px) and (min-aspect-ratio: 5/4), (max-height: 700px) and (min-aspect-ratio: 5/4)',
+  );
   // The demo below names the same excerpt and its poster.
   const source = document.querySelector<HTMLVideoElement>('.demo-show')!;
   const poster = new Image();
@@ -195,7 +198,7 @@ export function startWall(wall: HTMLElement, status: HTMLElement): void {
     status.setAttribute('aria-live', touched ? 'polite' : 'off');
     for (const [index, { el, says, place }] of screens.entries()) {
       el.classList.toggle('did-press', index === by);
-      says.textContent = index === by && !narrow.matches ? line : place;
+      says.textContent = index === by && !small.matches ? line : place;
     }
   }
   function setPlaying(next: boolean, by: number): void {
