@@ -572,6 +572,9 @@ test('a rejected video navigation reports P04 and the next follow retries it', a
 test('a different service in the watch tab cannot report a title or hold the room for ads', () => {
   const video = Object.assign(new EventTarget(), { readyState: 4, currentTime: 0, paused: true });
   const messages: string[] = [];
+  const location = { href: 'https://www.youtube.com/watch?v=abcdefghijk' };
+  let moved!: () => void;
+  let read!: () => unknown;
   let deliver!: (message: { data: Follow }) => void;
   let waits!: { ad(): boolean };
   let ad = false;
@@ -584,7 +587,8 @@ test('a different service in the watch tab cannot report a title or hold the roo
       '@watchsesh/shared': shared,
       '../utils/media-title': { showTitle: () => 'Another video' },
       '../messaging': {
-        onMessage(name: string, fn: typeof deliver) {
+        onMessage(name: string, fn: (input?: unknown) => unknown) {
+          if (name === 'sync:read') read = fn;
           if (name === 'sync:follow') deliver = fn;
         },
         sendMessage: async (name: string) => messages.push(name),
@@ -596,7 +600,7 @@ test('a different service in the watch tab cannot report a title or hold the roo
     {
       document: { documentElement: {} },
       window: {},
-      location: { href: 'https://www.youtube.com/watch?v=abcdefghijk' },
+      location,
       URL,
       MutationObserver: class {
         observe() {}
@@ -604,7 +608,13 @@ test('a different service in the watch tab cannot report a title or hold the roo
     },
   ) as { runWatchPage(ctx: unknown, service: unknown): void };
   page.runWatchPage(
-    { onInvalidated() {}, addEventListener() {}, setInterval() {} },
+    {
+      onInvalidated() {},
+      addEventListener(_target: unknown, name: string, fn: () => void) {
+        if (name === 'wxt:locationchange') moved = fn;
+      },
+      setInterval() {},
+    },
     { id: 'youtube', video: () => video, ad: () => ad, controls: () => ({}) },
   );
   deliver({ data: { ...youtubeFollow, service: 'primevideo' } });
@@ -617,6 +627,20 @@ test('a different service in the watch tab cannot report a title or hold the roo
   assert.deepEqual(messages, ['page:loaded', 'player:arrived']);
   ad = true;
   assert.equal(waits.ad(), true);
+
+  // A retained miniplayer can still show an ad while browsing elsewhere.
+  const watch = location.href;
+  location.href = 'https://www.youtube.com/results?search_query=movie';
+  moved();
+  assert.equal(waits.ad(), false);
+  ad = false;
+  assert.equal(read(), null);
+  location.href = watch;
+  moved();
+  assert.ok(read(), 'the same video remains usable without another metadata event');
+  location.href = 'https://www.youtube.com/watch?v=aqz-KE-bpKQ';
+  moved();
+  assert.equal(read(), null, 'a new title still needs its own metadata');
 });
 
 test('Netflix reports an existing stop once the tab follows a Netflix room', () => {

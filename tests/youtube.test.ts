@@ -390,3 +390,44 @@ test('a same-source preroll cannot stand in for content that has never been conf
   assert.equal(gate.ready({ ...sample, contentDuration: sample.duration }), true);
   assert.equal(gate.needsReload, false);
 });
+
+test('a miniplayer event away from the watch page preserves only the original title', () => {
+  for (const displayedMedia of [sample.media, null]) {
+    const gate = new YouTubeContentGate();
+    assert.equal(gate.ready(sample), true);
+    const away = { ...sample, media: null, displayedMedia };
+    assert.equal(gate.ready(away, true), false);
+    assert.equal(gate.ready(sample), true, 'the same movie can still follow the room');
+    assert.equal(gate.ready(away, true), false);
+    const next = { ...sample, media: 'dQw4w9WgXcQ', displayedMedia: 'dQw4w9WgXcQ' };
+    assert.equal(gate.ready(next, true), false, 'a different title needs fresh content');
+    assert.equal(gate.ready({ ...next, source: 'blob:next' }), true);
+  }
+});
+
+test('an off-page ad cannot authorize the previous clock for a new title', () => {
+  const gate = new YouTubeContentGate();
+  const movie = { ...sample, position: 45, contentDuration: sample.duration };
+  assert.ok(gate.ready(movie));
+  const ad = { ...movie, media: null, displayedMedia: null, source: 'blob:ad' };
+  assert.equal(gate.ready({ ...ad, ad: true }, true), false);
+  assert.equal(gate.ready(ad, true), false);
+  const next = { ...movie, media: 'dQw4w9WgXcQ', displayedMedia: 'dQw4w9WgXcQ' };
+  assert.equal(gate.ready({ ...next, source: ad.source }), false, 'lingering ad');
+  assert.equal(gate.ready(next), false, 'the old movie has the same duration');
+  assert.equal(gate.ready({ ...next, source: 'blob:next' }), true);
+});
+
+test('the original movie can recover after an off-page ad marker', (t) => {
+  t.mock.timers.enable({ apis: ['Date'] });
+  const gate = new YouTubeContentGate();
+  const movie = { ...sample, position: 45, contentDuration: sample.duration };
+  assert.ok(gate.ready(movie));
+  const away = { ...movie, media: null, displayedMedia: null };
+  assert.equal(gate.ready({ ...away, ad: true }, true), false);
+  assert.equal(gate.ready(away, true), false);
+  assert.equal(gate.ready({ ...movie, position: 1 }), false, 'a lingering ad clock');
+  assert.equal(gate.ready(movie), false);
+  t.mock.timers.tick(1_500);
+  assert.equal(gate.ready(movie), true);
+});

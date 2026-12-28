@@ -555,6 +555,21 @@ for (const player of PLAYERS) {
                   return reply.res;
                 }, roomKey());
               expect(await readPlayer(), 'the ad clock must never be a room position').toBe(null);
+
+              // The same player and ad can survive a trip to the catalog.
+              const watch = page.url();
+              const browse = (url: string) =>
+                page.evaluate((next) => {
+                  history.pushState(null, '', next);
+                  window.dispatchEvent(new PopStateEvent('popstate'));
+                }, url);
+              await browse(player.id === 'primevideo' ? '/gp/video/storefront' : '/');
+              await expect.poll(waitReason).toBe(null);
+              await expect.poll(readPlayer).toBe(null);
+              await browse(watch);
+              await expect.poll(waitReason).toBe('ad');
+              await expect.poll(readPlayer).toBe(null);
+
               await playerBox
                 .locator('[data-test-ad-break] > :last-child')
                 .evaluate((el) => el.remove());
