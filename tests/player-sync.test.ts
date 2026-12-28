@@ -471,6 +471,53 @@ test('only an explicit Pause cancels the exact scheduled start, once', (t) => {
   }
 });
 
+test('Pause cancels a scheduled start before its positioning seek is acknowledged', (t) => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: 0 });
+  const mediaId = '81234567';
+  let room = openRoom(
+    'QA234DEFGH',
+    { service: 'netflix', mediaId, title: '', pos: 1, playing: false, control: 'everyone' },
+    Date.now(),
+  );
+  for (const id of ['viewer', 'peer'])
+    room = step(room, { kind: 'join', id, name: id, key: id }, Date.now());
+  const play = { mediaId, pos: 1, playing: true, rolling: false, at: Date.now() };
+  room = step(room, { kind: 'intent', id: 'peer', intent: play }, Date.now());
+  assert.ok(room.timeline.at > Date.now());
+
+  for (const seeking of [true, false]) {
+    const p = scheduled();
+    p.sync.stop();
+    const source = playbackSource(room);
+    p.sync.follow({ ...p.start, source, line: room.timeline, offset: 0 });
+    assert.equal(p.sync.seeking, true);
+    // The decoder can clear seeking before dispatching its queued seeked.
+    p.video.seeking = seeking;
+    if (!seeking) p.video.currentTime = 1;
+    p.event(false);
+    assert.deepEqual(p.intents, [], 'provider Pause is not a cancellation');
+    p.sync.userPause();
+    p.sync.userPause();
+    p.video.seeking = false;
+    p.video.currentTime = 1;
+    p.sync.noticed('seeked');
+    assert.equal(p.intents.length, 1);
+    const intent = { ...p.intents[0]!, source, mediaId };
+    assert.equal(intent.replaySeq, room.timeline.seq);
+    const pause = { kind: 'intent', id: 'viewer', intent } as const;
+    const { pos, rate } = step(room, pause, Date.now()).timeline;
+    assert.deepEqual([pos, rate], [1, 0]);
+
+    const newer = step(
+      room,
+      { kind: 'intent', id: 'peer', intent: { ...play, playing: false, pos: 60 } },
+      Date.now(),
+    );
+    assert.equal(step(newer, pause, Date.now()), newer);
+    p.sync.stop();
+  }
+});
+
 test('a pending cancellation allows a reversal once the scheduled time passes', (t) => {
   t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: 0 });
   const p = scheduled();
