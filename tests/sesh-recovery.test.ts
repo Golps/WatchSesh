@@ -257,6 +257,61 @@ for (const code of ['S02', 'N02', 'N05', 'J09'] as const) {
   });
 }
 
+test('a departed player gets just one retry to clear a wait on its live seat', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  for (const code of ['S02', 'N02', 'N05', 'J09'] as const) {
+    const h = joiningSession();
+    await h.session.join(h.room.code, async () => 7);
+    await h.session.wait('ad');
+    const clears: unknown[] = [];
+    h.io.send = (op, link) => {
+      if (op !== 'wait') return null;
+      clears.push(link.sent.at(-1)!.args);
+      return Promise.resolve({ ok: false, code });
+    };
+    h.io.away = true;
+    await h.session.pageLoaded(7);
+    await flush();
+    t.mock.timers.tick(999);
+    assert.deepEqual(clears, [{ wait: null }]);
+    t.mock.timers.tick(1);
+    await flush();
+    t.mock.timers.tick(5_000);
+    await flush();
+    assert.deepEqual(clears, code === 'J09' ? [{ wait: null }] : [{ wait: null }, { wait: null }]);
+  }
+});
+
+test('a pending departure clear cannot outlive a newer report or a new admission', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  for (const next of ['ad', 'clear', 'reconnect', 'another room']) {
+    const h = joiningSession();
+    await h.session.join(h.room.code, async () => 7);
+    const link = h.links[0]!;
+    await h.session.wait('buffering');
+    h.io.send = (op) => (op === 'wait' ? Promise.resolve({ ok: false, code: 'S02' }) : null);
+    h.io.away = true;
+    await h.session.pageLoaded(7);
+    await flush();
+    h.io.away = false;
+    h.io.send = null;
+    if (next === 'reconnect') {
+      link.events.dropped();
+      link.events.opened();
+      await flush();
+    } else if (next === 'another room') {
+      await h.session.leave();
+      await h.session.join('QB234DEFGH', async () => 8);
+    } else await h.session.wait(next === 'ad' ? 'ad' : null);
+    const waits = () =>
+      h.links.flatMap((current) => current.sent.filter(({ op }) => op === 'wait'));
+    const before = waits();
+    t.mock.timers.tick(1_000);
+    await flush();
+    assert.deepEqual(waits(), before, next);
+  }
+});
+
 test('a superseded wait, a dropped link and a tab departure do not request player retries', async () => {
   const h = joiningSession();
   await h.session.join(h.room.code, async () => 7);
