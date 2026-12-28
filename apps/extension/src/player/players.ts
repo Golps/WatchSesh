@@ -168,6 +168,8 @@ const area = (video: HTMLVideoElement): number => {
   return rect.width * rect.height;
 };
 
+const huluId = (video: HTMLVideoElement): boolean => video.id === 'content-video-player';
+
 /** The main video: the first selector that finds one, the largest if it finds several. */
 export function playerVideo(
   spec: PlayerSpec,
@@ -179,22 +181,30 @@ export function playerVideo(
   for (const selector of spec.video) {
     const found = Array.from(root.querySelectorAll<HTMLVideoElement>(selector));
     if (!found.length) continue;
+    if (selector === HULU_CONTENT && competingContent) {
+      // The app and its .Player may both contain the same decoder. Only
+      // distinct, explicitly named content players can safely trade places.
+      if (found.length > 1 && found.some(huluId)) competingContent();
+      else if (roots.length > 1) {
+        const first = found[0]!;
+        for (const other of roots) {
+          if (other === root) continue;
+          const videos = other.querySelectorAll<HTMLVideoElement>(HULU_CONTENT);
+          if (Array.from(videos).some((v) => v !== first && (huluId(first) || huluId(v)))) {
+            competingContent();
+            break;
+          }
+        }
+      }
+    }
     if (found.length === 1) return found[0]!;
     // A player may hide its video while an ad plays over it; it is still the one.
     const laidOut = found.filter(shown);
     const visible = laidOut.length > 1 || spec.id === 'hulu' ? laidOut.filter(painted) : laidOut;
     if (spec.id === 'hulu') {
-      // Only these named content decoders can safely trade places without
-      // another DOM event. Generic selectors may include an ad player.
-      if (
-        roots.length === 1 &&
-        selector === HULU_CONTENT &&
-        found.some((candidate) => candidate.id === 'content-video-player')
-      )
-        competingContent?.();
       // Keep Hulu's ID-based decoder preferred when it is just as visible.
       const candidates = visible.length ? visible : found;
-      const named = candidates.find((video) => video.id === 'content-video-player');
+      const named = candidates.find(huluId);
       if (named) return named;
     }
     const videos = visible.length ? visible : laidOut.length ? laidOut : found;

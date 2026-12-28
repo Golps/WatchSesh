@@ -32,6 +32,7 @@ const makeVideo = () =>
     volume: 1,
     isConnected: true,
     id: 'content-video-player',
+    className: '',
     visible: true,
     checkVisibility() {
       return this.visible;
@@ -66,6 +67,7 @@ function fixture(t: TestContext, service: keyof typeof hrefs, playingBeforeAd: b
   if (ad) video.currentSrc = 'blob:ad';
   const marker = { getClientRects: () => [{}], checkVisibility: () => true };
   const root = {
+    checkVisibility: () => video?.visible ?? true,
     getClientRects: () => [{}],
     classList: { contains: (name: string) => ad && name === 'ad-showing' },
     querySelector: () => null,
@@ -77,11 +79,12 @@ function fixture(t: TestContext, service: keyof typeof hrefs, playingBeforeAd: b
       return replacement ? [video, replacement] : [video];
     },
   };
+  const roots = [root];
   const location = new URL(hrefs[service]);
   const document = {
     documentElement: {},
     visibilityState: 'visible',
-    querySelectorAll: (selector: string) => (selector === PLAYERS.hulu.player ? [root] : []),
+    querySelectorAll: (selector: string) => (selector === PLAYERS.hulu.player ? roots : []),
     querySelector(selector: string) {
       switch (selector) {
         case '#movie_player':
@@ -190,6 +193,29 @@ function fixture(t: TestContext, service: keyof typeof hrefs, playingBeforeAd: b
     advance,
     get lookups() {
       return lookups;
+    },
+    nestPlayer() {
+      roots.push({ ...root });
+      callbacks.get('sync:read')!();
+    },
+    switchPlayerAfterAd() {
+      assert.ok(video);
+      const next = makeVideo();
+      next.id = '';
+      next.className = 'content-video-player';
+      next.currentTime = 50;
+      next.readyState = 0;
+      next.visible = false;
+      roots.push({
+        ...root,
+        checkVisibility: () => next.visible,
+        querySelectorAll: (selector) => (PLAYERS.hulu.video.includes(selector) ? [next] : []),
+      });
+      callbacks.get('sync:read')!();
+      ad = false;
+      video.visible = false;
+      next.visible = true;
+      return next;
     },
     switchVisibility(keepContentSelectors = true) {
       assert.ok(video);
@@ -404,4 +430,34 @@ test('a visibility recheck cannot switch to an unmarked fallback video on Hulu',
   const fallback = page.switchVisibility(false);
   for (let i = 0; i < 8; i++) page.advance();
   assert.equal(fallback.currentTime, 50);
+});
+
+test('Hulu waits for the newly visible player even when the retired one has buffered data', (t) => {
+  const page = fixture(t, 'hulu', true);
+  const position = page.room.timeline.pos;
+  const next = page.switchPlayerAfterAd();
+  page.advance();
+  assert.equal(page.room.members[1]?.wait, 'buffering');
+  assert.equal(page.room.timeline.hold, true);
+  next.readyState = 4;
+  next.dispatchEvent(new Event('loadedmetadata'));
+  page.advance();
+  assert.equal(page.room.members[1]?.wait, null);
+  assert.equal(page.room.timeline.rate, 1);
+  assert.equal(next.currentTime, position);
+});
+
+test('nested Hulu player selectors do not cause polling for the same decoder', (t) => {
+  const page = fixture(t, 'hulu', true);
+  page.finishAd(false);
+  page.advance();
+  page.pause();
+  page.nestPlayer();
+  const before = page.lookups;
+  for (let i = 0; i < 24; i++) page.advance();
+  assert.equal(page.lookups, before);
+
+  const replacement = page.switchVisibility();
+  for (let i = 0; i < 4; i++) page.advance();
+  assert.equal(replacement.currentTime, page.room.timeline.pos);
 });

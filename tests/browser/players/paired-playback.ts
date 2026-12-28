@@ -88,7 +88,11 @@ export async function checkSharedPlayback(player: Player): Promise<void> {
           next.removeAttribute('id');
           next.className = 'content-video-player';
           next.style.visibility = 'hidden';
-          old.after(next);
+          // Both #web-player-app and a nested .Player match the Hulu player.
+          const inner = document.createElement('div');
+          inner.className = 'Player';
+          old.after(inner);
+          inner.append(next);
         });
         const standby = second.locator('video.content-video-player');
         await expect

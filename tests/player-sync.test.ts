@@ -65,8 +65,8 @@ function player(playing = true, gesture?: () => boolean) {
     intents,
     hide: () => (hidden = true),
     show: () => (hidden = false),
-    replace: () => {
-      video = { ...video, currentTime: 0 };
+    replace: (next: VideoState = { ...video, currentTime: 0 }) => {
+      video = next;
       sync.decoderChanged();
       return video;
     },
@@ -618,4 +618,65 @@ test('an explicit Pause during a slow correction uses the running room clock', (
     if (cause !== 'automatic') assert.equal(video.currentTime, room.timeline.pos, cause);
     sync.stop();
   }
+});
+
+test('a running replacement can catch up as soon as the room is seekable', (t) => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: 0 });
+  const p = player();
+  // Four catch-ups leave the old decoder on a 30-second retry interval.
+  for (const gap of [0, 4_000, 8_000, 16_000]) {
+    t.mock.timers.tick(gap);
+    p.video.currentTime = 20;
+    p.sync.tick();
+    p.sync.noticed('seeked');
+  }
+  assert.equal(p.seeks.length, 4);
+
+  const replacement = p.replace();
+  let end = 30;
+  replacement.seekable = { length: 1, start: () => 0, end: () => end };
+  p.sync.tick();
+  assert.equal(p.seeks.length, 4);
+  t.mock.timers.tick(250);
+  replacement.currentTime = 0.25;
+  end = 300;
+  p.sync.tick();
+  assert.equal(p.seeks.length, 5);
+  assert.ok(replacement.currentTime >= 128.25);
+
+  // The replacement has its own backoff if that correction falls short.
+  replacement.currentTime = 20;
+  p.sync.noticed('seeked');
+  p.sync.tick();
+  assert.equal(p.seeks.length, 5);
+  assert.deepEqual(p.intents, []);
+  p.sync.stop();
+});
+
+test('returning decoders keep independent backoff until their resource changes', (t) => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: 0 });
+  const p = player();
+  const first = { ...p.video, currentTime: 0, currentSrc: 'blob:movie' };
+  const second = { ...first };
+  for (const video of [first, second]) {
+    p.replace(video);
+    p.sync.tick();
+    p.sync.noticed('seeked');
+    video.currentTime = 10; // This decoder still needs another correction.
+  }
+  assert.equal(p.seeks.length, 2);
+
+  // A provider can remount the same elements or fire loadedmetadata again.
+  for (const video of [first, first, second, first]) {
+    t.mock.timers.tick(250);
+    p.replace(video);
+    p.sync.tick();
+  }
+  assert.equal(p.seeks.length, 2);
+  first.currentSrc = 'blob:replacement';
+  p.sync.decoderChanged();
+  p.sync.tick();
+  assert.equal(p.seeks.length, 3);
+  assert.deepEqual(p.intents, []);
+  p.sync.stop();
 });

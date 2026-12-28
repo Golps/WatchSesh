@@ -542,12 +542,15 @@ test('an alarm failure after saving a photo does not lose or repeat the photo', 
   const avatar = 'data:image/jpeg;base64,/9j/4AAQ';
   const profile = () => send(server, socket, 'profile', { name: 'Sam', avatar });
   const alarm = storage.setAlarm;
+  let attempts = 0;
   storage.setAlarm = async () => {
+    attempts++;
     throw new Error('alarm unavailable');
   };
   // The first frame after a wake replans the alarm after the room write.
   const refused = await profile();
   storage.setAlarm = alarm;
+  assert.equal(attempts, 2);
   assert.equal(refused?.['ok'], false);
   assert.equal((stored.get('sesh') as { room: Room }).room.members[0]?.avatar, avatar);
   assert.equal((await profile())?.['ok'], true);
@@ -643,7 +646,7 @@ async function playbackRoom(
   stored = new Map<string, unknown>(),
   env: Record<string, unknown> = {},
 ) {
-  const { server, socket: host, sockets } = await roomWith({ now: allowed }, stored, env);
+  const { server, socket: host, sockets, storage } = await roomWith({ now: allowed }, stored, env);
   const peer = new FakeSocket(newSeat(Date.now()), 'peer');
   sockets.push(peer);
   const joined = await send(server, peer, 'join', { code: 'QA234DEFGH', name: 'Guest' });
@@ -652,7 +655,35 @@ async function playbackRoom(
   const room = () => (stored.get('sesh') as { room: Room }).room;
   const press = (who: FakeSocket, playing: boolean, pos = room().timeline.pos) =>
     send(server, who, 'intent', { mediaId: '1', pos, playing, rolling: false, at: Date.now() });
-  return { server, host, peer, token, sockets, room, press };
+  return { server, host, peer, token, sockets, room, press, storage };
+}
+
+for (const clearing of [false, true]) {
+  test(`a transient alarm failure cannot swallow a saved buffering ${clearing ? 'clear' : 'hold'}`, async (t) => {
+    t.mock.timers.enable({ apis: ['Date'], now: 100_000 });
+    const { server, host, peer, storage, room, press } = await playbackRoom();
+    await press(host, true);
+    if (clearing) await send(server, peer, 'wait', { wait: 'buffering' });
+    host.sent.length = 0;
+    const alarm = t.mock.method(storage, 'setAlarm');
+    alarm.mock.mockImplementationOnce(async () => {
+      throw new Error('alarm temporarily unavailable');
+    });
+    const report = () => send(server, peer, 'wait', { wait: clearing ? null : 'buffering' });
+    const first = await report();
+    assert.equal(room().timeline.hold, !clearing);
+    // Repeating an already stored wait is a no-op in the reducer.
+    t.mock.timers.tick(1_000);
+    assert.equal((await report())?.['ok'], true);
+    const changes = host.sent.filter((frame) => frame['ev'] === 'room');
+    assert.equal(changes.length, 1);
+    assert.equal((changes[0]!['room'] as RoomView).timeline.hold, !clearing);
+    assert.equal(first?.['ok'], true);
+    assert.equal(alarm.mock.callCount(), 2);
+    assert.deepEqual(alarm.mock.calls.at(-1)?.arguments, [
+      clearing ? room().closesAt : 100_000 + WAIT_LIMIT.buffering,
+    ]);
+  });
 }
 
 test('a wait cannot switch reasons to renew an expired hold before the alarm runs', async (t) => {

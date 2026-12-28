@@ -1,8 +1,10 @@
-import { browser } from 'wxt/browser';
+import { browser, type Browser } from 'wxt/browser';
 import { SERVICES, servicePage, WatchSeshError, type RoomView } from '@watchsesh/shared';
 import { sendMessage, type Follow, type PlayerState } from '../messaging';
 import { hostOrigin } from '../storage/host';
 import { readSesh, updateSesh, withNotice, withoutNotice } from './state';
+
+type TitleChoice = { mediaId: string; status: 'offered' | 'interrupted' | 'restore' };
 
 // After steering the tab to new media, the old page can still report what it
 // had loaded; that isn't the viewer choosing something else.
@@ -38,6 +40,7 @@ export function watchPageAnswers(tabId: number): Promise<boolean> {
 export class WatchTab {
   /** The room media this tab was last steered to. */
   #steeredTo: string | null = null;
+  #choice: TitleChoice | null = null;
   #claimedTab: number | undefined;
   #generation = 0;
   #session = 0;
@@ -73,6 +76,7 @@ export class WatchTab {
     this.#claimedTab = undefined;
     this.#route = null;
     this.#seen = null;
+    this.#choice = null;
     this.#steeredTo = null;
     this.#navigating = null;
   }
@@ -95,6 +99,10 @@ export class WatchTab {
     // up the tab. Only the latest follow may consume this one-time handoff.
     if (claimedTab !== undefined) this.#claimedTab = claimedTab;
     const mediaId = room.timeline.mediaId;
+    // Wait for the rejoin snapshot before correcting an interrupted choice.
+    // A page-complete event can supersede this follow while the tab settles.
+    if (mediaId === this.#choice?.mediaId || mediaId !== this.#steeredTo) this.#choice = null;
+    if (openOnly && this.#choice?.status === 'interrupted') this.#choice.status = 'restore';
     if (this.#route?.mediaId !== mediaId) this.#route = null;
     const tabId = await this.find(room, generation);
     if (generation !== this.#generation) return;
@@ -106,11 +114,19 @@ export class WatchTab {
     // A replacement can report page-ready before its address is known.
     // The latest navigation will deliver the current timeline after checking it.
     if (this.#pendingNavigation.get(tabId)?.replacement) return;
-    if (mediaId !== this.#steeredTo) {
+    const restore = this.#choice?.status === 'restore' ? this.#choice : null;
+    if (mediaId !== this.#steeredTo || restore) {
       const tab = await browser.tabs.get(tabId).catch(() => null);
       if (generation !== this.#generation) return;
       const url = tab?.pendingUrl || tab?.url;
       const page = servicePage(url);
+      if (restore && !this.#stillOnChoice(tab, room, restore)) {
+        this.#route = null;
+        this.#navigating = null;
+        if (this.#choice === restore && (tab?.pendingUrl || tab?.status !== 'loading'))
+          this.#choice = null;
+        if (page?.service.id !== room.service || page.mediaId !== mediaId) return;
+      }
       // An invite tab can change sites while the room is admitting this viewer.
       const claimed =
         this.#claimedTab === tabId &&
@@ -122,7 +138,7 @@ export class WatchTab {
         return;
       }
       if (page?.service.id !== room.service || page.mediaId !== mediaId) {
-        this.#steeredTo = null;
+        if (!restore) this.#steeredTo = null;
         this.#navigating = { to: mediaId, since: Date.now() };
         let routed = false;
         if (room.service === 'youtube' && page?.service.id === 'youtube') {
@@ -142,13 +158,19 @@ export class WatchTab {
             // The viewer may have left YouTube while the native router was answering.
             const current = await browser.tabs.get(tabId).catch(() => null);
             if (generation !== this.#generation) return;
-            if (servicePage(current?.pendingUrl || current?.url)?.service.id !== room.service) {
+            if (
+              restore
+                ? !this.#stillOnChoice(current, room, restore)
+                : servicePage(current?.pendingUrl || current?.url)?.service.id !== room.service
+            ) {
+              if (restore === this.#choice) this.#choice = null;
               this.#route = null;
               this.#navigating = null;
               return;
             }
           }
         }
+        if (restore === this.#choice) this.#choice = null;
         if (!routed) {
           this.#route = null;
           this.#steeredTo = mediaId;
@@ -156,7 +178,9 @@ export class WatchTab {
             await browser.tabs.update(tabId, { url: SERVICES[room.service].watchUrl(mediaId) });
           } catch {
             if (generation === this.#generation) {
-              this.#steeredTo = null;
+              // A retry must still verify the original page before replacing it.
+              if (restore) this.#choice ??= restore;
+              else this.#steeredTo = null;
               this.#navigating = null;
             }
             throw new WatchSeshError('P04');
@@ -189,7 +213,22 @@ export class WatchTab {
       return false;
     }
     this.#navigating = null;
+    // A second page-ready event during admission must not replay an
+    // offline switch. A fresh live choice may still be awaiting a reply.
+    if (this.#choice?.mediaId === state.mediaId && this.#choice.status !== 'offered') return false;
+    this.#choice = { mediaId: state.mediaId, status: 'offered' };
     return true;
+  }
+
+  /** Remember only choices made before the socket regained its seat. */
+  rejoined(): void {
+    if (this.#choice) this.#choice.status = 'interrupted';
+  }
+
+  #stillOnChoice(tab: Browser.tabs.Tab | null, room: RoomView, choice: TitleChoice): boolean {
+    if (!tab || tab.pendingUrl || tab.status === 'loading' || this.#choice !== choice) return false;
+    const page = servicePage(tab.url);
+    return page?.service.id === room.service && page.mediaId === choice.mediaId;
   }
 
   /** Sends the tab back to the room's media, e.g. in a host-only sesh. */
@@ -251,6 +290,7 @@ export class WatchTab {
       return null;
     }
     // Recovery found a tab already on the title. Never navigate it as part of claiming it.
+    this.#choice = null;
     this.#steeredTo = room.timeline.mediaId;
     return only;
   }
@@ -286,6 +326,13 @@ export class WatchTab {
       // Off the service entirely, the sesh can't play here until they come back;
       // once they do, the notice has done its job.
       const away = page?.service.id !== state.room.service;
+      if (this.#choice && (away || page?.mediaId !== this.#choice.mediaId)) {
+        if (this.#choice.status === 'restore') {
+          this.#navigating = null;
+          this.#route = null;
+        }
+        this.#choice = null;
+      }
       if (away) {
         // The departing content script cannot report that its ad or stall ended.
         this.#steeredTo = null;
@@ -316,6 +363,7 @@ export class WatchTab {
     if (!adopted || session !== this.#session) return;
     // A pending follow may still be looking up the retired tab.
     this.#generation++;
+    this.#choice = null;
     await this.#navigated(added);
   }
 
