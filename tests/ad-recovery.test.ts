@@ -64,7 +64,7 @@ function fixture(t: TestContext, service: keyof typeof hrefs, playingBeforeAd: b
     querySelector: () => null,
     querySelectorAll(selector: string) {
       if (selector === PLAYERS.hulu.ad) return ad ? [marker] : [];
-      return video && PLAYERS.hulu.video.includes(selector) ? [video] : [];
+      return video && selector === PLAYERS.hulu.video.join(', ') ? [video] : [];
     },
   };
   const location = new URL(hrefs[service]);

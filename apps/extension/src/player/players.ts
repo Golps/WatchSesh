@@ -9,7 +9,7 @@ import type { ServiceId } from '@watchsesh/shared';
  *
  * Selectors follow the services' own class names, test ids and element names
  * as far as they are known; the services change them without notice. Every
- * list is tried in order and the first match wins.
+ * list is tried in order when choosing between visible matches.
  */
 export type PlayerSpec = {
   readonly id: Html5ServiceId;
@@ -166,18 +166,22 @@ const area = (video: HTMLVideoElement): number => {
   return rect.width * rect.height;
 };
 
-/** The main video: the first selector that finds one, the largest if it finds several. */
+/** Prefer visible video, then the most specific selector and the largest video. */
 export function playerVideo(spec: PlayerSpec): HTMLVideoElement | null {
   const root = playerRoot(spec);
   if (!root) return null;
+  const matches = root.querySelectorAll<HTMLVideoElement>(spec.video.join(', '));
+  if (matches.length < 2) return matches[0] ?? null;
+  const candidates = Array.from(matches);
+  const laidOut = candidates.filter(shown);
+  const visible = laidOut.filter(painted);
+  const choices = visible.length ? visible : candidates;
   for (const selector of spec.video) {
-    const found = Array.from(root.querySelectorAll<HTMLVideoElement>(selector));
+    const found = choices.filter((video) => video.matches(selector));
     if (!found.length) continue;
-    if (found.length === 1) return found[0]!;
-    // A player may hide its video while an ad plays over it; it is still the one.
-    const laidOut = found.filter(shown);
-    const visible = laidOut.length > 1 ? laidOut.filter(painted) : laidOut;
-    const videos = visible.length ? visible : laidOut.length ? laidOut : found;
+    // If the player hides all its decoders under an ad, keep selector priority.
+    const displayed = found.filter((video) => laidOut.includes(video));
+    const videos = displayed.length ? displayed : found;
     return videos.reduce((best, video) => (area(video) > area(best) ? video : best));
   }
   return null;

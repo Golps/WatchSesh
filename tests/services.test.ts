@@ -169,7 +169,42 @@ function decoder(pos: number, visible = true, width = 640) {
     getClientRects: () => [{}],
     getBoundingClientRect: () => ({ width, height: 480 }),
     checkVisibility: () => visible,
+    matches: () => true,
   };
+}
+
+for (const id of ['disneyplus', 'hulu', 'primevideo'] as const) {
+  test(`${id}: a hidden decoder loses to visible content with another supported selector`, (t) => {
+    const spec = PLAYERS[id];
+    const retired = {
+      ...decoder(11, false),
+      matches: (selector: string) => selector === spec.video[0],
+    };
+    const movie = { ...decoder(52), matches: (selector: string) => selector === spec.video[1] };
+    const videos = [retired, movie];
+    const root = {
+      getClientRects: () => [{}],
+      querySelectorAll: (selector: string) =>
+        videos.filter((video) => selector.split(', ').some(video.matches)),
+    };
+    const original = Object.getOwnPropertyDescriptor(globalThis, 'document');
+    Object.defineProperty(globalThis, 'document', {
+      configurable: true,
+      value: { querySelectorAll: () => [root] },
+    });
+    t.after(() => {
+      if (original) Object.defineProperty(globalThis, 'document', original);
+      else Reflect.deleteProperty(globalThis, 'document');
+    });
+    const service = html5Service(spec);
+    assert.equal(service.video(), movie);
+    service.controls(service.video).seek(90);
+    assert.deepEqual([retired.currentTime, movie.currentTime], [11, 90]);
+    retired.checkVisibility = () => true;
+    assert.equal(service.video(), retired, 'specific decoder is preferred if both are visible');
+    retired.checkVisibility = movie.checkVisibility = () => false;
+    assert.equal(service.video(), retired, 'one still represents the content during a transition');
+  });
 }
 
 for (const spec of Object.values(PLAYERS)) {
@@ -187,13 +222,13 @@ for (const spec of Object.values(PLAYERS)) {
       checkVisibility: () => true,
       querySelectorAll(selector: string) {
         if (selector === spec.ad) return showingAd ? [marker] : [];
-        return spec.video.includes(selector) ? videos : [];
+        return selector === spec.video.join(', ') ? videos : [];
       },
     };
     const previous = {
       getClientRects: () => [{}],
       checkVisibility: () => false,
-      querySelectorAll: (selector: string) => (spec.video.includes(selector) ? [old] : []),
+      querySelectorAll: (selector: string) => (selector === spec.video.join(', ') ? [old] : []),
     };
     let roots = [previous, root];
     const document = { querySelectorAll: () => roots };
