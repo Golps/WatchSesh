@@ -35,6 +35,14 @@ export function bundledLicenses(moduleIds: Iterable<string>): string {
       continue;
     }
     if (id.startsWith('\0')) continue;
+    if (id.endsWith('/src/demo/words.ts')) {
+      // The demo chat's word map is generated from a model, not installed.
+      packages.set(
+        'potion-base-2M',
+        readFileSync(new URL('./licenses/potion.txt', import.meta.url), 'utf8').trim(),
+      );
+      continue;
+    }
     const path = id.split('?')[0]!.replaceAll('\\', '/');
     const dependency = path.lastIndexOf('/node_modules/');
     if (dependency < 0) continue;
