@@ -751,22 +751,33 @@ export class SeshRoom extends Server<Env> {
   async #close(): Promise<void> {
     await this.#endCalls('room_closed');
     const room = this.#room;
-    if (room) {
-      await this.#reportCallUsage(room, Date.now());
-      this.#tell({ ev: 'closed' });
-    }
+    if (room) await this.#reportCallUsage(room, Date.now());
+    const retireAt = await nextRetirement(this.ctx.storage);
+    // A failed durable deletion must leave the room available for a retry.
+    // This also forgets which call sessions belonged to whom (call.ts).
+    await clearRoomKeepingRetirements(this.ctx.storage);
     this.#room = null;
     this.#password = null;
     this.#callSince = null;
     this.#chat = [];
     this.#callLiveness = new CallLiveness();
-    await this.ctx.storage.deleteAlarm();
-    this.#alarmAt = null;
-    // Also forgets which call sessions belonged to whom (call.ts).
-    await clearRoomKeepingRetirements(this.ctx.storage);
-    this.#retireAt = await nextRetirement(this.ctx.storage);
+    this.#retireAt = retireAt;
+    const frame = JSON.stringify({ ev: 'closed' } satisfies RoomEvent);
+    for (const connection of this.getConnections<Seat>()) {
+      const seat = connection.state;
+      const stillMember = !!seat?.memberId && !!room && !!member(room, seat.memberId);
+      try {
+        if (room && hearsRoom(seat, stillMember)) connection.send(frame);
+      } catch (error) {
+        log('room_close_notify_failed', { error: describeError(error) });
+      }
+      try {
+        connection.close(1001, 'J08');
+      } catch (error) {
+        log('room_close_socket_failed', { error: describeError(error) });
+      }
+    }
     await this.#planAlarm();
-    for (const connection of this.getConnections()) connection.close(1001, 'J08');
   }
 
   /**
