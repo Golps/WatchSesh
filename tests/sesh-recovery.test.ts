@@ -92,6 +92,7 @@ function joiningSession(chatLog: Record<string, unknown> = {}) {
     0,
   );
   const io = {
+    stateReads: 0,
     messages: [] as string[],
     follow: async (_room?: shared.RoomView, _follow?: Follow) => {},
     read: async (): Promise<PlayerState | null> => null,
@@ -165,7 +166,10 @@ function joiningSession(chatLog: Record<string, unknown> = {}) {
         ...chatLog,
       },
       './state': {
-        readSesh: async () => state,
+        readSesh: async () => {
+          io.stateReads++;
+          return state;
+        },
         updateSesh: async (fn: (current: SeshState) => SeshState) => {
           state = fn(state);
         },
@@ -410,6 +414,54 @@ test('leaving an offline session stops retrying a permanently closed connection'
   await new Promise<void>((resolve) => setImmediate(resolve));
   assert.equal(attempts, 1);
   assert.equal(h.links[0]!.closed, true);
+});
+
+test('an offline goodbye can outlast the normal idle timer without polling after it ends', async (t) => {
+  const h = joiningSession();
+  await h.session.join(h.room.code, async () => 7);
+  const link = h.links[0]!;
+  link.open = false;
+  let now = 0;
+  t.mock.method(Date, 'now', () => now);
+  let next = deferred<shared.Outcome<null>>();
+  h.io.opened = () => next.promise;
+  await h.session.leave();
+  assert.equal(h.state.membership, null);
+  for (let i = 0; i < 5; i++) {
+    const reads = h.io.stateReads;
+    now += 8_000;
+    next.resolve({ ok: false, code: 'N01' });
+    next = deferred<shared.Outcome<null>>();
+    await flush();
+    assert.equal(h.io.stateReads, reads + 1);
+  }
+  link.open = true;
+  next.resolve({ ok: true, value: null });
+  await flush();
+  assert.deepEqual(
+    link.sent.slice(-2).map(({ op }) => op),
+    ['join', 'leave'],
+  );
+  assert.equal(link.closed, true);
+  assert.equal(h.state.membership, null);
+});
+
+test('a pending goodbye stops if the same seat has been reclaimed', async () => {
+  const h = joiningSession();
+  await h.session.join(h.room.code, async () => 7);
+  const link = h.links[0]!;
+  link.open = false;
+  const attempt = deferred<shared.Outcome<null>>();
+  let attempts = 0;
+  h.io.opened = async () => (++attempts === 1 ? attempt.promise : { ok: false, code: 'N02' });
+  await h.session.leave();
+  h.restore({ code: h.room.code, memberId: 'viewer', token: 'reclaimed' }, 7);
+  await h.session.resume();
+  attempt.resolve({ ok: false, code: 'N01' });
+  await flush();
+  assert.equal(attempts, 1);
+  assert.equal(link.closed, true);
+  assert.equal(h.state.membership?.token, 'reclaimed');
 });
 
 test('an unacknowledged goodbye does not delay retrying after a failed join', async () => {

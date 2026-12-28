@@ -1,4 +1,4 @@
-import { z } from 'zod';
+import { z } from 'zod/mini';
 
 // Runs in the watch page's own world, where Netflix's player (Cadmium) lives.
 // The extension's script asks it for play, pause, seek and speed over window
@@ -26,16 +26,20 @@ type NetflixGlobal = {
 
 export const CADMIUM_SOURCE = 'watchsesh:cadmium';
 
-const requestSchema = z.object({
-  source: z.literal(CADMIUM_SOURCE),
-  ask: z.discriminatedUnion('do', [
-    z.object({ do: z.enum(['play', 'pause', 'cancel']) }),
-    z.object({ do: z.literal('seek'), sec: z.number().min(0) }),
-    z.object({ do: z.literal('rate'), rate: z.number().min(0.5).max(2) }),
-  ]),
-});
+// Only the page listener validates requests. The sender shares the source
+// and type without constructing a second copy of the schema.
+export function cadmiumRequests() {
+  return z.object({
+    source: z.literal(CADMIUM_SOURCE),
+    ask: z.discriminatedUnion('do', [
+      z.object({ do: z.enum(['play', 'pause', 'cancel']) }),
+      z.object({ do: z.literal('seek'), sec: z.number().check(z.gte(0)) }),
+      z.object({ do: z.literal('rate'), rate: z.number().check(z.gte(0.5), z.lte(2)) }),
+    ]),
+  });
+}
 
-export type CadmiumAsk = z.output<typeof requestSchema>['ask'];
+export type CadmiumAsk = z.output<ReturnType<typeof cadmiumRequests>>['ask'];
 
 // The element sometimes lags behind Cadmium and would report a stale state;
 // a single late check settles it on the newest command.
@@ -125,6 +129,7 @@ export function carryOut(ask: CadmiumAsk, session = currentSession(), video = wa
 }
 
 export function listenForCadmiumAsks(): void {
+  const requestSchema = cadmiumRequests();
   window.addEventListener('message', (event: MessageEvent) => {
     if (event.source !== window || event.origin !== window.origin) return;
     const request = requestSchema.safeParse(event.data);
