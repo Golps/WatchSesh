@@ -389,9 +389,9 @@ export class PlayerSync {
     if (!video) return;
     if (this.#seekingSince !== null || video.seeking) {
       // The local clock may still be on either side of the correction.
-      // Use the running room's position and refuse a stale playback line.
-      const running = targetAt(follow.line, now + follow.offset).playing;
-      if (this.#seekingSince !== null && !this.#awaiting && running) {
+      // A scheduled start is still cancellable while we position the
+      // decoder. Use the room clock and guard against a newer line.
+      if (this.#seekingSince !== null && !this.#awaiting && follow.line.rate === 1) {
         this.#sendPress(follow, video, { replaySeq: follow.line.seq });
       }
       return;
