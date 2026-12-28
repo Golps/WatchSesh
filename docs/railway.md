@@ -65,6 +65,15 @@ Use one clean checkout of the reviewed **application commit**. The extension pac
 
 If Railway changes the signed-out page format, review and update the parser before retrying. The release commands do not push commits, change Railway settings or move production traffic. Railway and the website have separate controls. Keep the interval between them short and stop on any failed check. A standalone `pnpm build` is for independent hosts and cannot prepare the official release.
 
+## Website-only release
+
+Use this when only the look or wording of WatchSesh.com changed. There is no new version number, Railway test or Railway build. New Railway installations get the change with the next full release.
+
+1. Merge to main and wait for CI there.
+2. In a fresh checkout of that commit with the frozen dependencies, run `pnpm website:prepare`. It builds the website around the extension downloads already released in `deploy/railway/dist` and stages it at `apps/web/dist/`. It refuses if the extension, server, shared code or dependencies changed since that release, if CI has not passed, or if WatchSesh.com serves another release. Then use a full release.
+3. Record the serving version for rollback. Deploy the staged files with the private WatchSesh.com configuration.
+4. Run `pnpm website:live` from the same checkout to compare every public file and the update endpoint. On failure, return to the recorded version.
+
 ## Maintainer verification for future releases
 
 Keep a record of the exact application and template revisions. For a preview, verify the public handoff, clean managed installation, privacy, single-writer storage and recovery. Keep an unverified template off the public site. Complete the remaining checks below before describing a release as fully tested for independent Free workspaces. To disable the button, clear `verifiedTemplateCode` in `apps/web/src/railway-setup.ts` and restore the matching website tests. Guests and existing hosts never need a template.

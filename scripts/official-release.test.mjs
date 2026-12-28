@@ -1,13 +1,27 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  cpSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import test from 'node:test';
 import { deploymentLink } from '../apps/web/src/railway-setup.ts';
 import { releaseInfo } from '../deploy/railway/build.mjs';
 import { hashes } from '../deploy/railway/runtime/verify.mjs';
-import { describe, promote, railwayOrigin } from './official-release.mjs';
+import {
+  checkWebsite,
+  describe,
+  prepareWebsite,
+  promote,
+  railwayOrigin,
+} from './official-release.mjs';
 
 const origin = 'https://watchsesh.com';
 const host = 'https://fixture.up.railway.app';
@@ -198,6 +212,100 @@ test('a mismatched public template, source, runtime or archive cannot stage the 
     write(output + '/' + chrome, 'do not replace');
     await assert.rejects(promote('verify', host, fetchFixture()), /Staged website differs/);
     assert.equal(file(output + '/' + chrome), 'do not replace');
+  } finally {
+    process.chdir(initial);
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('a website-only release keeps the released downloads and refuses extension or server changes', async () => {
+  const initial = process.cwd();
+  const root = mkdtempSync(join(tmpdir(), 'watchsesh-website-'));
+  const git = (...args) => execFileSync('git', args, { cwd: root, encoding: 'utf8' }).trim();
+  const commit = (message) => {
+    git('add', '-A');
+    git('add', '-f', 'deploy');
+    git(
+      '-c',
+      'user.name=Release test',
+      '-c',
+      'user.email=release@example.invalid',
+      '-c',
+      'commit.gpgsign=false',
+      'commit',
+      '-qm',
+      message,
+    );
+    return releaseInfo(root);
+  };
+  const site = 'dist/official/site/';
+  const output = 'apps/web/dist';
+  const build = (env) => {
+    assert.equal(env.WATCHSESH_PUBLIC_SITE_URL, origin);
+    write(
+      site + 'host.html',
+      '<link rel="canonical" href="https://watchsesh.com/host"><script type="module" src="/assets/main.js"></script>',
+    );
+    write(site + 'index.html', file('apps/web/index.html'));
+    write(site + 'assets/main.js', code);
+    cpSync('apps/web/public/downloads', site + 'downloads', { recursive: true });
+  };
+  const clean = () => {
+    for (const path of ['dist', output, 'apps/web/public'])
+      rmSync(path, { recursive: true, force: true });
+  };
+  try {
+    process.chdir(root);
+    git('init', '-q');
+    write('.gitignore', 'dist/\napps/web/public/downloads/\n');
+    write('package.json', JSON.stringify({ scripts: {}, devDependencies: { a: '1' } }));
+    write('apps/extension/package.json', JSON.stringify({ version: '1.7.2' }));
+    write('apps/server/worker.ts', 'server');
+    write('apps/web/index.html', 'old look');
+    write('deploy/railway/build.mjs', '');
+    const { stamp } = commit('Application');
+    const released = 'deploy/railway/dist/payload/site/downloads/';
+    write(released + 'build.json', JSON.stringify(stamp));
+    for (const browser of ['chrome', 'firefox', 'safari'])
+      write(released + 'watchsesh-' + browser + '.zip', browser);
+    commit('Publish');
+    write('apps/web/index.html', 'new look');
+    write('package.json', JSON.stringify({ scripts: { b: 'b' }, devDependencies: { a: '1' } }));
+    const website = commit('Website');
+    const live = JSON.stringify({ commit: stamp.commit, time: stamp.time });
+    const fetchFixture =
+      (sha, changes = {}) =>
+      async (url) => {
+        const good = { ...ci(sha), [origin + '/api/extension/build']: live, ...changes };
+        if (Object.hasOwn(good, url)) return Buffer.from(good[url]);
+        const { pathname } = new URL(url);
+        const name = pathname === '/' ? 'index' : pathname.slice(1);
+        return readFileSync(site + name + (name.includes('.') ? '' : '.html'));
+      };
+    const reject = async (sha, changes, reason) => {
+      clean();
+      await assert.rejects(prepareWebsite(fetchFixture(sha, changes), build), reason);
+      assert.equal(existsSync(output), false);
+    };
+    await reject(website.commit, ci(website.commit, 'failure'), /successful Community build/);
+    await reject(website.commit, { [origin + '/api/extension/build']: '{}' }, /another release/);
+    clean();
+    await prepareWebsite(fetchFixture(website.commit), build);
+    assert.equal(file(output + '/index.html'), 'new look');
+    assert.equal(file(output + '/downloads/watchsesh-chrome.zip'), 'chrome');
+    await checkWebsite(fetchFixture(website.commit));
+    await assert.rejects(
+      checkWebsite(fetchFixture(website.commit, { [origin + '/']: 'old look' })),
+      /Served file/,
+    );
+    await assert.rejects(prepareWebsite(fetchFixture(website.commit), build), /fresh release/);
+    clean();
+    write('package.json', JSON.stringify({ scripts: {}, devDependencies: { a: '2' } }));
+    await reject(commit('Dependency').commit, {}, /Dependencies changed/);
+    clean();
+    write('package.json', JSON.stringify({ scripts: {}, devDependencies: { a: '1' } }));
+    write('apps/server/worker.ts', 'changed');
+    await reject(commit('Server').commit, {}, /extension or server changed/);
   } finally {
     process.chdir(initial);
     rmSync(root, { recursive: true, force: true });

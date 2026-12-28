@@ -29,6 +29,8 @@
     "prepare:release": "node scripts/official-release.mjs prepare",
     "release:verify": "node scripts/official-release.mjs verify",
     "release:live": "node scripts/official-release.mjs live",
+    "website:prepare": "node scripts/official-release.mjs website",
+    "website:live": "node scripts/official-release.mjs website-live",
     "safari:wrapper": "node scripts/safari-wrapper.mjs",
     "build:chrome": "pnpm --filter @watchsesh/extension build",
     "test:player:live": "node scripts/test-community-browser.mjs --live-player",
