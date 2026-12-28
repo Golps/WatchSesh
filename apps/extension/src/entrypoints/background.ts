@@ -62,8 +62,13 @@ function keepAwakeInSesh(sesh: Sesh): void {
   const schedule = (inSesh: boolean) => {
     if (planned === inSesh) return;
     planned = inSesh;
-    if (inSesh) timer ??= setInterval(pulse, HEARTBEAT_EVERY);
-    else {
+    if (inSesh) {
+      timer ??= setInterval(() => {
+        // Failed alarm creation may leave no alarm to wake this background.
+        if (planned === undefined) refresh();
+        pulse();
+      }, HEARTBEAT_EVERY);
+    } else {
       clearInterval(timer);
       timer = undefined;
     }
