@@ -1,3 +1,9 @@
+# WatchSesh 1.7.8 · Know when your site needs an update
+
+- If you host on Railway, your dashboard now says **Update available** when a newer WatchSesh is out. Unlocking the dashboard asks WatchSesh.com which release is newest. The question contains no key, room or visitor details.
+- Railway can now [install new releases for you](railway.md#update-your-site). An existing site needs one switch in Railway's settings.
+- The extension works as it did in 1.7.7, so you can update it when it suits you. Versions 1.7.7 and 1.7.8 work together. New [Railway installations](railway.md#what-the-preview-covers) use 1.7.8.
+
 # WatchSesh 1.7.7 · Your next episode stays with you
 
 - If you're watching alone and start another episode while your connection is down, the room moves to it when you're back. A friend who joins later starts on the same episode. This needs a site on 1.7.7; on an older site, your tab goes back to the room's episode.
