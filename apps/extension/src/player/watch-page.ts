@@ -329,7 +329,7 @@ export function runWatchPage(
       report: (wait) => {
         if (wait === 'ad') adFor = pageMedia();
         if (wait === null) adFor = null;
-        void sendMessage('player:wait', wait).catch(() => undefined);
+        return sendMessage('player:wait', wait);
       },
     }),
   );

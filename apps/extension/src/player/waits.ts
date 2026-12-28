@@ -2,6 +2,7 @@ import type { Wait } from '@watchsesh/shared';
 
 const HAVE_FUTURE_DATA = 3;
 const CHECK_EVERY = 250;
+const REPORT_RETRY_AFTER = 1_000;
 // A playing video whose clock hasn't moved for this long is stalled. Watching
 // the clock rather than `readyState` keeps players that report a low
 // readyState while playing fine (Safari on Netflix) from holding the room.
@@ -107,34 +108,48 @@ export function watchWaits(deps: {
   ad: () => boolean;
   loading?: () => boolean;
   seeking?: () => boolean;
-  report: (wait: Wait | null) => void;
+  report: (wait: Wait | null) => void | Promise<void>;
 }): () => void {
   let state = notWaiting;
   // Nothing reported yet: the first reading is always told. A page that
   // reloads mid-ad would otherwise leave the room waiting for an ad that is over.
   let reported: Wait | null | undefined;
+  let reportVersion = 0;
+  let retryAt: number | undefined;
   let holds: number[] = [];
   const timer = setInterval(() => {
     // Switching away is never a reason to hold the room.
     const hidden = deps.hidden();
+    const now = Date.now();
     const next = checkWait(
       state,
       hidden ? null : deps.video(),
       deps.ad(),
-      Date.now(),
+      now,
       !hidden && (deps.loading?.() ?? false),
       deps.seeking?.() ?? false,
     );
     state = next;
     let wait = next.wait;
     if (wait === 'buffering' && reported !== 'buffering') {
-      const now = Date.now();
       holds = holds.filter((at) => now - at < HOLD_LIMIT.windowMs);
       // Past the limit this player catches up by itself instead of holding everyone again.
       if (holds.length >= HOLD_LIMIT.count) wait = null;
       else holds.push(now);
     }
-    if (wait !== reported) deps.report((reported = wait));
+    if (wait !== reported) {
+      reported = wait;
+      const version = ++reportVersion;
+      retryAt = undefined;
+      void Promise.resolve(deps.report(wait)).catch(() => {
+        if (version === reportVersion) retryAt = Date.now() + REPORT_RETRY_AFTER;
+      });
+    } else if (retryAt !== undefined && now >= retryAt) {
+      // A worker waking from suspension can miss one message. Retry only the
+      // current state and let normal transitions supersede any failed report.
+      retryAt = undefined;
+      void Promise.resolve(deps.report(wait)).catch(() => undefined);
+    }
   }, CHECK_EVERY);
   return () => clearInterval(timer);
 }
