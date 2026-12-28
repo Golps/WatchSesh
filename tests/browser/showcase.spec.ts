@@ -536,6 +536,16 @@ test('any friend’s remote pauses, moves and resumes every screen', async ({ pa
   await expect(page.locator('.wall-status')).toContainText('Kenji paused');
   await wall.getByLabel('Seek on Jo’s screen').fill('21');
   await expect(times).toHaveText(['0:21', '0:21', '0:21', '0:21']);
+  // A phone shows two balanced rows, and all four pictures fit on it together.
+  await page.setViewportSize({ width: 390, height: 844 });
+  const boxes = await wall
+    .locator('.screen-picture')
+    .evaluateAll((pictures) => pictures.map((picture) => picture.getBoundingClientRect().toJSON()));
+  const widths = boxes.map((box) => box.width);
+  expect(Math.max(...widths) / Math.min(...widths)).toBeLessThan(1.2);
+  expect(boxes[1].left).toBeGreaterThan(boxes[0].right);
+  expect(boxes[3].left).toBeGreaterThan(boxes[2].right);
+  expect(boxes[3].bottom - boxes[0].top).toBeLessThan(500);
   await page.setViewportSize({ width: 320, height: 640 });
   for (const button of await wall.locator('.screen-toggle').all())
     expect((await button.boundingBox())!.width).toBeGreaterThanOrEqual(44);
@@ -559,6 +569,9 @@ test('the service card shows one service’s fine print at a time', async ({ pag
   const tab = (name: string) => page.getByRole('tab', { name });
   await expect(note).toHaveCount(1);
   await expect(note).toContainText('Watching Netflix together');
+  // Netflix ads aren't detected, so the card must not promise that the sesh waits for them.
+  await expect(note).toContainText('Ad-free plans work best');
+  await expect(note).not.toContainText('The sesh waits for ads');
   await tab('Prime Video').click();
   await expect(tab('Prime Video')).toHaveAttribute('aria-selected', 'true');
   await expect(tab('Netflix')).toHaveAttribute('aria-selected', 'false');
