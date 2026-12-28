@@ -57,6 +57,7 @@ import { WatchTab } from './watch-tab';
 // a few minutes apart is plenty.
 const RESAMPLE_EVERY = 5 * 60_000;
 const SAMPLE_RETRY_AFTER = 10_000;
+const WAIT_RETRY_AFTER = 1_000;
 // Detect visible clock steps without treating coarse timer rounding as sleep.
 // This is independent of how old a press the server accepts.
 const CLOCK_STEP_MS = 250;
@@ -111,7 +112,7 @@ export class Sesh {
     () => void this.leave(true),
     (tabId) => this.pageLoaded(tabId),
     () => {
-      if (this.#wait) void this.wait(null).catch(() => undefined);
+      if (this.#wait) void this.#reportWait(null, 'departure').catch(() => undefined);
     },
   );
   #link: RoomLink | null = null;
@@ -121,6 +122,7 @@ export class Sesh {
   #lobby: LobbyQueue = { tail: null };
   // Undefined means no wait has been loaded or reported yet. Null means clear.
   #wait: Wait | null | undefined;
+  #waitVersion = 0;
   #lastSample: { wall: number; steady: number; pending?: boolean; retryAt?: number } = {
     wall: 0,
     steady: 0,
@@ -467,22 +469,31 @@ export class Sesh {
     });
   }
 
-  async wait(wait: Wait | null): Promise<void> {
-    this.#wait = wait;
-    void rememberWait(wait);
+  wait(wait: Wait | null): Promise<void> {
+    return this.#reportWait(wait, 'player');
+  }
+
+  async #reportWait(wait: Wait | null, source: 'player' | 'departure' | 'rejoin'): Promise<void> {
+    const version = ++this.#waitVersion;
+    if (source !== 'rejoin') {
+      this.#wait = wait;
+      void rememberWait(wait);
+    }
     const link = this.#link;
     if (!link) return;
+    const current = () => version === this.#waitVersion && link === this.#admitted && link.open;
     const reply = await link.send('wait', { wait });
-    // On a live connection let the page retry the current sample once. A
-    // reconnect already restores the latest wait after checking the tab.
     if (
       !reply.ok &&
       (reply.code === 'S02' || reply.code === 'N02' || reply.code === 'N05') &&
-      link === this.#admitted &&
-      link.open &&
-      this.#wait === wait
-    )
-      throw new WatchSeshError(reply.code);
+      current()
+    ) {
+      if (source === 'player') throw new WatchSeshError(reply.code);
+      // Only the background sees failures of a departure clear or a replay
+      // on rejoin. Retry once while this report still owns the same seat.
+      await new Promise((resolve) => setTimeout(resolve, WAIT_RETRY_AFTER));
+      if (current()) await link.send('wait', { wait });
+    }
   }
 
   async ready(seq: number): Promise<void> {
@@ -740,6 +751,7 @@ export class Sesh {
       ...(token ? { token } : {}),
     });
     if (!reply.ok) throw new WatchSeshError(reply.code);
+    this.#waitVersion++; // Joining resets the wait, even on a reused link.
     if (link.open) this.#admitted = link;
     const { memberId, photos, timing } = reply.value;
     // Older servers still answer a dedicated time request during a rolling update.
@@ -784,7 +796,8 @@ export class Sesh {
     await this.#steer(false, tabId ?? undefined, true);
     // Joining resets this player's wait. Check the tab before replaying one
     // saved by a suspended background: the viewer could have left the site.
-    if (this.#wait && this.#admitted === link) void link.send('wait', { wait: this.#wait });
+    if (this.#wait && this.#admitted === link)
+      void this.#reportWait(this.#wait, 'rejoin').catch(() => undefined);
     await clocked;
     if (this.#admitted !== link) return;
     this.#lastSample = { wall: Date.now(), steady: performance.now() };
