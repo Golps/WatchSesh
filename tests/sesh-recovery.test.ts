@@ -543,6 +543,7 @@ test('queued chat writes batch without crossing playback or losing the newest li
   const h = joiningSession(
     loadRuntime(new URL('../apps/extension/src/sesh/chat-log.ts', import.meta.url), {
       '../storage/host': {
+        hostRevision: () => 0,
         hostItem: () => ({
           getValue: async () => saved,
           setValue: async (log: ChatLog) => {
