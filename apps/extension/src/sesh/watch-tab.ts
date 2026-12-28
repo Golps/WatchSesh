@@ -205,17 +205,44 @@ export class WatchTab {
 
   /**
    * The sesh's tab id, re-found when it stopped working without the browser
-   * saying so: if exactly one tab is on the room's service, that's the one.
+   * saying so. Only a unique tab already opening the room's title is safe to
+   * recover automatically.
    */
   async find(room: RoomView, generation = this.#generation): Promise<number | null> {
     const { tabId } = await readSesh();
     if (tabId !== null && (await browser.tabs.get(tabId).catch(() => null))) return tabId;
     const tabs = await browser.tabs.query({ url: [...SERVICES[room.service].pages] });
-    const only = tabs.length === 1 ? tabs[0]?.id : undefined;
+    const matchesTitle = (tab: { url?: string | undefined; pendingUrl?: string | undefined }) => {
+      const page = servicePage(tab.pendingUrl || tab.url);
+      return page?.service.id === room.service && page.mediaId === room.timeline.mediaId;
+    };
+    const matches = tabs.filter(matchesTitle);
+    const only = matches.length === 1 ? matches[0]?.id : undefined;
     if (only === undefined || generation !== this.#generation) return null;
-    await updateSesh((state) =>
-      generation === this.#generation ? { ...state, tabId: only } : state,
-    );
+
+    // The candidate can change pages since the query was taken.
+    const candidate = await browser.tabs.get(only).catch(() => null);
+    if (!candidate || !matchesTitle(candidate) || generation !== this.#generation) return null;
+    let adopted = false;
+    await updateSesh((state) => {
+      if (
+        generation !== this.#generation ||
+        state.tabId !== tabId ||
+        state.room?.code !== room.code ||
+        state.room.timeline.mediaId !== room.timeline.mediaId
+      )
+        return state;
+      adopted = true;
+      return { ...state, tabId: only };
+    });
+    if (generation !== this.#generation) return null;
+    if (!adopted) {
+      // Another operation already owns tab selection. This follow cannot report the tab missing.
+      this.#generation++;
+      return null;
+    }
+    // Recovery found a tab already on the title. Never navigate it as part of claiming it.
+    this.#steeredTo = room.timeline.mediaId;
     return only;
   }
 
