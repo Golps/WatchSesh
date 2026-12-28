@@ -41,8 +41,6 @@ test('simultaneous expired seats share one call-session scan', async (t) => {
   );
   assert.equal(persisted.has('retired-call:sam'), false);
   for (const id of guests) assert.ok(persisted.has('retired-call:' + id), id);
-  assert.equal(
-    list.mock.calls.filter(({ arguments: [options] }) => options?.prefix === 'call-session:').length,
-    1,
-  );
+  const scans = list.mock.calls.filter((call) => call.arguments[0]?.prefix === 'call-session:');
+  assert.equal(scans.length, 1);
 });
