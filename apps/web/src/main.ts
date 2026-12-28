@@ -131,6 +131,9 @@ let client: RoomClient | null = null;
 let sendingChat: RoomClient | null = null;
 let snapshot: RoomView | null = null;
 let extension: ExtensionStatus | null = null;
+// A failed status probe disables controls, but does not release a video seat.
+let videoRoomToLeave: string | null = null;
+let videoRevision = 0;
 let extensionChecked = false;
 let guest: ReturnType<typeof guestGuide> | undefined;
 let bridgeChecking: Promise<void> | null = null;
@@ -655,9 +658,16 @@ function updateExtensionUI(): void {
     button.disabled =
       !connected || !extension?.roomControls || (hostOnly && extension.isHost === false);
 }
+function rememberExtension(status: ExtensionStatus): void {
+  videoRevision++;
+  extension = status;
+  videoRoomToLeave = status.roomControls ? status.code : null;
+}
 function checkExtension(): Promise<void> {
   if (__STATIC_SITE__) return Promise.resolve();
   bridgeChecking ??= (async () => {
+    // A status sampled before a video join must not undo its result.
+    const revision = videoRevision;
     try {
       // A marked page has the extension; its background can take a moment to
       // wake. An unmarked one gets a short grace in case the mark came late.
@@ -667,9 +677,11 @@ function checkExtension(): Promise<void> {
       // promise so a join awaiting status can't fall through to the lobby.
       if (!result?.ok && !marked && extensionPresent())
         result = await extensionCommand({ do: 'status' }, 5000);
-      extension = result?.ok ? result.status : null;
+      if (revision !== videoRevision) return;
+      if (result?.ok) rememberExtension(result.status);
+      else extension = null;
     } catch {
-      extension = null;
+      if (revision === videoRevision) extension = null;
     } finally {
       extensionChecked = true;
       updateExtensionUI();
@@ -714,6 +726,7 @@ async function enterRoom(code: string, name: string, create?: NewSesh): Promise<
   const requested = location.href;
   client?.close();
   snapshot = null;
+  videoRoomToLeave = null;
   sendingChat = null;
   unread = 0;
   input('chat-input').value = '';
@@ -1322,11 +1335,22 @@ async function connectVideo(): Promise<void> {
     const result = await answer;
     if (!result.ok) throw new WatchSeshError(result.code);
     if (client === joining) {
-      extension = result.status;
+      rememberExtension(result.status);
       updateExtensionUI();
     }
   } catch (error) {
-    if (client === joining && !leavingRoom) notifyError(error, 'S01');
+    if (client !== joining) return;
+    // Losing the reply doesn't tell us whether the extension took a seat.
+    const { code } = toUserError(error, 'S01');
+    if (
+      connectingVideo?.roomControls &&
+      (!extension || extension.roomControls) &&
+      (code === 'E04' || code === 'E05')
+    ) {
+      videoRevision++;
+      videoRoomToLeave = connectingVideo.code;
+    }
+    if (!leavingRoom) notifyError(error, 'S01');
   } finally {
     connectingVideo = null;
     button.disabled = leavingRoom;
@@ -1400,11 +1424,12 @@ leaveRoomButton.addEventListener('click', async () => {
     const status = joined?.ok ? joined.status : extension;
     if (
       (status?.roomControls && status.code === code) ||
-      (supportsRoomControls && joined === null)
+      (supportsRoomControls && joined === null) ||
+      (!joined?.ok && videoRoomToLeave === code && extensionPresent())
     ) {
       const result = await extensionCommand({ do: 'leave', code });
       if (!result.ok) throw new WatchSeshError(result.code);
-      if (leaving === client) extension = result.status;
+      if (leaving === client) rememberExtension(result.status);
     }
     if (leaving !== client) return;
     leaving.close();
@@ -1610,7 +1635,7 @@ async function joinInThisTab(code: string, name?: string, password?: string): Pr
     15000,
   );
   if (!result.ok) throw new WatchSeshError(result.code);
-  extension = result.status;
+  rememberExtension(result.status);
   if (alreadyJoined && !extensionGuests) {
     goHome();
     notify('You’re already in this sesh. It’s playing in your connected video tab.');

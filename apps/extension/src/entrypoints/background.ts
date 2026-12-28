@@ -129,7 +129,7 @@ function reloadTabOnUpdate(): void {
     // The saved tab may now contain a draft, even on the same service.
     const tab = await browser.tabs.get(tabId).catch(() => null);
     if (!tab || tab.pendingUrl) return;
-    const page = servicePage(tab.url);
+    const page = destinationPage(tab);
     if (page?.service.id !== room.service || page.mediaId !== room.timeline.mediaId) return;
     try {
       await browser.tabs.reload(tabId);
@@ -240,16 +240,21 @@ function listenToPopupAndChat(sesh: Sesh): void {
     const activeTab = await browser.tabs.get(data.tabId).catch(() => {
       throw new WatchSeshError('E02');
     });
-    const here = servicePage(activeTab.url)?.service.id;
+    const here = servicePage(activeTab.url);
     await sesh.join(
       data.code,
-      async (service) => {
-        if (service !== here) return newTab();
+      async (service, mediaId) => {
+        if (here?.service.id !== service) return newTab();
+        const answered = await watchPageAnswers(data.tabId);
+        // A previous document can still answer while another page is loading.
+        const current = await browser.tabs.get(data.tabId).catch(() => null);
+        const page = destinationPage(current);
+        if (!current || page?.service.id !== service) return newTab();
+        // A watch URL can change without changing titles. For catalogs only the URL is known.
+        if (current.pendingUrl || (here.mediaId ?? activeTab.url) !== (page.mediaId ?? current.url))
+          return answered && page.mediaId === mediaId ? data.tabId : newTab();
         // A page loaded before WatchSesh was installed or updated can't sync until it reloads.
-        if (!(await watchPageAnswers(data.tabId))) {
-          const current = await browser.tabs.get(data.tabId).catch(() => null);
-          if (current?.pendingUrl || servicePage(current?.url)?.service.id !== service)
-            return newTab();
+        if (!answered) {
           await browser.tabs.reload(data.tabId).catch(() => {
             throw new WatchSeshError('E04');
           });

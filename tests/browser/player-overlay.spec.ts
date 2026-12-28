@@ -498,6 +498,16 @@ for (const player of PLAYERS) {
                 await paused;
               });
               expect(await timeline(worker)).toMatchObject({ seq, rate: 1 });
+              // A local subtitle key must not consume the next explicit Pause as a scrub.
+              await controls.evaluate((row) => {
+                const select = document.createElement('select');
+                select.setAttribute('aria-label', 'Subtitles');
+                select.append(new Option('Off'), new Option('English'));
+                row.append(select);
+              });
+              const subtitles = controls.getByRole('combobox', { name: 'Subtitles' });
+              await subtitles.press('ArrowRight');
+              await subtitles.evaluate((select) => select.remove());
               await pause.click();
               await expect
                 .poll(() => timeline(worker))

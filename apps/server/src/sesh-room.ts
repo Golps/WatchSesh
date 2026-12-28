@@ -531,16 +531,21 @@ export class SeshRoom extends Server<Env> {
         return done();
       case 'profile':
         if (!request.args.name.replace(/\p{Cc}/gu, '').trim()) return refuse('J11');
-        this.#tellPhoto(id, member(room, id)?.avatar, request.args.avatar);
-        await this.#apply({
-          kind: 'profile',
-          id,
-          name: request.args.name,
-          avatar: request.args.avatar,
-          ...(request.args.avatarColor !== undefined
-            ? { avatarColor: request.args.avatarColor }
-            : {}),
-        });
+        try {
+          await this.#apply({
+            kind: 'profile',
+            id,
+            name: request.args.name,
+            avatar: request.args.avatar,
+            ...(request.args.avatarColor !== undefined
+              ? { avatarColor: request.args.avatarColor }
+              : {}),
+          });
+        } finally {
+          // Photos travel separately. Use the saved change, even if scheduling
+          // an alarm failed after the write and a retry would be a no-op.
+          this.#tellPhoto(id, member(room, id)?.avatar, member(this.#room!, id)?.avatar);
+        }
         return done(this.#view(this.#room!, this.#rev, now));
       case 'password': {
         if (hostOf(room) !== id) return refuse('J13');
@@ -934,7 +939,7 @@ export class SeshRoom extends Server<Env> {
       if (connection.id === except) continue;
       const seat = connection.state;
       const stillMember = !!seat?.memberId && !!room && !!member(room, seat.memberId);
-      if (hearsRoom(seat, stillMember)) connection.send(frame);
+      if (hearsRoom(seat, stillMember)) sendFrame(connection, frame);
     }
   }
 
@@ -1163,7 +1168,23 @@ export class SeshRoom extends Server<Env> {
 }
 
 function reply(connection: Connection<Seat>, re: number, answer: Answer): void {
-  connection.send(JSON.stringify({ re, ...answer }));
+  sendFrame(connection, JSON.stringify({ re, ...answer }));
+}
+
+// The room may have already committed the change. One lost connection must
+// not interrupt other deliveries or turn a completed operation into a refusal.
+function sendFrame(connection: Connection<Seat>, frame: string): void {
+  try {
+    connection.send(frame);
+  } catch (error) {
+    log('room_send_failed', { error: describeError(error) });
+    try {
+      // Let the client reconnect and pick up a fresh room snapshot.
+      connection.close(1011, 'Send failed');
+    } catch {
+      // The socket may already be gone.
+    }
+  }
 }
 
 /** What members would see change between two rooms: nothing, only playback, or more. */

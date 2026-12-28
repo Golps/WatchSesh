@@ -22,6 +22,11 @@ const SEEK: Readonly<Record<ServiceId, SeekControls>> = {
   ) as Record<keyof typeof PLAYERS, SeekControls>),
 };
 
+// Arrow keys in audio and subtitle menus change a local selection. Claiming a
+// seek there could publish a sync correction as a viewer action.
+const LOCAL_SELECTION =
+  'select,[role="menu"],[role="listbox"],[role="combobox"],[role="textbox"],[contenteditable=""],[contenteditable="plaintext-only"]';
+
 /** Native seek controls only: profile/chat fields and unrelated shortcuts stay local. */
 export function isSeekGesture(
   service: ServiceId,
@@ -31,7 +36,7 @@ export function isSeekGesture(
   const seek = SEEK[service];
   if (!target.closest(seek.player)) return false;
   if (target.closest('input,textarea,[contenteditable="true"]')) return false;
-  if (key !== undefined) return seek.keys.test(key);
+  if (key !== undefined) return seek.keys.test(key) && !target.closest(LOCAL_SELECTION);
   return !!target.closest(seek.controls);
 }
 

@@ -509,6 +509,54 @@ test('a client that never sends keep-alives is not taken for a dead one', async 
   assert.equal((stored.get('sesh') as { room: Room }).room.members[0]?.goneSince, null);
 });
 
+test('profile photos reach peers only after the change is saved', async () => {
+  const { server, socket, sockets, storage, stored } = await roomWith({ now: allowed });
+  const peer = new FakeSocket(newSeat(Date.now()), 'peer');
+  sockets.push(peer);
+  const joined = await send(server, peer, 'join', { code: 'QA234DEFGH', name: 'Alex' });
+  assert.equal(joined?.['ok'], true);
+  const photos = () => peer.sent.filter((frame) => frame['ev'] === 'photos');
+  const saved = () => (stored.get('sesh') as { room: Room }).room.members[0]?.avatar;
+  const photo = 'data:image/jpeg;base64,/9j/4AAQ';
+  const put = storage.put;
+  for (const avatar of [photo, null]) {
+    const prior = saved();
+    const sent = photos();
+    storage.put = async () => {
+      throw new Error('storage unavailable');
+    };
+    const refused = await send(server, socket, 'profile', { name: 'Sam', avatar });
+    storage.put = put;
+    assert.equal(refused?.['ok'], false);
+    assert.equal(saved(), prior);
+    assert.deepEqual(photos(), sent);
+    const retried = await send(server, socket, 'profile', { name: 'Sam', avatar });
+    assert.equal(retried?.['ok'], true);
+    assert.equal(saved(), avatar);
+    assert.deepEqual(photos(), [...sent, { ev: 'photos', photos: { sam: avatar } }]);
+  }
+});
+
+test('an alarm failure after saving a photo does not lose or repeat the photo', async () => {
+  const { server, socket, storage, stored } = await roomWith({ now: allowed });
+  const avatar = 'data:image/jpeg;base64,/9j/4AAQ';
+  const profile = () => send(server, socket, 'profile', { name: 'Sam', avatar });
+  const alarm = storage.setAlarm;
+  storage.setAlarm = async () => {
+    throw new Error('alarm unavailable');
+  };
+  // The first frame after a wake replans the alarm after the room write.
+  const refused = await profile();
+  storage.setAlarm = alarm;
+  assert.equal(refused?.['ok'], false);
+  assert.equal((stored.get('sesh') as { room: Room }).room.members[0]?.avatar, avatar);
+  assert.equal((await profile())?.['ok'], true);
+  assert.deepEqual(
+    socket.sent.filter((frame) => frame['ev'] === 'photos'),
+    [{ ev: 'photos', photos: { sam: avatar } }],
+  );
+});
+
 test('a failed chat write stays out of later messages and join history', async () => {
   const { server, socket, sockets, storage, stored } = await roomWith({ now: allowed });
   const put = storage.put;
@@ -1034,4 +1082,62 @@ test('a clock reading says when it arrived, so time spent behind room work is no
   assert.equal(answer.ok, true);
   assert.equal(answer.value.received, 100_000);
   assert.ok(answer.value.now >= answer.value.received + 400);
+});
+
+test('a failed lobby socket cannot interrupt a seek or chat for the room', async (t) => {
+  const { host, server, sockets, peer, room, press } = await playbackRoom();
+  const dead = new FakeSocket(newSeat(Date.now()), 'dead');
+  const anonymous = new FakeSocket(newSeat(Date.now()), 'anonymous');
+  sockets.unshift(dead, anonymous);
+  assert.ok((await send(server, dead, 'watch', { code: room().code, name: 'Viewer' }))?.['ok']);
+  const failure = new Error('socket unavailable');
+  const unavailable = () => {
+    throw failure;
+  };
+  t.mock.method(dead, 'send', unavailable);
+  t.mock.method(dead, 'close', unavailable);
+
+  assert.ok((await press(host, false, 64))?.['ok']);
+  assert.equal(room().timeline.pos, 64);
+  assert.deepEqual(peer.sent.at(-1)?.['timeline'], room().timeline);
+  assert.ok((await send(server, host, 'chat', { text: 'Hi' }))?.['ok']);
+  assert.equal((peer.sent.at(-1)?.['line'] as ChatLine | undefined)?.text, 'Hi');
+  assert.deepEqual(anonymous.sent, []);
+});
+
+test('a failed broadcast cannot leave a saved guest without a seat or token', async (t) => {
+  const { server, socket, sockets, stored } = await roomWith({ now: allowed });
+  const guest = new FakeSocket(newSeat(Date.now()), 'guest');
+  sockets.push(guest);
+  t.mock.method(socket, 'send', () => {
+    throw new Error('socket unavailable');
+  });
+  const close = t.mock.method(socket, 'close');
+  const reply = await send(server, guest, 'join', { code: 'QA234DEFGH', name: 'Guest' });
+  assert.ok(reply?.['ok']);
+  const { memberId, token } = reply['value'] as { memberId: string; token: string };
+  assert.ok(token);
+  assert.equal(guest.state.memberId, memberId);
+  assert.equal((stored.get('sesh') as { room: Room }).room.members[1]?.id, memberId);
+  assert.equal(close.mock.calls[0]?.arguments[0], 1011);
+  assert.equal(guest.closed, null);
+});
+
+test('a rejoin reply that fails to send can be retried with the original token', async (t) => {
+  const { server, sockets, peer, room, token } = await playbackRoom();
+  const retry = new FakeSocket(newSeat(Date.now()), 'retry');
+  const back = new FakeSocket(newSeat(Date.now()), 'back');
+  sockets.push(retry, back);
+  const join = { code: room().code, name: 'Guest', token };
+  const memberId = peer.state.memberId;
+  t.mock.method(retry, 'send', () => {
+    throw new Error('reply failed');
+  });
+  const close = t.mock.method(retry, 'close');
+  await send(server, retry, 'join', join);
+  assert.equal(close.mock.calls[0]?.arguments[0], 1011);
+  await server.onClose(retry as never);
+  assert.ok((await send(server, back, 'join', join))?.['ok']);
+  assert.equal(back.state.memberId, memberId);
+  assert.equal(room().members.length, 2);
 });

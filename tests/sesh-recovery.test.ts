@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import * as shared from '../packages/shared/src/index';
+import { watchWaits } from '../apps/extension/src/player/waits';
 import { deferred, flush, loadRuntime } from './helpers/runtime';
 import type { LinkEvents } from '../apps/extension/src/sesh/room-link';
 import type { Follow, PlayerState } from '../apps/extension/src/messaging';
@@ -221,6 +222,62 @@ function joiningSession(
     },
   };
 }
+
+for (const code of ['S02', 'N02', 'N05', 'J09'] as const) {
+  test(`the player retries an ad clear only for a transient failure (${code})`, async (t) => {
+    t.mock.timers.enable({ apis: ['Date', 'setInterval'], now: 100_000 });
+    const h = joiningSession();
+    await h.session.join(h.room.code, async () => 7);
+    const waits: (shared.Wait | null)[] = [];
+    h.io.send = (op, link) => {
+      if (op !== 'wait') return null;
+      waits.push((link.sent.at(-1)!.args as shared.ArgsOf<'wait'>).wait);
+      return Promise.resolve(waits.length === 2 ? { ok: false, code } : { ok: true, value: null });
+    };
+    let ad = true;
+    t.after(
+      watchWaits({
+        video: () => null,
+        hidden: () => false,
+        ad: () => ad,
+        report: (wait) => h.session.wait(wait),
+      }),
+    );
+    t.mock.timers.tick(250);
+    await flush();
+    ad = false;
+    t.mock.timers.tick(250);
+    await flush();
+    assert.deepEqual(waits, ['ad', null]);
+    t.mock.timers.tick(1_000);
+    await flush();
+    t.mock.timers.tick(5_000);
+    await flush();
+    assert.deepEqual(waits, code === 'J09' ? ['ad', null] : ['ad', null, null]);
+  });
+}
+
+test('a superseded wait, a dropped link and a tab departure do not request player retries', async () => {
+  const h = joiningSession();
+  await h.session.join(h.room.code, async () => 7);
+  const link = h.links[0]!;
+  const late = deferred<unknown>();
+  h.io.send = (op) => (op === 'wait' ? late.promise : null);
+  const old = h.session.wait('ad');
+  h.io.send = null;
+  await h.session.wait('buffering');
+  late.resolve({ ok: false, code: 'N05' });
+  await old;
+
+  h.io.send = (op) => (op === 'wait' ? Promise.resolve({ ok: false, code: 'S02' }) : null);
+  h.io.away = true;
+  await h.session.pageLoaded(7);
+  await flush();
+  assert.equal(h.io.savedWait, null);
+  link.events.dropped();
+  await h.session.wait('ad');
+  assert.equal(h.io.savedWait, 'ad');
+});
 
 test('a waking background verifies the tab before replaying a saved ad wait', async () => {
   for (const away of [false, true]) {

@@ -45,7 +45,7 @@ export class WatchTab {
   #seen: { code: string; rev: number } | null = null;
   #delivery: Promise<unknown> = Promise.resolve();
   #navigating: { to: string; since: number } | null = null;
-  readonly #pendingNavigation = new Map<number, symbol>();
+  readonly #pendingNavigation = new Map<number, { replacement: boolean }>();
 
   constructor(
     private readonly closed: () => void,
@@ -69,6 +69,7 @@ export class WatchTab {
   reset(): void {
     this.#generation++;
     this.#session++;
+    this.#pendingNavigation.clear();
     this.#claimedTab = undefined;
     this.#route = null;
     this.#seen = null;
@@ -102,6 +103,9 @@ export class WatchTab {
       this.away();
       return;
     }
+    // A replacement can report page-ready before its address is known.
+    // The latest navigation will deliver the current timeline after checking it.
+    if (this.#pendingNavigation.get(tabId)?.replacement) return;
     if (mediaId !== this.#steeredTo) {
       const tab = await browser.tabs.get(tabId).catch(() => null);
       if (generation !== this.#generation) return;
@@ -251,12 +255,29 @@ export class WatchTab {
     return only;
   }
 
-  async #navigated(tabId: number, url: string): Promise<void> {
+  async #navigated(tabId: number, url?: string): Promise<void> {
     const session = this.#session;
-    const event = Symbol();
+    // A URL-only update can supersede the lookup without another load event.
+    const event = {
+      replacement: url === undefined || !!this.#pendingNavigation.get(tabId)?.replacement,
+    };
     this.#pendingNavigation.set(tabId, event);
     const current = () => session === this.#session && this.#pendingNavigation.get(tabId) === event;
     try {
+      // A preloaded page can finish navigating before it replaces our tab.
+      // Read its address under the same guard as a normal URL change.
+      if (url === undefined) {
+        const tab = await browser.tabs.get(tabId).catch(() => null);
+        if (!current()) return;
+        if (!tab) {
+          // Let follow retry or recover a missing tab without trusting the old URL.
+          this.#steeredTo = null;
+          return this.loaded(tabId);
+        }
+        // A pending departure can still be cancelled. The committed page
+        // receives messages until the browser reports another URL.
+        url = tab.url || tab.pendingUrl;
+      }
       const state = await readSesh();
       // An older departure can finish reading after this tab has come back.
       if (!current() || tabId !== state.tabId || !state.room) return;
@@ -275,14 +296,27 @@ export class WatchTab {
         if (!current() || now.tabId !== tabId) return now;
         return away ? withNotice(now, 'P05') : withoutNotice(now, 'P05');
       });
+      if (!away && event.replacement && current()) {
+        if (page.mediaId === state.room.timeline.mediaId) this.#steeredTo = page.mediaId;
+        return this.loaded(tabId);
+      }
     } finally {
       if (this.#pendingNavigation.get(tabId) === event) this.#pendingNavigation.delete(tabId);
     }
   }
 
   async #replaced(added: number, removed: number): Promise<void> {
-    await updateSesh((state) => (state.tabId === removed ? { ...state, tabId: added } : state));
-    await this.loaded(added);
+    const session = this.#session;
+    let adopted = false;
+    await updateSesh((state) => {
+      if (session !== this.#session || state.tabId !== removed) return state;
+      adopted = true;
+      return { ...state, tabId: added };
+    });
+    if (!adopted || session !== this.#session) return;
+    // A pending follow may still be looking up the retired tab.
+    this.#generation++;
+    await this.#navigated(added);
   }
 
   #deliver(work: () => Promise<void>): Promise<void> {
