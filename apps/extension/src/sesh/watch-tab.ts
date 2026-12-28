@@ -95,6 +95,7 @@ export class WatchTab {
     if (generation !== this.#generation) return;
     if (tabId === null) {
       this.#claimedTab = undefined;
+      this.away();
       return;
     }
     if (mediaId !== this.#steeredTo) {
@@ -229,6 +230,7 @@ export class WatchTab {
     const away = page?.service.id !== state.room.service;
     if (away) {
       // The departing content script cannot report that its ad or stall ended.
+      this.#steeredTo = null;
       this.away();
       if (state.notice === 'P05') return;
     }

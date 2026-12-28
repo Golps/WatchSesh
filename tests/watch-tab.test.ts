@@ -470,6 +470,30 @@ test('the off-Netflix notice shows while away and goes once the tab is back', as
   assert.equal(h.state.notice, null);
 });
 
+test('a missing tab with no replacement releases the saved wait on restore', async () => {
+  const h = harness();
+  h.io.get = async () => {
+    throw new Error('No such tab');
+  };
+  await h.tab.follow(room, follow, true);
+  assert.equal(h.away, 1);
+  assert.deepEqual(h.navigations, []);
+  assert.deepEqual(h.messages, []);
+});
+
+test('rejoining the same title checks the tab again after a departure', async () => {
+  const h = harness();
+  await h.tab.follow(room, follow);
+  const url = 'https://example.com/draft';
+  h.io.get = async () => ({ id: 7, url });
+  h.updated(7, { url });
+  await flush();
+  h.state.notice = null; // A successful admission clears notices.
+  await h.tab.follow(room, follow, true);
+  assert.equal(h.state.notice, 'P05');
+  assert.deepEqual(h.navigations, []);
+});
+
 test('a title change leaves an unrelated site alone and clears any player wait', async () => {
   const h = harness();
   await h.tab.follow(room, follow);

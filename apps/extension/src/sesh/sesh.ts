@@ -724,11 +724,12 @@ export class Sesh {
         ? describeRoomChange(before.room, room, memberId, true)
         : ['You joined. Say hi!'],
     );
-    // Joining resets this player's wait in the room.
-    if (this.#wait) void link.send('wait', { wait: this.#wait });
     // A tab that still has to load the show starts loading now; the timeline
     // follows once the clock is known.
     await this.#steer(false, tabId ?? undefined, true);
+    // Joining resets this player's wait. Check the tab before replaying one
+    // saved by a suspended background: the viewer could have left the site.
+    if (this.#wait && this.#admitted === link) void link.send('wait', { wait: this.#wait });
     await clocked;
     if (this.#admitted !== link) return;
     this.#lastSample = { wall: Date.now(), steady: performance.now() };
