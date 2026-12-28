@@ -722,19 +722,23 @@ function undoStopPause(room: Room, id: string, now: number): Room {
 
 /** Marks long-gone members dropped (holding a lone watcher) and removes expired ones. */
 function settleGone(room: Room, now: number): Room {
+  // A single late wake can cross several members' dropout and expiry
+  // deadlines. Process them in time order, with simultaneous drops first.
+  const due: { id: string; at: number; expire: boolean }[] = [];
+  for (const { id, goneSince, dropped } of room.members) {
+    if (goneSince === null) continue;
+    const dropout = goneSince + DROP_OUT_AFTER;
+    const expiry = goneSince + RECONNECT_GRACE;
+    if (!dropped && dropout <= now) due.push({ id, at: dropout, expire: false });
+    if (expiry <= now) due.push({ id, at: expiry, expire: true });
+  }
+  due.sort((a, b) => a.at - b.at || Number(a.expire) - Number(b.expire));
   let next = room;
-  for (const each of room.members) {
-    if (each.goneSince === null) continue;
-    if (each.goneSince + RECONNECT_GRACE <= now) {
-      next = withoutMember(next, each.id, now);
-    } else if (!each.dropped && each.goneSince + DROP_OUT_AFTER <= now) {
-      const before = next;
-      next = holdOrResume(
-        before,
-        updateMember(before, each.id, (m) => ({ ...m, dropped: true })),
-        each.id,
-        now,
-      );
+  for (const { id, expire } of due) {
+    if (expire) next = withoutMember(next, id, now);
+    else {
+      const dropped = updateMember(next, id, (m) => ({ ...m, dropped: true }));
+      next = holdOrResume(next, dropped, id, now);
     }
   }
   return next;

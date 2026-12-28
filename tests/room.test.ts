@@ -878,6 +878,43 @@ test('a seek cannot restart a lone viewer when a dropout ends without a return',
   }
 });
 
+test('an alarm that misses both dropout deadlines still pauses a lone viewer', () => {
+  for (const wait of [null, 'buffering', 'ad'] as const) {
+    let room = playingRoom('a', 'b');
+    if (wait) room = step(room, { kind: 'wait', id: 'b', wait }, 500);
+    const lost = step(room, { kind: 'lost', id: 'a' }, 1_000);
+    const at = 1_000 + RECONNECT_GRACE;
+    const expired = step(lost, { kind: 'tick' }, at);
+    assert.equal(expired.members.length, 1);
+    assert.equal(expired.timeline.rate, 0);
+    assert.equal(expired.timeline.hold, false);
+    const cleared = step(expired, { kind: 'wait', id: 'b', wait: null }, at + 1);
+    assert.equal(cleared.timeline.rate, 0);
+    const guest = step(cleared, { kind: 'join', id: 'c', name: 'C', key: 'key-c' }, at + 2);
+    assert.equal(guest.timeline.rate, 0);
+  }
+
+  const group = step(playingRoom('a', 'b', 'c'), { kind: 'lost', id: 'a' }, 0);
+  assert.equal(step(group, { kind: 'tick' }, RECONNECT_GRACE).timeline.rate, 1);
+});
+
+test('a late alarm respects the ordering of overlapping reconnect windows', () => {
+  for (const gap of [-1, 0, 1]) {
+    // If b dropped before a expired, their return still releases the hold.
+    // Otherwise a's expiry already turned it into a deliberate pause.
+    const lostAt = RECONNECT_GRACE - DROP_OUT_AFTER + gap;
+    const at = RECONNECT_GRACE + 2;
+    let room = step(playingRoom('a', 'b', 'c'), { kind: 'lost', id: 'a' }, 0);
+    room = step(room, { kind: 'tick' }, DROP_OUT_AFTER);
+    room = step(room, { kind: 'lost', id: 'b' }, lostAt);
+    const after = step(room, { kind: 'tick' }, at);
+    assert.equal(after.timeline.hold, gap <= 0);
+    assert.equal(after.timeline.rate, 0);
+    const back = step(after, { kind: 'join', id: 'b', name: 'B', key: 'back' }, at + 1);
+    assert.equal(back.timeline.rate, gap <= 0 ? 1 : 0);
+  }
+});
+
 test('a held room does not start playing to nobody when the last watcher leaves', () => {
   let room = playingRoom('a', 'b');
   room = step(room, { kind: 'lost', id: 'b' }, 1_000);
