@@ -20,10 +20,12 @@ function start(
   const tabs = {
     url: '',
     pendingUrl: '',
+    status: 'complete',
+    scheme: 'chrome-extension',
     reloads: [] as number[],
     activity: 0,
     async get() {
-      return { url: this.url, pendingUrl: this.pendingUrl };
+      return { url: this.url, pendingUrl: this.pendingUrl, status: this.status };
     },
     async reload(id: number) {
       this.reloads.push(id);
@@ -33,6 +35,7 @@ function start(
   const browser = {
     tabs,
     runtime: {
+      getURL: (path: string) => `${tabs.scheme}://extension${path}`,
       onInstalled: { addListener: (listener: typeof installed) => (installed = listener) },
       onConnect: { addListener() {} },
     },
@@ -225,4 +228,23 @@ test('an extension update only reloads a tab still on its room service', async (
   };
   await installed({ reason: 'update' });
   assert.equal(tabs.activity, 1);
+});
+
+test('an extension update preserves loading tabs with an unknown destination', async (t) => {
+  const { installed, tabs } = start(t, async () => ({
+    ...joined,
+    tabId: 7,
+    room: { service: 'netflix', timeline: { mediaId: '81234567' } },
+  }));
+  tabs.url = 'https://www.netflix.com/watch/81234567';
+  tabs.status = 'loading';
+  for (const scheme of ['moz-extension', 'safari-web-extension']) {
+    tabs.scheme = scheme;
+    await installed({ reason: 'update' });
+  }
+  assert.deepEqual(tabs.reloads, []);
+  assert.equal(tabs.activity, 0);
+  tabs.status = 'complete';
+  await installed({ reason: 'update' });
+  assert.deepEqual(tabs.reloads, [7]);
 });

@@ -65,6 +65,7 @@ type Tab = {
 };
 type TabUpdate = { active?: boolean; url?: string };
 type SiteMessage = { data: SiteCommand; sender: { id: string; url: string; tab: { id: number } } };
+type PopupMessage = { data: { code: string; tabId: number } };
 type TabControl = new (
   onClose: () => void,
   onLoad: () => Promise<void>,
@@ -80,6 +81,7 @@ function harness(
   returning = true,
   service: ServiceId = 'netflix',
   scheme = 'chrome-extension',
+  probe: () => Promise<boolean> = async () => true,
 ) {
   t.mock.timers.enable({ apis: ['setInterval'] });
   const room = shared.viewOf(
@@ -112,6 +114,7 @@ function harness(
     [siteTab, { url: siteUrl, openerTabId: watchTab }],
   ]);
   const focused: number[] = [];
+  const reloaded: number[] = [];
   const navigated: [number, string][] = [];
   const browser = {
     tabs: {
@@ -119,7 +122,11 @@ function harness(
       onReplaced: { addListener: noop },
       onUpdated: { addListener: noop },
       async get(id: number) {
-        return tabs.get(id);
+        const tab = tabs.get(id);
+        return tab && { ...tab };
+      },
+      async reload(id: number) {
+        reloaded.push(id);
       },
       async create(tab: TabUpdate) {
         if (tab.active) focused.push(newTab);
@@ -173,14 +180,16 @@ function harness(
       state = { ...state, tabId, membership: seat, room, link: 'live' };
     }
   }
+  let popup!: (message: PopupMessage) => Promise<void>;
   let command!: (message: SiteMessage) => Promise<SiteAnswer>;
   loadRuntime(new URL('../apps/extension/src/entrypoints/background.ts', import.meta.url), {
     '@watchsesh/shared': shared,
     'wxt/browser': { browser },
     'wxt/utils/define-background': { defineBackground: (init: () => void) => init() },
     '../messaging': {
-      onMessage(name: string, handler: typeof command) {
-        if (name === 'site:command') command = handler;
+      onMessage(name: string, handler: typeof command | typeof popup) {
+        if (name === 'site:command') command = handler as typeof command;
+        if (name === 'popup:join') popup = handler as typeof popup;
       },
     },
     '../storage/host': {
@@ -190,7 +199,7 @@ function harness(
     },
     '../storage/pairing': { configurePairing: noop },
     '../sesh/sesh': { Sesh },
-    '../sesh/watch-tab': {},
+    '../sesh/watch-tab': { watchPageAnswers: probe },
     '../sesh/chat-log': {},
     '../sesh/state': { ...storage, seshState: { watch: noop } },
     '../storage/overlay': { chatOpenItem: { setValue: noop } },
@@ -198,6 +207,8 @@ function harness(
   });
   return {
     focused,
+    reloaded,
+    popup: () => popup({ data: { code, tabId: watchTab } }),
     navigated,
     get tabId() {
       return state.tabId;
@@ -289,3 +300,71 @@ test('Chromium reuses a loading title when no other navigation is pending', asyn
   assert.equal(h.tabId, watchTab);
   assert.deepEqual(h.focused, [watchTab]);
 });
+
+for (const [browser, scheme] of [
+  ['Firefox', 'moz-extension'],
+  ['Safari', 'safari-web-extension'],
+] as const) {
+  for (const answers of [true, false]) {
+    test(`${browser}: popup respects a navigation during its player probe (answer=${answers})`, async (t) => {
+      const player: Tab = { url: catalog };
+      const h = harness(t, player, false, 'netflix', scheme, async () => {
+        player.status = 'loading';
+        return answers;
+      });
+      await h.popup();
+      assert.deepEqual(h.reloaded, []);
+      assert.equal(h.tabId, newTab);
+    });
+  }
+}
+
+for (const [label, change, expected] of [
+  ['another site', { pendingUrl: elsewhere }, newTab],
+  ['a different title', { pendingUrl: otherMovie }, newTab],
+  ['a newly committed title', { url: otherMovie }, newTab],
+  ['an account page', { url: 'https://www.netflix.com/account' }, newTab],
+  ['the room title', { pendingUrl: movie }, watchTab],
+] as const) {
+  test(`popup rechecks the tab when it navigates to ${label} during the probe`, async (t) => {
+    const player: Tab = { url: catalog };
+    const h = harness(t, player, false, 'netflix', 'chrome-extension', async () => {
+      Object.assign(player, change);
+      return true;
+    });
+    await h.popup();
+    assert.deepEqual(h.reloaded, []);
+    assert.equal(h.tabId, expected);
+  });
+}
+
+for (const answers of [true, false]) {
+  test(`popup reuses a stable service tab (answer=${answers})`, async (t) => {
+    const h = harness(
+      t,
+      { url: catalog },
+      false,
+      'netflix',
+      'chrome-extension',
+      async () => answers,
+    );
+    await h.popup();
+    assert.deepEqual(h.reloaded, answers ? [] : [watchTab]);
+    assert.equal(h.tabId, watchTab);
+  });
+}
+
+for (const [video, expected] of [
+  ['abcdefghijk', watchTab],
+  ['lmnopqrstuv', newTab],
+] as const) {
+  test(`popup compares YouTube title identity after a URL change to ${video}`, async (t) => {
+    const player: Tab = { url: 'https://www.youtube.com/watch?v=abcdefghijk' };
+    const h = harness(t, player, false, 'youtube', 'chrome-extension', async () => {
+      player.url = `https://www.youtube.com/watch?v=${video}&t=15#details`;
+      return true;
+    });
+    await h.popup();
+    assert.equal(h.tabId, expected);
+  });
+}
