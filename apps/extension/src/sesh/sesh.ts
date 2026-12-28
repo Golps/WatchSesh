@@ -57,7 +57,7 @@ import { WatchTab } from './watch-tab';
 // a few minutes apart is plenty.
 const RESAMPLE_EVERY = 5 * 60_000;
 const SAMPLE_RETRY_AFTER = 10_000;
-const DEPARTURE_RETRY_AFTER = 1_000;
+const WAIT_RETRY_AFTER = 1_000;
 // Detect visible clock steps without treating coarse timer rounding as sleep.
 // This is independent of how old a press the server accepts.
 const CLOCK_STEP_MS = 250;
@@ -473,10 +473,12 @@ export class Sesh {
     return this.#reportWait(wait, 'player');
   }
 
-  async #reportWait(wait: Wait | null, source: 'player' | 'departure'): Promise<void> {
+  async #reportWait(wait: Wait | null, source: 'player' | 'departure' | 'rejoin'): Promise<void> {
     const version = ++this.#waitVersion;
-    this.#wait = wait;
-    void rememberWait(wait);
+    if (source !== 'rejoin') {
+      this.#wait = wait;
+      void rememberWait(wait);
+    }
     const link = this.#link;
     if (!link) return;
     const current = () => version === this.#waitVersion && link === this.#admitted && link.open;
@@ -487,10 +489,10 @@ export class Sesh {
       current()
     ) {
       if (source === 'player') throw new WatchSeshError(reply.code);
-      // After a departure there is no page to retry its clear. A new player
-      // report or a rejoin already took responsibility for the current wait.
-      await new Promise((resolve) => setTimeout(resolve, DEPARTURE_RETRY_AFTER));
-      if (current()) await link.send('wait', { wait: null });
+      // Only the background sees failures of a departure clear or a replay
+      // on rejoin. Retry once while this report still owns the same seat.
+      await new Promise((resolve) => setTimeout(resolve, WAIT_RETRY_AFTER));
+      if (current()) await link.send('wait', { wait });
     }
   }
 
@@ -794,7 +796,8 @@ export class Sesh {
     await this.#steer(false, tabId ?? undefined, true);
     // Joining resets this player's wait. Check the tab before replaying one
     // saved by a suspended background: the viewer could have left the site.
-    if (this.#wait && this.#admitted === link) void link.send('wait', { wait: this.#wait });
+    if (this.#wait && this.#admitted === link)
+      void this.#reportWait(this.#wait, 'rejoin').catch(() => undefined);
     await clocked;
     if (this.#admitted !== link) return;
     this.#lastSample = { wall: Date.now(), steady: performance.now() };

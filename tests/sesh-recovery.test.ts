@@ -282,6 +282,34 @@ test('a departed player gets just one retry to clear a wait on its live seat', a
   }
 });
 
+test('rejoining retries a refused wait once unless the player already recovered', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  for (const wait of ['ad', 'buffering'] as const) {
+    for (const recovered of [false, true]) {
+      const h = joiningSession();
+      await h.session.join(h.room.code, async () => 7);
+      const link = h.links[0]!;
+      await h.session.wait(wait);
+      link.events.dropped();
+      h.io.send = (op, current) => {
+        if (op !== 'wait') return null;
+        const args = current.sent.at(-1)!.args as shared.ArgsOf<'wait'>;
+        return args.wait ? Promise.resolve({ ok: false, code: 'S02' }) : null;
+      };
+      link.events.opened();
+      await flush();
+      const reports = () => link.sent.filter((m) => m.op === 'wait').map((m) => m.args);
+      assert.deepEqual(reports(), [{ wait }, { wait }]);
+      if (recovered) await h.session.wait(null);
+      t.mock.timers.tick(1_000);
+      await flush();
+      t.mock.timers.tick(5_000);
+      await flush();
+      assert.deepEqual(reports(), [{ wait }, { wait }, { wait: recovered ? null : wait }]);
+    }
+  }
+});
+
 test('a pending departure clear cannot outlive a newer report or a new admission', async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   for (const next of ['ad', 'clear', 'reconnect', 'another room']) {
