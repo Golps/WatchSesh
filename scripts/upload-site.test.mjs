@@ -29,6 +29,12 @@ const live = () => ({
   ],
 });
 
+const change = (edit) => {
+  const settings = live();
+  edit(settings);
+  return () => officialConfig(community, settings);
+};
+
 test('uploads keep the settings of the live Worker', () => {
   const config = officialConfig(community, live());
   assert.equal(config.name, 'watchsesh');
@@ -44,11 +50,6 @@ test('uploads keep the settings of the live Worker', () => {
 });
 
 test('uploads stop when the live Worker differs from the release', () => {
-  const change = (edit) => {
-    const settings = live();
-    edit(settings);
-    return () => officialConfig(community, settings);
-  };
   const without = (type) => change((s) => (s.bindings = s.bindings.filter((b) => b.type !== type)));
   assert.throws(
     change((s) => s.bindings.push({ type: 'kv_namespace', name: 'NEW' })),

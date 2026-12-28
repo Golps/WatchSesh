@@ -9,6 +9,8 @@ import { resolve } from 'node:path';
 
 const worker = 'watchsesh';
 const names = (list = []) => list.map(({ name }) => name).toSorted();
+const classes = (list) => list.map(({ name, class_name }) => name + ':' + class_name).toSorted();
+const limitKey = ({ name, simple: { limit, period } }) => [name, limit, period].join(':');
 
 /** Combines the public configuration with what the live Worker uses. Stops at any difference. */
 export function officialConfig(community, { bindings, compatibility_date, migration_tag }) {
@@ -25,16 +27,14 @@ export function officialConfig(community, { bindings, compatibility_date, migrat
   assert.deepEqual(names(take('assets')), [community.assets.binding], 'Website files changed');
   assert.deepEqual([...kinds.keys()], [], 'The live Worker has bindings this tool does not know');
   assert.equal(compatibility_date, community.compatibility_date, 'Compatibility date changed');
-  const classes = (list) => list.map(({ name, class_name }) => name + ':' + class_name).toSorted();
   assert.deepEqual(
     classes(objects),
     classes(community.durable_objects.bindings),
     'Durable Objects changed: release them by hand',
   );
-  const settings = ({ name, simple: { limit, period } }) => [name, limit, period].join(':');
   assert.deepEqual(
-    limits.map(settings).toSorted(),
-    community.ratelimits.map(settings).toSorted(),
+    limits.map(limitKey).toSorted(),
+    community.ratelimits.map(limitKey).toSorted(),
     'Rate limits changed',
   );
   for (const name of community.secrets.required)
@@ -87,12 +87,7 @@ if (import.meta.main) {
   const { version } = JSON.parse(readFileSync('apps/extension/package.json', 'utf8'));
   const commit = execFileSync('git', ['rev-parse', '--short=7', 'HEAD'], { encoding: 'utf8' });
   const message = 'WatchSesh ' + version + ' ' + commit.trim();
-  execFileSync(
-    'pnpm',
-    [
-      ...['--filter', '@watchsesh/server', 'exec', 'wrangler', 'versions', 'upload'],
-      ...['--config', '../../wrangler.official.json', '--message', message, ...args],
-    ],
-    { stdio: 'inherit' },
-  );
+  const command = '--filter @watchsesh/server exec wrangler versions upload';
+  const options = ['--config', '../../wrangler.official.json', '--message', message];
+  execFileSync('pnpm', command.split(' ').concat(options, args), { stdio: 'inherit' });
 }
