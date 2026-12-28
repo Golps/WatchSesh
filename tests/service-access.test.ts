@@ -27,7 +27,7 @@ test('only supported owner operations are accepted', () => {
 type Control = import('../apps/server/src/service-access').ServiceAccess;
 
 /** One server's control plane over in-memory storage. */
-function instance(data = new Map<string, unknown>()): Control {
+function instance(data = new Map<string, unknown>(), onRead?: (key: string) => void): Control {
   class DurableObject {
     constructor(
       readonly ctx: unknown,
@@ -41,7 +41,10 @@ function instance(data = new Map<string, unknown>()): Control {
     '@watchsesh/shared': shared,
   });
   const storage = {
-    get: async (key: string) => data.get(key),
+    get: async (key: string) => {
+      onRead?.(key);
+      return data.get(key);
+    },
     put: async (key: string, val: unknown) => void data.set(key, val),
     delete: async (keys: string | string[]) => [keys].flat().map((key) => data.delete(key)),
     list: async ({ prefix }: { prefix: string }) =>
@@ -78,6 +81,26 @@ test('only codes the owner was given are known, until their room must have close
     [...data.keys()].filter((key) => key.startsWith('opened:')),
     ['opened:' + next.code],
   );
+});
+
+test('admitting current rooms does not read the legacy room registry', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
+  const reads: string[] = [];
+  const data = new Map<string, unknown>([['rooms', { QA234DEFGH: Date.now() + 30_000 }]]);
+  const host = instance(data, (key) => reads.push(key));
+  const grant = await host.issueRoomGrant();
+  assert.ok('proof' in grant && grant.proof);
+  reads.length = 0;
+  assert.equal((await host.admits(grant.code)).known, true);
+  assert.equal(reads.includes('rooms'), false);
+
+  await host.consumeRoomGrant(grant.code, grant.proof);
+  reads.length = 0;
+  assert.equal((await host.admits(grant.code)).known, true);
+  assert.equal(reads.includes('rooms'), false);
+
+  assert.equal((await host.admits('QA234DEFGH')).known, true);
+  assert.equal(reads.includes('rooms'), true);
 });
 
 test('rooms opened before an update stay reachable for as long as they can last', async (t) => {

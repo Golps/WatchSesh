@@ -19,6 +19,7 @@
       href="/images/bots-light.webp"
       type="image/webp"
       media="(prefers-color-scheme: light)"
+      data-hero-art-preload
     />
     <link
       rel="preload"
@@ -26,6 +27,7 @@
       href="/images/bots-dark.webp"
       type="image/webp"
       media="(prefers-color-scheme: dark)"
+      data-hero-art-preload
     />
     <title>WatchSesh — Movie night. From anywhere.</title>
     <link rel="icon" href="./icons/favicon.png" type="image/png" sizes="64x64" />
@@ -2342,10 +2344,11 @@
           </p>
           <p>
             The host’s server stores the latest 50 chat messages, including quoted text in replies,
-            for extension users who join or reconnect. It deletes the room’s chat when the room
-            closes. A website lobby tab keeps up to 100 entries in memory. The extension saves up to
-            150 messages and activity entries on the device and clears them when you explicitly
-            leave. Chat is encrypted in transit. The host’s server can read it.
+            for extension users who join or reconnect and website lobby tabs that reconnect. It
+            deletes the room’s chat when the room closes. A website lobby tab keeps up to 100
+            entries in memory. The extension saves up to 150 messages and activity entries on the
+            device and clears them when you explicitly leave. Chat is encrypted in transit. The
+            host’s server can read it.
           </p>
           <p>
             The extension and demo use text chat. Demo messages stay in this tab and are never sent

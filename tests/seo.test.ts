@@ -69,6 +69,26 @@ test('public sites index only public pages and preserve private-page restriction
   assert.doesNotMatch(result.sitemap, /errors|check|downloads/);
 });
 
+test('only the home and hosting pages preload the robot artwork', () => {
+  const markup = readFileSync(new URL('../apps/web/index.html', import.meta.url), 'utf8');
+  for (const staticSite of [false, true]) {
+    const homepage = renderSeo(markup, '/', staticSite, '', staticSite);
+    const host = renderSeo(homepage, '/host', staticSite, '', staticSite);
+    for (const page of [homepage, host]) {
+      for (const theme of ['light', 'dark']) {
+        const preload = new RegExp(
+          `<link\\b[^>]*rel="preload"[^>]*href="/images/bots-${theme}\\.webp"[^>]*media="\\(prefers-color-scheme: ${theme}\\)"`,
+        );
+        assert.match(page, preload);
+      }
+    }
+    for (const path of ['/install', '/owner', '/privacy', '/errors', '/join'] as const) {
+      const page = renderSeo(homepage, path, staticSite, '', staticSite);
+      assert.doesNotMatch(page, /<link\b[^>]*href="\/images\/bots-(?:light|dark)\.webp"/, path);
+    }
+  }
+});
+
 test('invite links share the invite preview and are never indexed', () => {
   for (const indexable of [false, true]) {
     const page = renderSeo(html, '/join', indexable, 'https://watch.example');

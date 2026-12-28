@@ -46,15 +46,15 @@ export class ServiceAccess extends DurableObject<AccessEnv> {
   async admits(code: string): Promise<{ policy: ServicePolicy; known: boolean }> {
     const now = Date.now();
     const { storage } = this.ctx;
-    const [policy, opened, grants, rooms] = await Promise.all([
+    const [policy, opened, grants] = await Promise.all([
       this.policy(),
       storage.get<number>(OPENED + code),
       storage.get<RoomGrant[]>(GRANTS),
-      storage.get<Record<string, number>>(ROOMS),
     ]);
+    if ((opened ?? 0) > now || grants?.some((grant) => grant.code === code && grant.until > now))
+      return { policy, known: true };
+    const rooms = await storage.get<Record<string, number>>(ROOMS);
     const known =
-      (opened ?? 0) > now ||
-      !!grants?.some((grant) => grant.code === code && grant.until > now) ||
       (rooms?.[code] ?? 0) > now ||
       // A room opened before this version wrote codes down may still be going.
       now < (await this.#openedSince(storage, now)) + LIFETIME;

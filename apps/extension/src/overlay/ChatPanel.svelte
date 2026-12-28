@@ -32,7 +32,6 @@
     useSesh,
     useNoticeSounds,
   } from '../storage/extension-state.svelte';
-  import type { ChatEntry } from '../sesh/chat-log';
   import {
     FRAME_PADDING,
     postLayout,
@@ -291,7 +290,7 @@
     }
   });
   let stickToBottom = true;
-  let lastEntryId: string | null | undefined;
+  let previousChat: { code: string; memberId: string; ids: Set<string> } | null = null;
   let wasInSession = false;
   const timers = new Set<ReturnType<typeof setTimeout>>();
 
@@ -310,24 +309,34 @@
   // Count messages that arrive while the panel is closed; the chat button in
   // the player shows the count.
   $effect(() => {
-    const current = entries;
     const isOpen = open;
     if (!chatLog.loaded) return;
-    if (lastEntryId === undefined) {
-      lastEntryId = current.at(-1)?.id ?? null;
+    // Placement, membership and history arrive independently. Only start
+    // counting once this tab has the right room's saved history.
+    if (!session || chatLog.current.code !== session.code) {
+      previousChat = null;
+      unread = 0;
       return;
     }
-    const start = lastEntryId ? current.findIndex((entry) => entry.id === lastEntryId) + 1 : 0;
-    const fresh = current.slice(start);
-    lastEntryId = current.at(-1)?.id ?? null;
-    const incoming = fresh.filter(
-      (entry): entry is Extract<ChatEntry, { kind: 'message' }> =>
-        entry.kind === 'message' && entry.from !== session?.memberId,
-    );
-    if (incoming.length && soundPreferences.current.chat && document.visibilityState === 'hidden') sounds.message();
+    const { code, memberId } = session;
+    const previous = previousChat;
+    // Reconnects can insert a missed line before a newer activity entry.
+    // Remember only the peer messages still in the bounded chat log.
+    const ids = new Set<string>();
+    let incoming = 0;
+    for (const entry of entries) {
+      if (entry.kind !== 'message' || entry.from === memberId) continue;
+      ids.add(entry.id);
+      if (previous && !previous.ids.has(entry.id)) incoming++;
+    }
+    previousChat = { code, memberId, ids };
+    if (previous?.code !== code || previous.memberId !== memberId) {
+      unread = 0;
+      return;
+    }
+    if (incoming && soundPreferences.current.chat && document.visibilityState === 'hidden') sounds.message();
     if (isOpen) { unread = 0; return; }
-    if (!incoming.length) return;
-    unread += incoming.length;
+    if (incoming) unread += incoming;
   });
 
   // When the sesh ends while this tab was in it, say so instead of vanishing.

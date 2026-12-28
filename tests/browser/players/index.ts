@@ -1,4 +1,4 @@
-import type { BrowserContext } from '@playwright/test';
+import type { BrowserContext, Page } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 
@@ -19,6 +19,8 @@ export type Player = {
   /** Requests to these URLs are answered by the fixture. */
   readonly pages: string;
   readonly watchUrl: string;
+  /** When an invite opens a different origin than the host's watch page. */
+  readonly guestUrl?: string;
   /** The box the video plays in. */
   readonly player: string;
   /** The native controls that fade when the viewer rests; the chat button lives inside. */
@@ -79,6 +81,7 @@ export const PLAYERS: readonly Player[] = [
     adMarker: '<span class="atvwebplayersdk-ad-timer">Ad</span>',
     pages: 'https://www.amazon.com/gp/video/**',
     watchUrl: 'https://www.amazon.com/gp/video/detail/B0ABCDEF12',
+    guestUrl: 'https://www.primevideo.com/detail/B0ABCDEF12',
     player: '#dv-web-player',
     controls: '.atvwebplayersdk-hideabletopbuttons-container',
     neighbour: 'button.atvwebplayersdk-subtitleaudiomenu-button',
@@ -114,6 +117,14 @@ declare global {
     };
   }
 }
+
+/** Inspect the decoder itself, independently of the room's intended timeline. */
+export const media = (page: Page) =>
+  page.locator('video').evaluate((v: HTMLVideoElement) => ({
+    paused: v.paused,
+    pos: v.currentTime,
+    playable: v.readyState >= 2 && !v.seeking,
+  }));
 
 /** Answers a service's pages with its fixture and its video with real footage. */
 export async function servePlayer(

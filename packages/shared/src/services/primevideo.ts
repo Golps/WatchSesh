@@ -16,9 +16,11 @@ export const primevideo: StreamingService = {
     ((url.hostname === 'amazon.com' || url.hostname.endsWith('.amazon.com')) &&
       url.pathname.startsWith('/gp/video/')),
   mediaIn(url) {
+    // Shared and storefront links can append a referral after the title ID.
+    const path = url.pathname.replace(/\/ref=atv_[A-Za-z0-9_-]+\/?$/, '');
     const found =
-      /^\/gp\/video\/detail\/([^/]+)/.exec(url.pathname) ??
-      /^\/(?:region\/[a-z]{2}\/)?detail\/(?:[^/]+\/)?([^/]+)\/?$/.exec(url.pathname);
+      /^\/gp\/video\/detail\/([^/]+)/.exec(path) ??
+      /^\/(?:region\/[a-z]{2}\/)?detail\/(?:[^/]+\/)?([^/]+)\/?$/.exec(path);
     const id = found?.[1];
     return id && media.test(id) ? id : null;
   },

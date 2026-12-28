@@ -129,12 +129,10 @@ export function gateway(host, port, ready) {
     if (!pass) return end(403);
     if (!ready()) return end(503);
     if (pass.probe) return end(200);
-    const partial =
-      pass.path === film &&
-      pass.method === 'GET' &&
-      pass.headers.range &&
-      !pass.headers['if-range'];
-    if (partial) {
+    const range = pass.path === film && pass.method === 'GET' ? pass.headers.range : undefined;
+    const ifRange = pass.headers['if-range'];
+    const readHeaders = range && !ifRange;
+    if (readHeaders) {
       pass.method = 'HEAD';
       delete pass.headers.range;
     }
@@ -155,11 +153,22 @@ export function gateway(host, port, ready) {
         'proxy-connection',
       ])
         delete headers[h];
-      if (partial) {
+      if (readHeaders && r.statusCode !== 200 && r.statusCode !== 304) {
         r.resume();
+        return end(502);
+      }
+      // Preserve cache responses and serve the full film when the seek's validator is stale.
+      if (
+        range &&
+        r.statusCode === 200 &&
+        (!ifRange ||
+          (ifRange.startsWith('"') && ifRange === headers.etag) ||
+          ifRange === headers['last-modified'])
+      ) {
+        if (readHeaders) r.resume();
+        else r.destroy();
         const size = Number(headers['content-length']);
         if (
-          r.statusCode !== 200 ||
           headers['content-type'] !== 'video/mp4' ||
           !Number.isSafeInteger(size) ||
           size < 1 ||
@@ -167,7 +176,7 @@ export function gateway(host, port, ready) {
         )
           return end(502);
         headers['accept-ranges'] = 'bytes';
-        const bounds = filmRange(req.headers.range, size);
+        const bounds = filmRange(range, size);
         if (!bounds) {
           res
             .writeHead(416, { 'content-range': 'bytes */' + size, 'cache-control': 'no-store' })

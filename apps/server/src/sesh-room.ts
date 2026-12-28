@@ -194,6 +194,9 @@ export class SeshRoom extends Server<Env> {
     const room = this.#room;
     if (!room) return;
     const now = Date.now();
+    // Losing the last unready player can start playback even without a tick.
+    // An expired room must wait for closure, never release a cue.
+    if (isOver(room, now)) return;
     this.#checkPlayersAt = now + DROP_OUT_AFTER;
     const here = new Set<string>();
     for (const socket of this.getConnections<Seat>()) {
@@ -207,7 +210,7 @@ export class SeshRoom extends Server<Env> {
     const missing = connected.filter((each) => !here.has(each.id));
     if (!missing.length) return;
     let next = room;
-    if (missing.length < connected.length && nextDeadline(room) <= now && !isOver(room, now))
+    if (missing.length < connected.length && nextDeadline(room) <= now)
       next = step(room, { kind: 'tick' }, now);
     next = step(next, { kind: 'lostMany', ids: missing.map((each) => each.id) }, now);
     if (!closing) log('members_vanished');
@@ -380,8 +383,8 @@ export class SeshRoom extends Server<Env> {
     frame: string | ArrayBuffer,
     receivedAt: number,
   ): Promise<void> {
-    const now = Date.now();
     if (!(await this.#checkAccess()) || connection.readyState !== WebSocket.OPEN) return;
+    const now = Date.now();
     const counted = countFrame(connection.state ?? newSeat(now), now);
     connection.setState(counted.seat);
     if (counted.over) {
@@ -403,11 +406,6 @@ export class SeshRoom extends Server<Env> {
       return;
     }
 
-    if (this.#room && isOver(this.#room, now)) {
-      await this.#close();
-      return;
-    }
-
     let answer: Answer;
     try {
       answer = await this.#handle(connection, read.request, now, receivedAt);
@@ -421,21 +419,38 @@ export class SeshRoom extends Server<Env> {
   async #handle(
     connection: Connection<Seat>,
     request: ClientRequest,
-    now: number,
+    checkedAt: number,
     receivedAt: number,
   ): Promise<Answer> {
-    const seat = connection.state ?? newSeat(now);
-    // Chat can keep a room awake for hours between alarms. Check players on
-    // existing traffic, leaving a final departure to settle all losses together.
-    if (request.op !== 'leave' && now >= this.#checkPlayersAt) await this.#missVanished();
-    await this.#tickIfDue(now, request.op === 'leave' ? seat.memberId : null);
+    const seat = connection.state ?? newSeat(checkedAt);
+    // Only a current player can defer loss detection to the final departure.
+    // A rejected leave from the lobby must not keep an idle room alive.
+    const departing =
+      request.op === 'leave' &&
+      seat.memberId &&
+      this.#room &&
+      member(this.#room, seat.memberId)?.goneSince === null
+        ? seat.memberId
+        : null;
+    // Recheck at the idle deadline even if a recent frame saw players online.
+    if (
+      !departing &&
+      (checkedAt >= this.#checkPlayersAt || (this.#room && checkedAt >= this.#room.closesAt))
+    )
+      await this.#missVanished();
+    const now = Date.now();
+    if (this.#room && isOver(this.#room, now)) {
+      await this.#close();
+      return refuse('J08');
+    }
+    await this.#tickIfDue(now, departing);
     const room = this.#room;
     const me = seat.memberId && room ? member(room, seat.memberId) : undefined;
 
     switch (request.op) {
       case 'create':
         return this.#create(connection, seat, request.args, now);
-      case 'watch':
+      case 'watch': {
         if (!room || request.args.code !== room.code) return refuse('J01');
         if (seat.memberId) return refuse('S03');
         if (this.#password && !(await this.#unlock(connection, request.args.password)))
@@ -448,7 +463,19 @@ export class SeshRoom extends Server<Env> {
           ...connection.state!,
           lobbyName: cleanName(request.args.name),
         });
-        return done(this.#view(room, this.#rev, now));
+        const { afterChat } = request.args;
+        // Send the newest cursor even on initial admission. A reconnect can
+        // then ask for only unseen retained messages, without replaying chat on
+        // every join. If a cursor has aged out, all retained lines are newer.
+        const index = this.#chat.findIndex((line) => line.id === afterChat);
+        return done({
+          ...this.#view(room, this.#rev, now),
+          chat: {
+            cursor: this.#chat.at(-1)?.id ?? null,
+            lines: afterChat === undefined ? [] : this.#chat.slice(index + 1),
+          },
+        });
+      }
       case 'join':
         return this.#join(connection, seat, request.args, now, receivedAt);
       case 'time':
@@ -716,6 +743,7 @@ export class SeshRoom extends Server<Env> {
 
   async #wake(): Promise<void> {
     const now = Date.now();
+    await this.#missVanished();
     if (this.#room && isOver(this.#room, now)) {
       await this.#close();
       return;
@@ -725,7 +753,6 @@ export class SeshRoom extends Server<Env> {
       if (awaitsAdmission(seat) && seat.admitBy <= now) connection.close(1008, 'N05');
     }
     // A delayed usage report must not stall an already due playback cue.
-    await this.#missVanished();
     await this.#tickIfDue(now);
     if (this.#room && this.#callSince !== null && this.#callSince + USAGE_REPORT_EVERY <= now) {
       await this.#adoptAllowance(await this.#reportCallUsage(this.#room, now));
@@ -751,22 +778,33 @@ export class SeshRoom extends Server<Env> {
   async #close(): Promise<void> {
     await this.#endCalls('room_closed');
     const room = this.#room;
-    if (room) {
-      await this.#reportCallUsage(room, Date.now());
-      this.#tell({ ev: 'closed' });
-    }
+    if (room) await this.#reportCallUsage(room, Date.now());
+    const retireAt = await nextRetirement(this.ctx.storage);
+    // A failed durable deletion must leave the room available for a retry.
+    // This also forgets which call sessions belonged to whom (call.ts).
+    await clearRoomKeepingRetirements(this.ctx.storage);
     this.#room = null;
     this.#password = null;
     this.#callSince = null;
     this.#chat = [];
     this.#callLiveness = new CallLiveness();
-    await this.ctx.storage.deleteAlarm();
-    this.#alarmAt = null;
-    // Also forgets which call sessions belonged to whom (call.ts).
-    await clearRoomKeepingRetirements(this.ctx.storage);
-    this.#retireAt = await nextRetirement(this.ctx.storage);
+    this.#retireAt = retireAt;
+    const frame = JSON.stringify({ ev: 'closed' } satisfies RoomEvent);
+    for (const connection of this.getConnections<Seat>()) {
+      const seat = connection.state;
+      const stillMember = !!seat?.memberId && !!room && !!member(room, seat.memberId);
+      try {
+        if (room && hearsRoom(seat, stillMember)) connection.send(frame);
+      } catch (error) {
+        log('room_close_notify_failed', { error: describeError(error) });
+      }
+      try {
+        connection.close(1001, 'J08');
+      } catch (error) {
+        log('room_close_socket_failed', { error: describeError(error) });
+      }
+    }
     await this.#planAlarm();
-    for (const connection of this.getConnections()) connection.close(1001, 'J08');
   }
 
   /**
@@ -800,14 +838,20 @@ export class SeshRoom extends Server<Env> {
     if (next === before) return;
     // Whoever is no longer in the room must stop hearing its call, however they
     // went: their call sessions are closed even if their page never says goodbye.
-    let retiring = extra;
-    for (const gone of before?.members ?? []) {
-      if (member(next, gone.id)) continue;
-      retiring = {
-        ...(await memberRetirements(this.ctx.storage, gone.id, Date.now())),
-        ...retiring,
-      };
-    }
+    const gone =
+      before && before.members !== next.members
+        ? before.members.filter((each) => !member(next, each.id))
+        : null;
+    const retiring = gone?.length
+      ? {
+          ...(await memberRetirements(
+            this.ctx.storage,
+            new Set(gone.map(({ id }) => id)),
+            Date.now(),
+          )),
+          ...extra,
+        }
+      : extra;
     const usage = await this.#store(next, undefined, retiring);
     try {
       if (retiring !== extra) this.#retireAt = await nextRetirement(this.ctx.storage);

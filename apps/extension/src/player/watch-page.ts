@@ -67,13 +67,15 @@ export function runWatchPage(
   // itself; only a player that was in the sesh can hold everyone by buffering.
   let syncedFor: string | null = null;
   let lastClock: number | null = null;
+  // A viewer coming out of an ad can still be waiting for their first frame.
+  let adFor: string | null = null;
 
   const pageMedia = (): string | null => site.mediaIn(new URL(location.href));
 
   /** The video, when it is showing the page's media and can be trusted. */
   function ready(): HTMLVideoElement | null {
     const media = pageMedia();
-    if (!video || media === null || service.stopped?.()) return null;
+    if (!video?.isConnected || media === null || service.stopped?.()) return null;
     // A service with its own identity gate must not also wait indefinitely for
     // a generic metadata event it may have missed. Netflix retains that gate.
     if (service.ready ? !service.ready(video) : loadedFor !== media || service.ad?.()) return null;
@@ -99,6 +101,10 @@ export function runWatchPage(
     service.controls(() => video),
     {
       intent: (intent) => {
+        // CSS can switch between mounted players without a child mutation.
+        const reporting = video;
+        bind();
+        if (video !== reporting) return;
         const state = read();
         if (state && state.mediaId === follow?.line.mediaId)
           void sendMessage('player:intent', {
@@ -168,6 +174,10 @@ export function runWatchPage(
   }
 
   function onPlayerEvent(event: Event): void {
+    // A provider can insert a replacement before removing the old video.
+    // Its queued pause must not become a room command before the next frame.
+    if (frame !== null || !video?.isConnected) bind();
+    if (!video?.isConnected || event.currentTarget !== video) return;
     switch (event.type) {
       case 'loadstart':
       case 'emptied':
@@ -210,7 +220,10 @@ export function runWatchPage(
   });
   observer.observe(document.documentElement, { childList: true, subtree: true });
   const moved = (): void => {
-    if (pageMedia() !== loadedFor) loadedFor = null;
+    // Browsing can leave the same movie loaded in a miniplayer. A new
+    // title, a new element or a load event still invalidates that identity.
+    const media = pageMedia();
+    if (media !== null && media !== loadedFor) loadedFor = null;
     arrivedAt = null;
     bind();
     void sendMessage('page:loaded', undefined).catch(() => undefined);
@@ -255,6 +268,11 @@ export function runWatchPage(
     onMessage('sync:follow', ({ data }) => {
       // The same tab can now be showing a different streaming service.
       if (data.service !== undefined && data.service !== service.id) return;
+      // A native title change can leave the ad marker continuously visible.
+      const media = data.line.mediaId;
+      if (adFor !== null && media !== adFor && pageMedia() === media && service.ad?.()) {
+        adFor = media;
+      }
       bind();
       follow = data;
       holdPort();
@@ -267,6 +285,7 @@ export function runWatchPage(
       follow = null;
       arrivedAt = null;
       syncedFor = null;
+      adFor = null;
       dropPort();
       sync.stop();
     }),
@@ -284,24 +303,33 @@ export function runWatchPage(
       return read();
     }),
   );
+  const waitingOnRoomMedia = (): boolean => {
+    if (!follow || (syncedFor === null && adFor === null)) return false;
+    const media = pageMedia();
+    return (
+      media !== null && media === follow.line.mediaId && (media === syncedFor || media === adFor)
+    );
+  };
   ctx.onInvalidated(
     watchWaits({
-      video: () => (follow && syncedFor !== null && syncedFor === pageMedia() ? ready() : null),
+      video: () => (waitingOnRoomMedia() ? ready() : null),
       hidden,
-      ad: () => follow !== null && (service.ad?.() ?? false),
+      ad: () => follow !== null && pageMedia() !== null && (service.ad?.() ?? false),
       seeking: () => sync.seeking,
       loading: () =>
-        syncedFor !== null &&
-        syncedFor === pageMedia() &&
+        waitingOnRoomMedia() &&
         loadingShow({
           following: follow !== null,
           watchPage: pageMedia() !== null,
-          video: video !== null,
+          video: !!video?.isConnected,
           stopped: service.stopped?.() ?? false,
           ready: ready() !== null,
+          afterAd: follow?.line.mediaId === adFor,
         }),
       report: (wait) => {
-        void sendMessage('player:wait', wait).catch(() => undefined);
+        if (wait === 'ad') adFor = pageMedia();
+        if (wait === null) adFor = null;
+        return sendMessage('player:wait', wait);
       },
     }),
   );

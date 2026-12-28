@@ -113,6 +113,8 @@ const opSchema = z.discriminatedUnion('op', [
       code: codeSchema,
       name: nameSchema,
       password: sessionPasswordSchema.optional(),
+      // Omit on initial admission, or send the last seen line when reconnecting.
+      afterChat: z.string().min(1).max(128).nullable().optional(),
     }),
   }),
   z.object({
@@ -154,6 +156,7 @@ const opSchema = z.discriminatedUnion('op', [
       pressId: z.string().uuid().optional(),
       afterSeq: z.number().int().nonnegative().optional(),
       replaySeq: z.number().int().nonnegative().optional(),
+      replayControlSeq: z.number().int().nonnegative().optional(),
       source: z
         .object({ code: codeSchema, mediaId: mediaSchema, since: z.number().int().nonnegative() })
         .optional(),
@@ -258,6 +261,7 @@ export const roomViewSchema = z.object({
   service: serviceIdSchema,
   createdAt: z.number(),
   control: controlSchema,
+  controlSeq: z.number().int().nonnegative().optional(),
   hostId: z.string().nullable(),
   passwordProtected: z.boolean().optional(),
   // Call video is off until there's room for it again; voice keeps going.
@@ -312,7 +316,9 @@ export type Joined = z.output<typeof joinedSchema>;
 /** What each op answers with when it succeeds. */
 export const REPLIES = {
   create: roomViewSchema,
-  watch: roomViewSchema,
+  watch: roomViewSchema.extend({
+    chat: z.object({ cursor: z.string().nullable(), lines: z.array(chatLineSchema) }).optional(),
+  }),
   join: joinedSchema,
   profile: roomViewSchema,
   leave: z.null(),

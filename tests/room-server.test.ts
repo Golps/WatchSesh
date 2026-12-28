@@ -4,11 +4,13 @@ import {
   CUE_LIMIT,
   DROP_OUT_AFTER,
   LIFETIME,
+  OPEN_FOR,
   PLAYER_LIMIT,
   RECONNECT_GRACE,
   WAIT_LIMIT,
   openRoom,
   step,
+  type ChatLine,
   type Room,
   type RoomView,
 } from '../packages/shared/src/index';
@@ -195,6 +197,46 @@ test('a website viewer who reconnects takes over from their own dead connection'
   }
   assert.equal(last.viewer.closed, null);
   assert.equal(other.viewer.closed, null);
+});
+
+test('lobby admission anchors chat and rewatch returns only the missed lines', async () => {
+  const { server, sockets, socket, stored } = await roomWith({ now: allowed });
+  const watch = async (afterChat?: string | null) => {
+    const viewer = new FakeSocket(newSeat(Date.now()), 'viewer');
+    sockets.push(viewer);
+    const response = await send(server, viewer, 'watch', {
+      code: 'QA234DEFGH',
+      name: 'Viewer',
+      afterChat,
+    });
+    assert.equal(response?.['ok'], true);
+    return {
+      viewer,
+      chat: (response!['value'] as { chat?: { cursor: string | null; lines: ChatLine[] } }).chat,
+    };
+  };
+  await send(server, socket, 'chat', { text: 'before admission' });
+  const prior = (stored.get('chat') as ChatLine[])[0]!;
+  const initial = await watch();
+  assert.deepEqual(initial.chat, { cursor: prior.id, lines: [] });
+  initial.viewer.close(1006, '');
+  await send(server, socket, 'chat', { text: 'first missed' });
+  await send(server, socket, 'chat', { text: 'second missed' });
+  const recent = stored.get('chat') as ChatLine[];
+  const resumed = await watch(prior.id);
+  assert.deepEqual(resumed.chat, { cursor: recent.at(-1)!.id, lines: recent.slice(1) });
+  assert.deepEqual((await watch(resumed.chat?.cursor)).chat, {
+    cursor: recent.at(-1)!.id,
+    lines: [],
+  });
+  // Fill the retained window while this guest is disconnected.
+  for (let index = 0; index <= 50; index++)
+    assert.equal((await send(server, socket, 'chat', { text: String(index) }))?.['ok'], true);
+  const retained = stored.get('chat') as ChatLine[];
+  assert.equal(retained.length, 50);
+  assert.equal(retained[0]?.text, '1');
+  for (const cursor of [prior.id, null])
+    assert.deepEqual((await watch(cursor)).chat, { cursor: retained.at(-1)!.id, lines: retained });
 });
 
 test('a full room reserves the tenth seat and keeps all ten players on one clock', async (t) => {
@@ -857,6 +899,74 @@ for (const first of ['close', 'lobby frame'] as const) {
   });
 }
 
+for (const live of [true, false]) {
+  for (const first of ['join', 'alarm'] as const) {
+    test(`idle expiry checks for a live player (${first} first, live=${live})`, async (t) => {
+      t.mock.timers.enable({ apis: ['Date'], now: 100_000 });
+      const stored = new Map<string, unknown>();
+      const { server, host, peer, sockets, room } = await playbackRoom(stored);
+      // Both players go silent just long enough to time out at the idle deadline.
+      t.mock.timers.tick(OPEN_FOR.idle - SILENT_AFTER - 1);
+      host.answeredAt = peer.answeredAt = Date.now();
+      t.mock.timers.tick(SILENT_AFTER - 1);
+      const guest = new FakeSocket(newSeat(Date.now()), 'guest');
+      sockets.push(guest);
+      await server.onConnect(guest as never);
+      // The clock check wakes the room immediately before the players go silent.
+      await send(server, guest, 'time');
+      assert.equal(peer.closed, null);
+      t.mock.timers.tick(2);
+      if (live) host.answeredAt = Date.now();
+      if (first === 'alarm') await server.onAlarm();
+      if (!guest.closed) await send(server, guest, 'join', { code: 'QA234DEFGH', name: 'Guest' });
+      if (first === 'join') await server.onAlarm();
+      if (live) {
+        assert.equal(host.closed, null);
+        assert.ok(guest.state.memberId);
+        assert.ok(room().closesAt > Date.now());
+      } else {
+        assert.equal(guest.closed, 'J08');
+        assert.equal(guest.state.memberId, null);
+        assert.equal(stored.has('sesh'), false);
+      }
+    });
+  }
+}
+
+test('an unjoined socket cannot extend an idle room by asking to leave', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: 100_000 });
+  const { server, socket, sockets, stored } = await roomWith({ now: allowed });
+  socket.answeredAt = Date.now();
+  t.mock.timers.tick(OPEN_FOR.idle);
+  const guest = new FakeSocket(newSeat(Date.now()), 'guest');
+  sockets.push(guest);
+  await server.onConnect(guest as never);
+  await send(server, guest, 'leave');
+  assert.equal(guest.closed, 'J08');
+  assert.equal(stored.has('sesh'), false);
+});
+
+for (const op of ['join', 'leave'] as const) {
+  test(`a ${op} cannot outlive the room while checking access`, async (t) => {
+    t.mock.timers.enable({ apis: ['Date'], now: 100_000 });
+    const slow: Inspect = async () => {
+      t.mock.timers.tick(200);
+      return allowed();
+    };
+    const { server, socket, sockets, stored } = await roomWith({ now: slow });
+    t.mock.timers.tick(LIFETIME - 100);
+    if (op === 'join') {
+      const guest = new FakeSocket(newSeat(Date.now()), 'guest');
+      sockets.push(guest);
+      await server.onConnect(guest as never);
+      await send(server, guest, op, { code: 'QA234DEFGH', name: 'Guest' });
+      assert.equal(guest.state.memberId, null);
+    } else await send(server, socket, op);
+    assert.equal(socket.closed, 'J08');
+    assert.equal(stored.has('sesh'), false);
+  });
+}
+
 for (const event of ['close', 'restart'] as const) {
   test(`a ${event} at the room lifetime cannot start a due seek`, async (t) => {
     t.mock.timers.enable({ apis: ['Date'], now: 100_000 });
@@ -865,12 +975,19 @@ for (const event of ['close', 'restart'] as const) {
     // Keep both viewers active through the idle deadline.
     t.mock.timers.tick(LIFETIME - CUE_LIMIT.seek);
     await press(host, true, 90);
+    // Losing the last unready player would normally release the cue.
+    assert.ok((await send(server, host, 'ready', { seq: room().timeline.seq }))?.['ok']);
     assert.equal(room().timeline.hold, true);
     t.mock.timers.tick(CUE_LIMIT.seek);
     peer.readyState = 3;
     if (event === 'close') await server.onClose(peer as never);
-    const active = event === 'restart' ? await roomWith({ now: allowed }, stored) : { server };
+    const active =
+      event === 'restart' ? await roomWith({ now: allowed }, stored) : { server, socket: host };
     assert.equal(room().timeline.rate, 0);
+    assert.equal(
+      active.socket.sent.some((frame) => frame['ev'] === 'timeline'),
+      false,
+    );
     await active.server.onAlarm();
     assert.equal(stored.has('sesh'), false);
   });

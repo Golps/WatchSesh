@@ -18,6 +18,8 @@ import {
 // browser still calls open. After a phone is unlocked or changes network, it can
 // take minutes to notice.
 const ANSWER_WITHIN = 5_000;
+// Each new connection counts against the network's connection limit.
+const REWATCH_TRIES = 5;
 
 // PartySocket 1.2.0 clones its synthetic handshake failure in browsers as
 // new SocketCloseEvent('close', inner). Native close events stay flat.
@@ -38,11 +40,13 @@ export class RoomClient {
   readonly #socket: PartySocket;
   readonly #requests: Requests;
   #admitted = false;
+  #rewatchFailures = 0;
   #generation = 0;
   #closed = false;
   #endReason: ErrorCode | null = null;
   readonly #opening = new Set<(error?: WatchSeshError) => void>();
   #room: RoomView | null = null;
+  #chatCursor: string | null | undefined;
   #password: string | undefined;
   #unanswered: ReturnType<typeof setTimeout> | undefined;
 
@@ -72,24 +76,30 @@ export class RoomClient {
       else if (frame.ev === 'room') this.#show(frame.room);
       else if (frame.ev === 'timeline' && this.#room)
         this.#show({ ...this.#room, rev: frame.rev, timeline: frame.timeline });
-      else if (frame.ev === 'chat') callbacks.chat(frame.line);
+      else if (frame.ev === 'chat') this.#showChat(frame.line);
       else if (frame.ev === 'closed') this.#end('J08');
     });
     this.#socket.addEventListener('close', (event: CloseEvent) => {
       this.#heard();
       this.#generation++;
-      this.#requests.failAll('N02');
       if (this.#closed) return;
-      // Refusals close with a short code as the reason; anything else reconnects.
-      if (event.code >= 1008 && isErrorCode(event.reason)) this.#end(event.reason);
-      else callbacks.status('reconnecting');
+      // PartySocket already reconnects on a close. A sleeping page may have
+      // missed the watch deadline, or the server may have throttled the socket.
+      if (event.code >= 1008 && isErrorCode(event.reason) && !this.#retryWatch(event.reason))
+        return this.#end(event.reason);
+      this.#requests.failAll('N02');
+      callbacks.status('reconnecting');
     });
     this.#socket.addEventListener('open', () => {
       if (!this.#admitted || this.#closed) return;
       const generation = this.#generation;
       void this.#watch().catch((error: unknown) => {
         // A second drop cancels the pending watch. The next open owns recovery.
-        if (!this.#closed && generation === this.#generation) this.#fail(error);
+        if (this.#closed || generation !== this.#generation) return;
+        const reason = error instanceof WatchSeshError ? error.code : 'S01';
+        // An unanswered watch can leave the socket looking open indefinitely.
+        if (this.#retryWatch(reason)) this.#socket.reconnect();
+        else this.#end(reason);
       });
     });
   }
@@ -99,6 +109,7 @@ export class RoomClient {
     this.#password = password;
     await this.#opened();
     if (!create) return this.#watch();
+    this.#chatCursor = null; // A newly created room has no earlier messages.
     this.#show(await this.#ask('create', { ...create, name: this.name }));
     this.#admitted = true;
     this.callbacks.status('live');
@@ -126,23 +137,35 @@ export class RoomClient {
     if (this.#closed) return;
     this.#closed = true;
     this.#heard();
-    for (const finish of this.#opening) finish(new WatchSeshError(this.#endReason ?? 'N02'));
+    const reason = this.#endReason ?? 'N02';
+    for (const finish of this.#opening) finish(new WatchSeshError(reason));
+    this.#requests.failAll(this.#admitted ? 'N02' : reason);
     this.#socket.close();
-    this.#requests.failAll('N02');
   }
 
   async #watch(): Promise<void> {
     const generation = this.#generation;
-    const room = await this.#ask('watch', {
+    const { chat, ...room } = await this.#ask('watch', {
       code: this.code,
       name: this.name,
       ...(this.#password ? { password: this.#password } : {}),
+      ...(this.#chatCursor !== undefined ? { afterChat: this.#chatCursor } : {}),
     });
     if (this.#closed || generation !== this.#generation)
       throw new WatchSeshError(this.#endReason ?? 'N02');
+    this.#rewatchFailures = 0;
     this.#admitted = true;
     this.#show(room);
+    if (chat) {
+      for (const line of chat.lines) this.#showChat(line);
+      this.#chatCursor = chat.cursor;
+    }
     this.callbacks.status('live');
+  }
+
+  #showChat(line: ChatLine): void {
+    this.#chatCursor = line.id;
+    this.callbacks.chat(line);
   }
 
   #show(room: RoomView): void {
@@ -154,15 +177,19 @@ export class RoomClient {
   #end(code: ErrorCode): void {
     this.#endReason = code;
     this.close();
-    this.callbacks.ended(code);
+    // Before admission start() reports the refusal. Showing the ended screen
+    // as well would clear the invite before its form can display the error.
+    if (this.#admitted) this.callbacks.ended(code);
   }
 
-  #fail(error: unknown): void {
-    this.#end(error instanceof WatchSeshError ? error.code : 'S01');
+  #retryWatch(code: ErrorCode): boolean {
+    if (!this.#admitted || (code !== 'N05' && code !== 'N06')) return false;
+    return ++this.#rewatchFailures < REWATCH_TRIES;
   }
 
   async #ask<Name extends OpName>(op: Name, args: ArgsOf<Name>): Promise<ReplyOf<Name>> {
-    if (this.#closed || this.#socket.readyState !== WebSocket.OPEN) throw new WatchSeshError('N04');
+    if (this.#closed || this.#socket.readyState !== WebSocket.OPEN)
+      throw new WatchSeshError(this.#endReason ?? 'N04');
     const outcome = await this.#requests.send(op, args);
     if (!outcome.ok) throw new WatchSeshError(outcome.code);
     return outcome.value;

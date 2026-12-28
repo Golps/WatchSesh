@@ -179,7 +179,7 @@ export class PlayerSync {
       id: string;
       playing: boolean;
       latest: boolean;
-      cancelStart: boolean;
+      guardedPause: boolean;
       explicitPause?: boolean;
     };
   } | null = null;
@@ -293,7 +293,7 @@ export class PlayerSync {
     // The receipt can beat the provider applying Pause. Consume a queued
     // Play from the still-running decoder until that pause lands.
     if (
-      pending?.press?.cancelStart &&
+      pending?.press?.guardedPause &&
       next.line.pressId === pending.press.id &&
       this.#asked?.playing === false &&
       this.video()?.paused === false
@@ -369,20 +369,24 @@ export class PlayerSync {
     if (video.playbackRate !== this.#lastObservedRate || retryNormal) this.#writeRate(video);
   }
 
-  /** An explicit Pause can cancel a scheduled start even when the decoder is already paused. */
+  /** An explicit Pause can cancel a start or pause the room during a corrective seek. */
   userPause(): void {
     const follow = this.#follow;
     const now = Date.now();
-    if (
-      !follow?.mayControl ||
-      this.#unavailable ||
-      this.#seekingSince !== null ||
-      this.#viewerSeekUntil > now ||
-      this.hidden()
-    )
+    if (!follow?.mayControl || this.#unavailable || this.#viewerSeekUntil > now || this.hidden()) {
       return;
+    }
     const video = this.video();
-    if (!video || video.seeking) return;
+    if (!video) return;
+    if (this.#seekingSince !== null || video.seeking) {
+      // The local clock may still be on either side of the correction.
+      // Use the running room's position and refuse a stale playback line.
+      const running = targetAt(follow.line, now + follow.offset).playing;
+      if (this.#seekingSince !== null && !this.#awaiting && running) {
+        this.#sendPress(follow, video, { replaySeq: follow.line.seq });
+      }
+      return;
+    }
     // The gesture can precede both the Play receipt and the native pause event.
     const press = this.#awaiting?.press;
     if (press?.playing) {
@@ -411,7 +415,8 @@ export class PlayerSync {
   // changing the room's play intention. What the viewer asked for last wins,
   // even if the room has yet to answer.
   #meansToPlay(video: VideoState): boolean {
-    if (this.#awaiting) return this.#awaiting.seek?.playing ?? !video.paused;
+    const pending = this.#awaiting;
+    if (pending) return pending.seek?.playing ?? pending.press?.latest ?? !video.paused;
     const line = this.#follow?.line;
     return !video.paused || !!line?.hold || line?.rate === 1;
   }
@@ -575,7 +580,7 @@ export class PlayerSync {
     }
     // While cancelling a scheduled start, even an early Play from the
     // provider looks like a reversal. Wait for the receipt or the start.
-    const cancelling = this.#awaiting?.press?.cancelStart;
+    const cancelling = this.#awaiting?.press?.guardedPause;
     if (event === 'play' && cancelling && waitsForStart(follow.line, now)) return;
     let changed: boolean;
     if (event === 'seeked') changed = jumped;
@@ -633,18 +638,18 @@ export class PlayerSync {
     video: VideoState,
     guard?: { afterSeq: number } | { replaySeq: number },
   ): void {
-    // Cancel the exact scheduled start at its target, never an early or stale decoder position.
-    const cancelStart = !!guard && 'replaySeq' in guard;
-    const playing = !cancelStart && !video.paused;
+    // A guarded Pause uses the shared clock. The decoder may be early or positioning.
+    const guardedPause = !!guard && 'replaySeq' in guard;
+    const playing = !guardedPause && !video.paused;
     const now = Date.now();
     const id = crypto.randomUUID();
     this.#awaiting = {
       seq: follow.line.seq,
       since: now,
-      press: { id, playing, latest: playing, cancelStart },
+      press: { id, playing, latest: playing, guardedPause },
     };
     this.hooks.intent({
-      pos: cancelStart ? follow.line.pos : video.currentTime,
+      pos: guardedPause ? targetAt(follow.line, now + follow.offset).pos : video.currentTime,
       playing,
       rolling: playing,
       at: now + follow.offset,

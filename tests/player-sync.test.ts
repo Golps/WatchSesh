@@ -504,3 +504,118 @@ test('explicit Pause does not override control, seeks, holds or normal playback'
   assert.equal(p.intents[0]!.replaySeq, undefined);
   p.sync.stop();
 });
+
+test('an explicit Pause during a slow correction uses the running room clock', (t) => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: 1_000 });
+  const causes = ['automatic', 'explicit', 'provider paused', 'replacement', 'rejoin', 'new line'];
+  for (const cause of causes) {
+    let room = openRoom(
+      'QA234DEFGH',
+      {
+        service: 'netflix',
+        mediaId: '81234567',
+        title: '',
+        pos: 90,
+        playing: true,
+        control: 'everyone',
+      },
+      Date.now(),
+    );
+    for (const id of ['viewer', 'peer'])
+      room = step(room, { kind: 'join', id, name: id, key: id }, Date.now());
+    const intents: Parameters<SyncHooks['intent']>[0][] = [];
+    let video: VideoState = {
+      paused: false,
+      currentTime: 70,
+      seeking: false,
+      muted: false,
+      volume: 1,
+    };
+    let available = true;
+    let reached = 0;
+    const sync = new PlayerSync(
+      () => (available ? video : null),
+      {
+        play() {
+          video.paused = false;
+        },
+        pause() {
+          video.paused = true;
+        },
+        seek(pos) {
+          reached = pos;
+          video.seeking = true;
+        },
+        setRate() {},
+      },
+      { ready() {}, intent: (wish) => intents.push(wish) },
+      () => false,
+    );
+    const follow = () =>
+      sync.follow({
+        line: room.timeline,
+        source: playbackSource(room),
+        offset: 0,
+        mayControl: true,
+        alone: false,
+      });
+    follow();
+    assert.equal(video.seeking, true);
+    t.mock.timers.tick(5_250);
+    sync.tick();
+    const seq = room.timeline.seq;
+    const pos = 95.25;
+    if (cause === 'provider paused') {
+      video.paused = true;
+      sync.noticed('pause');
+      assert.deepEqual(intents, [], 'the provider pause itself is not a viewer action');
+    }
+    if (cause !== 'automatic') sync.userPause();
+    video.paused = true;
+    sync.noticed('pause');
+
+    if (cause === 'automatic') assert.deepEqual(intents, []);
+    else {
+      assert.equal(intents.length, 1, cause);
+      const { pos: target, playing, replaySeq } = intents[0]!;
+      assert.deepEqual([target, playing, replaySeq], [pos, false, seq]);
+      if (cause === 'new line') {
+        const intent = { ...intents[0]!, mediaId: room.timeline.mediaId, pos: 120 };
+        delete intent.replaySeq;
+        room = step(room, { kind: 'intent', id: 'peer', intent }, Date.now());
+      }
+      const intent = { ...intents[0]!, mediaId: room.timeline.mediaId };
+      const before = room;
+      room = step(room, { kind: 'intent', id: 'viewer', intent }, Date.now());
+      if (cause === 'new line') assert.equal(room, before, 'a newer pause from a peer wins');
+      assert.equal(room.timeline.rate, 0, cause);
+      assert.equal(room.timeline.pos, cause === 'new line' ? 120 : pos, cause);
+      follow();
+    }
+    if (cause === 'rejoin') {
+      available = false;
+      sync.tick();
+      t.mock.timers.tick(750);
+      follow(); // The socket sends the accepted pause again after reconnecting.
+      available = true;
+    } else t.mock.timers.tick(750);
+    if (cause === 'replacement') {
+      video = { ...video, paused: false, seeking: false, currentTime: 0 };
+      sync.decoderChanged();
+      sync.tick();
+    }
+    video.seeking = false;
+    video.currentTime = reached; // Late completion of the original or replacement seek.
+    sync.noticed('seeked');
+    if (video.seeking) {
+      video.seeking = false;
+      video.currentTime = reached;
+      sync.noticed('seeked');
+    }
+    sync.tick();
+    assert.equal(intents.length, cause === 'automatic' ? 0 : 1, cause);
+    assert.equal(video.paused, cause !== 'automatic', cause);
+    if (cause !== 'automatic') assert.equal(video.currentTime, room.timeline.pos, cause);
+    sync.stop();
+  }
+});

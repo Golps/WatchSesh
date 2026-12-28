@@ -1,4 +1,4 @@
-import { hostItem } from '../storage/host';
+import { hostItem, hostRevision } from '../storage/host';
 import type { ErrorCode, RoomView, ServiceId } from '@watchsesh/shared';
 
 /** This browser's place in a sesh: what it rejoins with after a drop. */
@@ -59,7 +59,12 @@ let writes = Promise.resolve();
 
 /** Applies `change` to the stored state; changes run one at a time, in call order. */
 export function updateSesh(change: (state: SeshState) => SeshState): Promise<void> {
-  const write = async () => seshState.setValue(change(await seshState.getValue()));
+  const revision = hostRevision();
+  const write = async () => {
+    if (revision !== hostRevision()) return;
+    const state = await seshState.getValue();
+    if (revision === hostRevision()) await seshState.setValue(change(state));
+  };
   const next = writes.then(write, write);
   writes = next.catch(() => undefined);
   return next;
