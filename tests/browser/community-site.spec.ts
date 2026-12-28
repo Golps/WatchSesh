@@ -1,4 +1,4 @@
-import { expect, test, type Locator } from '@playwright/test';
+import { expect, test, type Locator, type Page } from '@playwright/test';
 import { DROP_OUT_AFTER, openRoom, step, viewOf } from '../../packages/shared/src/room';
 import { KEEPALIVE, type RoomView } from '../../packages/shared/src/wire';
 
@@ -1076,7 +1076,7 @@ test('host-only lobby controls follow the paired video tab and handle a change o
   await expect(toggle).toBeEnabled();
 });
 
-test('leaving a lobby also leaves a video that is still joining', async ({ page }) => {
+async function leaveDuringVideoJoin(page: Page, loseReply = false): Promise<void> {
   const code = 'ABC234DEFG';
   const room = openRoom(
     code,
@@ -1098,9 +1098,10 @@ test('leaving a lobby also leaves a video that is still joining', async ({ page 
         socket.send(JSON.stringify({ re: id, ok: true, value: viewOf(room, 1, 0) }));
     });
   });
+  if (loseReply) await page.clock.install();
   await page.goto('/join#room=' + code);
   await page.locator('#member-name').fill('Viewer');
-  await page.evaluate(() => {
+  await page.evaluate((simulateLoss) => {
     const root = document.documentElement;
     let seat: string | null = null;
     window.addEventListener('message', async (event) => {
@@ -1108,15 +1109,21 @@ test('leaving a lobby also leaves a video that is still joining', async ({ page 
       if (document.body.dataset['view'] !== 'room') return;
       const { command, id } = event.data;
       if (command.do === 'join') {
+        root.dataset['joiningVideo'] = command.tab;
+        if (simulateLoss) {
+          seat = command.code;
+          return;
+        }
         const waiting = new Promise<void>((resolve) => {
           window.addEventListener('fixture:finish-join', () => resolve(), { once: true });
         });
-        root.dataset['joiningVideo'] = command.tab;
         await waiting;
         seat = command.code;
       } else if (command.do === 'leave' && command.code === seat) {
         root.dataset['leftVideo'] = command.code;
         seat = null;
+      } else if (command.do === 'status' && simulateLoss && seat) {
+        return;
       }
       const status = {
         code: seat,
@@ -1131,19 +1138,32 @@ test('leaving a lobby also leaves a video that is still joining', async ({ page 
         location.origin,
       );
     });
-  });
+  }, loseReply);
 
   await page.locator('#submit-room').click();
   const connection = page.locator('#connect-panel');
   await expect(connection).toHaveAttribute('data-state', 'found', { timeout: 15000 });
   await page.locator('#connect-video').click();
   await expect(page.locator('html')).toHaveAttribute('data-joining-video', 'new');
+  if (loseReply) {
+    await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+    await expect(connection).toHaveAttribute('data-state', 'missing');
+  }
   const leave = page.locator('#leave');
   await leave.click();
   await expect(leave).toHaveText('Leaving…');
-  await page.evaluate(() => window.dispatchEvent(new Event('fixture:finish-join')));
+  if (loseReply) await page.clock.fastForward(15000);
+  else await page.evaluate(() => window.dispatchEvent(new Event('fixture:finish-join')));
   await expect(page.locator('html')).toHaveAttribute('data-left-video', code);
   await expect(page.locator('#room')).toBeHidden();
+}
+
+test('leaving a lobby also leaves a video that is still joining', ({ page }) => {
+  return leaveDuringVideoJoin(page);
+});
+
+test('leaving cleans up a lost video join reply after extension status is lost', ({ page }) => {
+  return leaveDuringVideoJoin(page, true);
 });
 
 test('a wide mobile invite leads to chat and keeps playback on desktop', async ({ page }) => {
