@@ -25,6 +25,7 @@ const allowed: Inspect = async () => ({
   mode: 'private',
   callsEnabled: true,
 });
+const chatOnly: Inspect = async () => ({ mode: 'private', callsEnabled: false });
 
 let nextId = 0;
 const send = async (
@@ -36,6 +37,69 @@ const send = async (
   await server.onMessage(socket as never, JSON.stringify({ id: ++nextId, op, args }));
   return socket.sent.at(-1);
 };
+
+test('a site without a call provider scans for leftover sessions once per wake', async (t) => {
+  const inspect = { now: chatOnly };
+  const first = await roomWith(inspect);
+  await first.ask();
+  await first.settleAccess();
+  // A new object restores the disabled policy and must still check for old sessions.
+  const { server, socket, storage } = await roomWith(inspect, first.stored);
+  const list = t.mock.method(storage, 'list');
+  const frame = async (op: string, args?: unknown) =>
+    assert.equal((await send(server, socket, op, args))?.['ok'], true);
+  for (let i = 0; i < 10; i++) {
+    await frame('time');
+    await frame('chat', { text: 'Hello' });
+    await frame('intent', { mediaId: '1', pos: i, playing: true, rolling: false, at: Date.now() });
+    await frame('wait', { wait: 'buffering' });
+    await frame('wait', { wait: null });
+    await frame('measure', { roundTrip: 80 });
+    await frame('ready', { seq: i + 1 });
+  }
+  assert.deepEqual(
+    list.mock.calls.map((call) => call.arguments[0]?.prefix),
+    ['call-session:', 'retired-call:'],
+  );
+});
+
+test('a failed sweep retries, and re-disabling calls catches unadvertised sessions', async () => {
+  const inspect = { now: chatOnly };
+  const first = await roomWith(inspect);
+  await first.ask();
+  await first.settleAccess();
+  first.stored.set('call-session:old', 'sam');
+  const { ask, stored, storage, tellChanged, settleAccess } = await roomWith(inspect, first.stored);
+  const put = storage.put;
+  storage.put = async () => {
+    throw new Error('storage unavailable');
+  };
+  await assert.rejects(ask(), /storage unavailable/);
+  storage.put = put;
+  await ask();
+  assert.ok(stored.has('retired-call:old'));
+
+  inspect.now = allowed;
+  await tellChanged();
+  await settleAccess();
+  stored.set('call-session:new', 'sam');
+  inspect.now = chatOnly;
+  await tellChanged();
+  await settleAccess();
+  assert.ok(stored.has('retired-call:new'));
+});
+
+test('a configured provider can finish allocating a session after calls are disabled', async () => {
+  const { ask, stored, settleAccess } = await roomWith({ now: chatOnly }, new Map(), {
+    REALTIME_SFU_APP_ID: 'app',
+    REALTIME_SFU_APP_TOKEN: 'token',
+  });
+  await ask();
+  await settleAccess();
+  stored.set('call-session:late', 'sam');
+  await ask();
+  assert.ok(stored.has('retired-call:late'));
+});
 
 test('whoever leaves the room has their call sessions closed, even without a goodbye', async () => {
   const { server, socket, stored } = await roomWith({ now: allowed });

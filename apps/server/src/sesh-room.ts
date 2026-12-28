@@ -140,6 +140,7 @@ export class SeshRoom extends Server<Env> {
   // False until the control plane has answered once since this object woke.
   #policyKnown = false;
   #policyUntil = 0;
+  #checkedDisabledCalls = false;
   #accessRefresh: Promise<void> | null = null;
   // Access changed while an older question was still out; ask again when it lands.
   #accessAskAgain = false;
@@ -976,7 +977,17 @@ export class SeshRoom extends Server<Env> {
       await this.#close();
       return null;
     }
-    if (!this.#policy.callsEnabled) await this.#endCalls('service');
+    // Always check for leftover sessions on wake or after disabling calls.
+    // Only a configured SFU can finish allocating a session after that check.
+    if (this.#policy.callsEnabled) this.#checkedDisabledCalls = false;
+    else if (
+      !this.#checkedDisabledCalls ||
+      (this.env.REALTIME_SFU_APP_ID && this.env.REALTIME_SFU_APP_TOKEN) ||
+      this.#room?.members.some((each) => each.call)
+    ) {
+      await this.#endCalls('service');
+      this.#checkedDisabledCalls = true;
+    }
     return this.#policy;
   }
 
