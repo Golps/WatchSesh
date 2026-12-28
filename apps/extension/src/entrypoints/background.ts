@@ -148,7 +148,23 @@ function listenToWatchPages(sesh: Sesh): void {
     if (await fromSeshTab(sender.tab?.id)) await sesh.arrived(data);
   });
   onMessage('player:wait', async ({ data, sender }) => {
-    if (await fromSeshTab(sender.tab?.id)) await sesh.wait(data);
+    const sourceTab = sender.tab?.id;
+    if (sourceTab === undefined) return;
+    const { tabId, room } = await readSesh();
+    if (tabId !== sourceTab || !room) return;
+    // The previous document can still answer while its tab is navigating.
+    // Let the watch page retry when the browser cannot read the tab.
+    const tab = await browser.tabs.get(sourceTab);
+    const current = servicePage(tab.pendingUrl || tab.url);
+    if (current?.service.id !== room.service) {
+      if (data !== null) return;
+    } else {
+      const reporting = servicePage(sender.url ?? sender.tab?.url ?? tab.url);
+      if (reporting?.service.id !== room.service || reporting.mediaId !== current.mediaId) {
+        return;
+      }
+    }
+    await sesh.wait(data);
   });
   onMessage('player:ready', async ({ data, sender }) => {
     if (await fromSeshTab(sender.tab?.id)) await sesh.ready(data);
