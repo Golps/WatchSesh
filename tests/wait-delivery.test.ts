@@ -1,0 +1,139 @@
+import assert from 'node:assert/strict';
+import test, { type TestContext } from 'node:test';
+import * as shared from '../packages/shared/src/index';
+import type { Follow } from '../apps/extension/src/messaging';
+import { PlayerSync } from '../apps/extension/src/player/player-sync';
+import { loadingShow, watchWaits } from '../apps/extension/src/player/waits';
+import { deferred, flush, loadRuntime } from './helpers/runtime';
+
+function session(t: TestContext, deliver: (wait: shared.Wait | null) => Promise<void>) {
+  t.mock.timers.enable({ apis: ['Date', 'setInterval'], now: 10_000 });
+  let ad = true;
+  let follow!: (message: { data: Follow }) => void;
+  let room = shared.openRoom(
+    'QA234DEFGH',
+    {
+      service: 'youtube',
+      mediaId: 'aqz-KE-bpKQ',
+      title: 'Video',
+      pos: 0,
+      playing: true,
+      control: 'everyone',
+    },
+    Date.now(),
+  );
+  for (const id of ['host', 'guest'])
+    room = shared.step(room, { kind: 'join', id, name: id, key: id }, Date.now());
+  const globals = {
+    document: { documentElement: {}, visibilityState: 'visible' },
+    window: {},
+    location: new URL('https://www.youtube.com/watch?v=aqz-KE-bpKQ'),
+    MutationObserver: class {
+      observe() {}
+    },
+  };
+  for (const [key, value] of Object.entries(globals)) {
+    const previous = Object.getOwnPropertyDescriptor(globalThis, key);
+    Object.defineProperty(globalThis, key, { configurable: true, value });
+    t.after(() => {
+      if (previous) Object.defineProperty(globalThis, key, previous);
+      else Reflect.deleteProperty(globalThis, key);
+    });
+  }
+  const { runWatchPage } = loadRuntime<typeof import('../apps/extension/src/player/watch-page')>(
+    new URL('../apps/extension/src/player/watch-page.ts', import.meta.url),
+    {
+      'wxt/browser': {
+        browser: { runtime: { connect: () => ({ onDisconnect: { addListener() {} } }) } },
+      },
+      '@watchsesh/shared': shared,
+      '../utils/media-title': { showTitle: () => '' },
+      '../messaging': {
+        onMessage(name: string, callback: typeof follow) {
+          if (name === 'sync:follow') follow = callback;
+        },
+        async sendMessage(name: string, wait: shared.Wait | null) {
+          if (name !== 'player:wait') return;
+          await deliver(wait);
+          room = shared.step(room, { kind: 'wait', id: 'guest', wait }, Date.now());
+        },
+      },
+      './player-sync': { PlayerSync },
+      './seek-gesture': {},
+      './waits': { watchWaits, loadingShow },
+    },
+  );
+  const ctx = { onInvalidated() {}, addEventListener() {}, setInterval() {} };
+  runWatchPage(ctx as never, {
+    id: 'youtube',
+    video: () => null,
+    ad: () => ad,
+    controls: () => ({ play() {}, pause() {}, seek() {}, setRate() {} }),
+  });
+  follow({
+    data: {
+      line: room.timeline,
+      service: 'youtube',
+      offset: 0,
+      mayControl: false,
+      alone: false,
+    },
+  });
+  return {
+    get room() {
+      return room;
+    },
+    browseAway() {
+      ad = false;
+      globals.location.href = 'https://www.youtube.com/';
+    },
+    async advance(ms: number) {
+      t.mock.timers.tick(ms);
+      await flush();
+    },
+  };
+}
+
+for (const missed of ['ad', null] as const) {
+  test(`a temporarily unreachable background receives the current wait ${missed}`, async (t) => {
+    let failed = false;
+    const writes: (shared.Wait | null)[] = [];
+    const h = session(t, async (wait) => {
+      writes.push(wait);
+      if (!failed && wait === missed) {
+        failed = true;
+        throw new Error('The waking background could not read storage.');
+      }
+    });
+    await h.advance(250);
+    assert.deepEqual(writes, ['ad']);
+    if (missed === null) {
+      h.browseAway();
+      await h.advance(250);
+      assert.deepEqual(writes, ['ad', null]);
+    }
+    await h.advance(1_250);
+    assert.equal(h.room.members[1]!.wait, missed);
+    assert.equal(h.room.timeline.hold, missed === 'ad');
+    assert.deepEqual(writes, missed === null ? ['ad', null, null] : ['ad', 'ad']);
+    await h.advance(5_000);
+    assert.equal(writes.length, missed === null ? 3 : 2);
+  });
+}
+
+test('rejecting a superseded wait never resends that wait', async (t) => {
+  const ad = deferred<void>();
+  const writes: (shared.Wait | null)[] = [];
+  const h = session(t, async (wait) => {
+    writes.push(wait);
+    if (wait === 'ad') await ad.promise;
+  });
+  await h.advance(250);
+  h.browseAway();
+  await h.advance(250);
+  ad.reject(new Error('The waking background could not read storage.'));
+  await flush();
+  await h.advance(2_000);
+  assert.deepEqual(writes, ['ad', null]);
+  assert.equal(h.room.members[1]!.wait, null);
+});

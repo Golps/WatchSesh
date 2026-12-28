@@ -1637,7 +1637,9 @@ test('a page always tells its first reading, so a reload mid-ad releases the roo
     video: () => null,
     hidden: () => false,
     ad: () => ad,
-    report: (wait) => told.push(wait),
+    report(wait) {
+      told.push(wait);
+    },
   });
   t.mock.timers.tick(250);
   assert.deepEqual(told, [null]);

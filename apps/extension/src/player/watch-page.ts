@@ -301,7 +301,7 @@ export function runWatchPage(
           ready: ready() !== null,
         }),
       report: (wait) => {
-        void sendMessage('player:wait', wait).catch(() => undefined);
+        return sendMessage('player:wait', wait);
       },
     }),
   );
