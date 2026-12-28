@@ -1,3 +1,10 @@
+# WatchSesh 1.7.3 · A better homepage on phones
+
+- On a phone, the four friends’ screens on the [homepage](https://watchsesh.com/) sit two by two like on a computer, so you see them all pause together.
+- The Netflix card says what to expect with ads. WatchSesh can’t spot Netflix ads yet, so the sesh won’t wait for them, and ad-free plans work best.
+- New [Railway installations](railway.md#what-the-preview-covers) use 1.7.3 and serve the same three extension downloads as WatchSesh.com.
+- The extension and server work the same as in 1.7.2, so there is no need to update a ZIP installation from 1.7.2.
+
 # WatchSesh 1.7.2 · A sturdier server for hosts
 
 - The server answers a room code it never gave out without opening a room. People joining see the same message as before. Rooms that are open during the update keep working.
