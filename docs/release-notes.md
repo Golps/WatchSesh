@@ -1,3 +1,9 @@
+# WatchSesh 1.7.7 · Your next episode stays with you
+
+- If you're watching alone and start another episode while your connection is down, the room moves to it when you're back. A friend who joins later starts on the same episode. This needs a site on 1.7.7; on an older site, your tab goes back to the room's episode.
+- Pressing Pause while everyone is about to start together now cancels the start, even if your player is still getting into position.
+- [Update a ZIP installation](self-hosting.md#install-the-extension) to get the extension fixes. If you host a site, update it too for the room fix. Versions 1.7.6 and 1.7.7 work together. New [Railway installations](railway.md#what-the-preview-covers) use 1.7.7.
+
 # WatchSesh 1.7.6 · Better recovery after a lost connection
 
 - If your connection drops during a skip, reconnecting no longer undoes a Play or Pause someone else pressed.
