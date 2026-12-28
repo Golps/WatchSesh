@@ -83,6 +83,7 @@ type PendingPress = {
   source: PlaybackSource;
   pressId: string | undefined;
   previousSeq: number | undefined;
+  controlSeq: number;
 };
 
 /** Picks the tab a sesh plays in, once joining has said which service it's on. */
@@ -126,6 +127,8 @@ export class Sesh {
   // Notifications wait behind #enter, but a replay must respect a newer
   // playback instruction as soon as its frame has arrived.
   #heardSeq = 0;
+  // Permission on the last timeline offered to the watch tab.
+  #controlSeq = 0;
   #intentVersion = 0;
   #pace = new Pace(SEEK_PACE.burst, SEEK_PACE.stepMs);
   /** The newest press or seek the room has answered, and the revision it answered with. */
@@ -145,8 +148,9 @@ export class Sesh {
   /** Picks up a sesh the service worker was in before it was suspended. */
   resume(): Promise<void> {
     return this.#run(async () => {
-      const { membership } = await readSesh();
+      const { membership, room } = await readSesh();
       if (membership && !this.#link) {
+        this.#controlSeq = room?.controlSeq ?? 0;
         // A suspended background forgot what its player was waiting on.
         this.#wait ??= await recallWait();
         await updateSesh((state) => ({ ...state, link: 'reconnecting' }));
@@ -307,6 +311,7 @@ export class Sesh {
     const link = this.#link;
     if (!link) return;
     const version = ++this.#intentVersion;
+    const controlSeq = this.#controlSeq;
     if (via === 'tab' && this.#lobby.tail) this.#lobby = { tail: null };
     let source = args.source;
     if (!source) {
@@ -318,11 +323,17 @@ export class Sesh {
     }
     // A newer command takes precedence even while an earlier replay reads the tab.
     this.#unsent = null;
-    if (via === 'tab' && this.#pace.wait > 0) {
+    // Offline presses go straight to the reconnect checks. A delayed live
+    // press can also outlast a transfer, even without a socket closing.
+    if (via === 'tab' && this.#admitted === link && this.#pace.wait > 0) {
       await new Promise((resolve) => setTimeout(resolve, this.#pace.wait));
       if (version !== this.#intentVersion || link !== this.#link) return;
+      if (controlSeq !== this.#controlSeq) {
+        return this.#steer(false, undefined, false, args.pressId);
+      }
+      args = { ...args, replayControlSeq: controlSeq };
     }
-    this.#pace.count();
+    if (this.#admitted === link) this.#pace.count();
     const reply =
       this.#admitted === link
         ? await link.send('intent', { ...args, source })
@@ -358,6 +369,7 @@ export class Sesh {
               source,
               pressId: args.pressId,
               previousSeq: undefined,
+              controlSeq,
             };
   }
 
@@ -375,6 +387,7 @@ export class Sesh {
       tabId === null ||
       Date.now() - unsent.at > PRESS_KEPT_FOR ||
       !matchesPlaybackSource(room, unsent.source) ||
+      unsent.controlSeq !== (room.controlSeq ?? 0) ||
       !this.#followFor(room, membership.memberId).mayControl
     ) {
       this.#unsent = null;
@@ -415,6 +428,7 @@ export class Sesh {
         ...(rebase && { pos: positionAt(line, Math.max(at, line.at)) }),
         source: unsent.source,
         replaySeq: line.seq,
+        replayControlSeq: room.controlSeq ?? 0,
         // PlayerSync uses this receipt to send a reversal made during the replay.
         ...(unsent.pressId && { pressId: unsent.pressId }),
         rolling: state.playing && !rebase,
@@ -523,10 +537,14 @@ export class Sesh {
       membership?.code !== expectedCode
     )
       throw new WatchSeshError('J09');
-    // A delayed click must not seek the next title, including a new visit to this one.
-    if (previous && (!initial.room || !matchesPlaybackSource(room, playbackSource(initial.room)))) {
+    // A delayed click needs uninterrupted control of the same visit to this title.
+    if (
+      previous &&
+      (!initial.room ||
+        (initial.room.controlSeq ?? 0) !== (room.controlSeq ?? 0) ||
+        !matchesPlaybackSource(room, playbackSource(initial.room)))
+    )
       return;
-    }
     const line = room.timeline;
     const at = link.clock.now();
     // The lobby has no rolling decoder. A pending start stays at its target.
@@ -539,6 +557,7 @@ export class Sesh {
         source: playbackSource(room),
         pos: Math.max(0, pos + step),
         ...(pending && press === 'pause' && { replaySeq: line.seq }),
+        ...(previous && { replayControlSeq: room.controlSeq ?? 0 }),
         // Seeking during an ad, buffering or a cue keeps the pending start.
         playing: press === 'play' || (press !== 'pause' && (line.rate === 1 || line.hold)),
         rolling: false,
@@ -870,6 +889,7 @@ export class Sesh {
     if (!link || link !== this.#link || !room || !membership || membership.code !== link.code)
       return;
     if (expectedTab !== undefined && expectedTab !== tabId) return;
+    this.#controlSeq = room.controlSeq ?? 0;
     const follow = this.#followFor(room, membership.memberId);
     if (back) await this.tab.steerBack(room, follow, expectedTab);
     else {
@@ -894,6 +914,7 @@ export class Sesh {
     this.#link = null;
     this.#admitted = null;
     this.#heardSeq = 0;
+    this.#controlSeq = 0;
     this.#lobby = { tail: null };
     this.#wait = null;
     void rememberWait(null);

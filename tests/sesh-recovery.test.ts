@@ -765,12 +765,17 @@ test('rapid lobby skips accumulate from the previous acknowledgement', async () 
   assert.equal(h.state.room?.timeline.pos, 10);
 });
 
-test('a queued lobby skip cannot follow a new title or undo a watch-tab press', async () => {
-  for (const interrupt of ['title', 'tab', 'drop']) {
+test('a queued skip expires on a new title, native press, disconnect or handoff', async () => {
+  for (const interrupt of ['title', 'tab', 'drop', 'handoff']) {
     const h = joiningSession();
     const { code, timeline } = h.room;
     await h.session.join(code, async () => 7);
     const link = h.links[0]!;
+    const host = { ...h.room, control: 'host' as const, controlSeq: 2, rev: 2 };
+    if (interrupt === 'handoff') {
+      link.events.event({ ev: 'room', room: host });
+      await flush();
+    }
     const pending = deferred<void>();
     const positions: number[] = [];
     h.io.send = (op) => {
@@ -789,6 +794,11 @@ test('a queued lobby skip cannot follow a new title or undo a watch-tab press', 
     if (interrupt === 'title') {
       const next = { ...timeline, seq: 2, mediaSince: 2, mediaId: 'dQw4w9WgXcQ' };
       link.events.event({ ev: 'timeline', rev: 2, timeline: next });
+    } else if (interrupt === 'handoff') {
+      const other = { ...host, hostId: 'original', controlSeq: 3, rev: 3 };
+      const paused = { ...timeline, seq: 2, pos: 42, by: 'original' };
+      link.events.event({ ev: 'room', room: other });
+      link.events.event({ ev: 'room', room: { ...host, timeline: paused, controlSeq: 4, rev: 4 } });
     } else if (interrupt === 'tab') {
       await h.session.intent({
         source: shared.playbackSource(h.room),
@@ -925,6 +935,34 @@ test('a held skip key stays within what a room takes, and its last stop always a
     const frames = 2 * sent.filter((other) => other.at >= at && other.at < at + 10_000).length;
     assert.ok(frames <= 24, `${frames} frames in the ten seconds from ${at} ms`);
   }
+});
+
+test('a paced Play is declined if control changes hands and comes back', async (t) => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: 10_000 });
+  const h = joiningSession();
+  await h.session.join(h.room.code, async () => 7);
+  const link = h.links[0]!;
+  const follows: Follow[] = [];
+  h.io.follow = async (_room, follow) => {
+    follows.push(follow!);
+  };
+  const view = { ...h.room, control: 'host' as const, controlSeq: 2, rev: 2 };
+  link.events.event({ ev: 'room', room: view });
+  await flush();
+  h.io.send = (op) => (op === 'intent' ? Promise.resolve({ ok: true, value: view }) : null);
+  for (let pos = 1; pos <= 5; pos++)
+    await h.session.intent({ ...skip(view, pos), playing: false, rolling: false });
+  const id = '3105ef86-7be4-45b1-90fd-a8063ea186ba';
+  const play = h.session.intent(skip(view, 5, id));
+  t.mock.timers.tick(200);
+  // The original host returns and leaves again while the link stays open.
+  link.events.event({ ev: 'room', room: { ...view, hostId: 'original', controlSeq: 3, rev: 3 } });
+  link.events.event({ ev: 'room', room: { ...view, controlSeq: 4, rev: 4 } });
+  await flush();
+  t.mock.timers.tick(1_500);
+  await play;
+  assert.equal(link.sent.filter(({ op }) => op === 'intent').length, 5);
+  assert.equal(follows.at(-1)?.declinedPressId, id);
 });
 
 test('a pause during a held skip key takes its place in line', async (t) => {

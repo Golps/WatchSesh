@@ -97,6 +97,8 @@ export type Room = {
   readonly createdAt: number;
   readonly closesAt: number;
   readonly control: Control;
+  /** Changes whenever queued playback commands lose permission, even without a new timeline. */
+  readonly controlSeq?: number;
   readonly timeline: Timeline;
   /** In join order, so the first is the host. */
   readonly members: readonly Member[];
@@ -136,6 +138,7 @@ export type Intent = {
   readonly afterSeq?: number | undefined;
   /** A reconnect replay must still match the timeline the player checked on rejoin. */
   readonly replaySeq?: number | undefined;
+  readonly replayControlSeq?: number | undefined;
   /** On navigation this identifies the title being left; on a player command it identifies its target. */
   readonly source?: PlaybackSource | undefined;
   readonly mediaId: string;
@@ -216,15 +219,17 @@ export function openRoom(code: string, setup: NewRoom, now: number): Room {
 /** Applies one event. Returns the same object when nothing changed. */
 export function step(room: Room, input: RoomInput, now: number): Room {
   const next = applyInput(room, input, now);
-  if (!next.timeline.pressId) return next;
+  if (next === room) return room;
   // A queued press cannot survive losing and regaining permission. A host
   // handoff can do that even when nobody changes the control setting.
   const handoff =
     next.control === 'host' && room.members !== next.members && hostOf(room) !== hostOf(next);
   if (!handoff && room.control === next.control) return next;
+  const controlSeq = (room.controlSeq ?? 0) + 1;
+  if (!next.timeline.pressId) return { ...next, controlSeq };
   const timeline = { ...next.timeline };
   delete timeline.pressId;
-  return { ...next, timeline };
+  return { ...next, timeline, controlSeq };
 }
 
 function applyInput(room: Room, input: RoomInput, now: number): Room {
@@ -331,6 +336,7 @@ export function viewOf(room: Room, rev: number, now: number): RoomView {
     service: room.service,
     createdAt: room.createdAt,
     control: room.control,
+    ...(room.controlSeq !== undefined && { controlSeq: room.controlSeq }),
     hostId: hostOf(room),
     playerLimit: PLAYER_LIMIT,
     members: room.members.map((each) => ({
@@ -614,6 +620,8 @@ function expireCue(room: Room, now: number): Room {
 function intent(room: Room, id: string, wish: Intent, now: number): Room {
   // A newer seek or hold may have reached the room while this replay was in flight.
   if (wish.replaySeq !== undefined && wish.replaySeq !== room.timeline.seq) return room;
+  if (wish.replayControlSeq !== undefined && wish.replayControlSeq !== (room.controlSeq ?? 0))
+    return room;
   const observed = Math.abs(wish.at - now) <= CLOCK_TRUST ? wish.at : now;
   const changedMedia = wish.mediaId !== room.timeline.mediaId;
   const since = room.timeline.mediaSince ?? 0;
