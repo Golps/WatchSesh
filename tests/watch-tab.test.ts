@@ -655,8 +655,8 @@ test('Netflix reports an existing stop once the tab follows a Netflix room', () 
   assert.deepEqual(messages, ['player:stopped screens']);
 });
 
-const visibleDecoder = () =>
-  Object.assign(new EventTarget(), {
+function visibleDecoder() {
+  return Object.assign(new EventTarget(), {
     currentTime: 0,
     readyState: 4,
     paused: false,
@@ -664,8 +664,9 @@ const visibleDecoder = () =>
     volume: 1,
     isConnected: true,
   });
+}
 
-test('a visibility-only switch drops the retired player’s pause and follows the new one', (t) => {
+test('a visibility change drops the retired decoder event', (t) => {
   t.mock.timers.enable({ apis: ['Date'], now: 10_000 });
   const previous = visibleDecoder();
   let current = previous;
@@ -701,15 +702,14 @@ test('a visibility-only switch drops the retired player’s pause and follows th
       },
     },
   ) as typeof import('../apps/extension/src/player/watch-page');
-  runWatchPage(
-    { onInvalidated() {}, addEventListener() {}, setInterval() {} } as never,
-    {
-      id: 'netflix',
-      video: () => current as unknown as HTMLVideoElement,
-      controls: () => ({ play() {}, pause() {}, seek() {}, setRate() {} }),
-    },
-  );
-  deliver({ data: { ...follow, line: { ...room.timeline, rate: 1, pos: 0, at: Date.now() } } });
+  const ctx = { onInvalidated() {}, addEventListener() {}, setInterval() {} };
+  runWatchPage(ctx as never, {
+    id: 'netflix',
+    video: () => current as unknown as HTMLVideoElement,
+    controls: () => ({ play() {}, pause() {}, seek() {}, setRate() {} }),
+  });
+  const line = { ...room.timeline, rate: 1 as const, pos: 0, at: Date.now() };
+  deliver({ data: { ...follow, line } });
   t.mock.timers.tick(1_000);
   current = visibleDecoder();
   current.currentTime = previous.currentTime = 1;
