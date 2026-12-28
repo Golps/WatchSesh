@@ -18,13 +18,13 @@ export async function retireSession(
 }
 export async function memberRetirements(
   storage: DurableObjectStorage,
-  memberId: string,
+  memberIds: ReadonlySet<string>,
   now: number,
 ): Promise<Record<string, Retirement>> {
   const owners = await storage.list<string>({ prefix: SESSION_OWNER_PREFIX });
   return Object.fromEntries(
     [...owners]
-      .filter(([, owner]) => owner === memberId)
+      .filter(([, owner]) => memberIds.has(owner))
       .map(([key]) => [
         PREFIX + key.slice(SESSION_OWNER_PREFIX.length),
         { at: now, attempts: 0, generation: crypto.randomUUID() },
