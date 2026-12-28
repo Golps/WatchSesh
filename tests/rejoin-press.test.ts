@@ -25,7 +25,15 @@ const room = shared.viewOf(initial, 1, 0);
 const empty = async () => null;
 const pressId = '3105ef86-7be4-45b1-90fd-a8063ea186ba';
 
+type Rejoin = {
+  before: shared.RoomView;
+  after: shared.RoomView;
+  playing: boolean;
+  tick?: (ms: number) => void;
+};
+
 type Scenario =
+  | Rejoin
   | 'retry'
   | 'late-failure'
   | 'clock'
@@ -49,7 +57,11 @@ type Scenario =
   | 'expired-read'
   | 'restoring';
 
-async function reconnect(when: Scenario, advance: () => void = () => {}, drop?: 'read' | 'send') {
+async function reconnect(
+  when: Scenario,
+  advance: () => void = () => {},
+  drop?: 'join' | 'read' | 'send',
+) {
   let interrupted = false;
   const name = deferred<string>();
   const actions: string[] = [];
@@ -106,6 +118,7 @@ async function reconnect(when: Scenario, advance: () => void = () => {}, drop?: 
         pressId?: string;
         pos?: number;
         replaySeq?: number;
+        replayControlSeq?: number;
       },
     ) {
       if (!this.open) return { ok: false, code: 'N04' };
@@ -113,6 +126,13 @@ async function reconnect(when: Scenario, advance: () => void = () => {}, drop?: 
         actions.push(args.token ? 'rejoin' : 'join');
         this.admitted = true;
         let snapshot = room;
+        if (typeof when === 'object') snapshot = args.token ? when.after : when.before;
+        if (args.token && drop === 'join' && !interrupted) {
+          interrupted = true;
+          this.open = false;
+          this.admitted = false;
+          this.events.dropped();
+        }
         if (args.token && when === 'peer-seek')
           snapshot = { ...room, rev: 2, timeline: { ...peerSeek, rate: 1, at: Date.now() } };
         if (args.token && when === 'peer-cue')
@@ -143,6 +163,8 @@ async function reconnect(when: Scenario, advance: () => void = () => {}, drop?: 
           this.events.dropped();
           return { ok: false, code: 'N02' };
         }
+        if (typeof when === 'object')
+          assert.equal(args.replayControlSeq, when.before.controlSeq ?? 0);
         if (when === 'peer-seek') {
           assert.equal(args.replaySeq, peerSeek.seq);
           actions.push(`position ${args.pos}`);
@@ -157,6 +179,11 @@ async function reconnect(when: Scenario, advance: () => void = () => {}, drop?: 
         if (!sync && args.playing && args.pressId !== pressId) actions.push('lost receipt');
         actions.push(this.admitted ? (args.playing ? 'play' : 'pause') : 'not admitted');
         if (!this.admitted) return { ok: false, code: 'J09' };
+        if (typeof when === 'object') {
+          const { timeline, rev } = when.after;
+          const line = { ...timeline, seq: timeline.seq + 1, rate: args.playing ? 1 : 0, pressId };
+          return { ok: true, value: { ...when.after, rev: rev + 1, timeline: line } };
+        }
         if (when === 'restoring')
           return {
             ok: true,
@@ -186,6 +213,7 @@ async function reconnect(when: Scenario, advance: () => void = () => {}, drop?: 
     }
     async follow(_room: unknown, follow: Follow, openOnly: boolean) {
       if (openOnly) return;
+      if (typeof when === 'object' && follow.declinedPressId === pressId) actions.push('declined');
       if (sync) sync.follow(follow);
       else playing = false;
     }
@@ -285,14 +313,17 @@ async function reconnect(when: Scenario, advance: () => void = () => {}, drop?: 
     name.resolve('Guest');
     await flush();
   }
+  const tick = typeof when === 'object' ? when.tick : undefined;
+  let paced: Promise<void> | undefined;
   if (sync) {
     video.paused = false;
     sync.noticed('play');
     video.paused = true;
     sync.noticed('pause');
   } else {
-    playing = when !== 'peer-seek' && when !== 'peer-cue';
-    await session.intent({
+    playing = typeof when === 'object' ? when.playing : when !== 'peer-seek' && when !== 'peer-cue';
+    tick?.(shared.DROP_OUT_AFTER - 100);
+    const press = {
       mediaId: room.timeline.mediaId,
       source: shared.playbackSource(room),
       pressId,
@@ -300,7 +331,18 @@ async function reconnect(when: Scenario, advance: () => void = () => {}, drop?: 
       playing,
       rolling: playing,
       at: Date.now(),
-    });
+    };
+    if (tick) {
+      // Five scrubs fill the burst. The sixth command would normally
+      // wait 1.5 s, outlasting both the handoff and the reconnect.
+      const scrub = { ...press, playing: false, rolling: false };
+      for (let pos = 1; pos <= 5; pos++) {
+        const scrubId = pressId.slice(0, -1) + pos;
+        await session.intent({ ...scrub, pos, pressId: scrubId });
+      }
+      paced = session.intent(press);
+      tick(1_100);
+    } else await session.intent(press);
   }
   if (pending) {
     lateFailure.resolve();
@@ -334,6 +376,10 @@ async function reconnect(when: Scenario, advance: () => void = () => {}, drop?: 
     await reopen();
   }
   assert.equal(state.link, 'live');
+  if (paced && tick) {
+    tick(1_500);
+    await paced;
+  }
   if (when === 'restoring') {
     assert.equal(state.room?.rev, room.rev + 1);
     assert.equal(state.room?.timeline.rate, 1);
@@ -389,6 +435,75 @@ test('a missing, mismatched or expired read leaves the next Play free to send', 
   const expire = () => t.mock.timers.tick(15_001);
   assert.deepEqual(await reconnect('expired-before-read', expire), expected);
   assert.deepEqual(await reconnect('expired-read', expire), expected);
+});
+
+test('an offline press needs uninterrupted control even across repeated drops', async (t) => {
+  const at = shared.DROP_OUT_AFTER;
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: at + 1_000 });
+  const join = (id: string): shared.RoomInput => ({ kind: 'join', id, name: id, key: id });
+  const view = (state: shared.Room, rev: number) =>
+    shared.roomViewSchema.parse(shared.viewOf(state, rev, Date.now()));
+  for (const control of ['host', 'everyone'] as const) {
+    let before: shared.Room = { ...initial, control };
+    for (const id of ['viewer', 'peer', 'guest']) before = shared.step(before, join(id), 0);
+    const away = shared.step(before, { kind: 'lost', id: 'viewer' }, 0);
+    const handed = shared.step(away, { kind: 'tick' }, at);
+    assert.equal(shared.hostOf(handed), 'peer');
+    const back = (state: shared.Room) => shared.step(state, join('viewer'), at + 1_000);
+    const returned = back(handed);
+    assert.equal(shared.hostOf(returned), 'viewer');
+    assert.equal(returned.timeline.seq, before.timeline.seq);
+    const silent = { before: view(before, 1), after: view(returned, 2), playing: true };
+    const play = control === 'host' ? 'declined' : 'play';
+    assert.deepEqual(await reconnect(silent), ['join', 'rejoin', play]);
+    const scrubbed = { ...silent, tick: (ms: number) => t.mock.timers.tick(ms) };
+    assert.deepEqual(await reconnect(scrubbed), ['join', 'rejoin', play]);
+    assert.deepEqual(await reconnect(silent, undefined, 'join'), [
+      'join',
+      'rejoin',
+      'rejoin',
+      play,
+    ]);
+
+    for (const playing of [true, false]) {
+      const intent = { mediaId: initial.timeline.mediaId, pos: 0, playing, rolling: false, at };
+      const changed = shared.step(handed, { kind: 'intent', id: 'peer', intent }, at);
+      const replay = { ...silent, after: view(back(changed), 2), playing: !playing };
+      const expected = control === 'host' ? 'declined' : playing ? 'pause' : 'play';
+      assert.deepEqual(await reconnect(replay), ['join', 'rejoin', expected]);
+    }
+
+    // A peer's wait and automatic resume can change the timeline without a handoff.
+    const running: shared.Room = { ...before, timeline: { ...before.timeline, rate: 1 } };
+    const offline = shared.step(running, { kind: 'lost', id: 'viewer' }, 0);
+    const held = shared.step(offline, { kind: 'wait', id: 'peer', wait: 'buffering' }, 100);
+    const clear = shared.step(held, { kind: 'wait', id: 'peer', wait: null }, 500);
+    const early = shared.step(clear, join('viewer'), 1_000);
+    assert.equal(early.timeline.by, 'peer');
+    const pause = { before: view(running, 1), after: view(early, 2), playing: false };
+    assert.deepEqual(await reconnect(pause), ['join', 'rejoin', 'pause']);
+  }
+});
+
+test('a control change while a replay is in flight cannot hide behind the same timeline', () => {
+  const joined = shared.step(initial, { kind: 'join', id: 'viewer', key: 'k', name: 'Viewer' }, 0);
+  const args = {
+    mediaId: joined.timeline.mediaId,
+    pos: 0,
+    playing: true,
+    rolling: false,
+    at: 0,
+    replaySeq: joined.timeline.seq,
+    replayControlSeq: 0,
+  };
+  const parsed = shared.readRequest(JSON.stringify({ id: 1, op: 'intent', args }));
+  assert.ok(parsed.ok && parsed.request.op === 'intent');
+  const replay = { kind: 'intent', id: 'viewer', intent: parsed.request.args } as const;
+  assert.equal(shared.step(joined, replay, 1).timeline.rate, 1);
+  const restricted = shared.step(joined, { kind: 'control', control: 'host' }, 1);
+  const restored = shared.step(restricted, { kind: 'control', control: 'everyone' }, 2);
+  assert.equal(restored.timeline.seq, joined.timeline.seq);
+  assert.equal(shared.step(restored, replay, 3), restored);
 });
 
 test('an offline pause respects a peer seek and never cancels a newer cue', async (t) => {
