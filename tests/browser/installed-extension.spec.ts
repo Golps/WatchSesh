@@ -2,7 +2,7 @@ import { test, expect, type BrowserContext, type Page } from '@playwright/test';
 import { rm, readFile, mkdtemp, mkdir } from 'node:fs/promises';
 import { execFileSync } from 'node:child_process';
 import { resolve } from 'node:path';
-import { PLAYERS, servePlayer } from './players';
+import { media, PLAYERS, servePlayer } from './players';
 import { fixtureOrigin, hostCurrentVideo, openExtension, roomKey, saveSettings } from './extension';
 
 // The private dashboard and invitation must stay out of browser failure artifacts.
@@ -22,13 +22,6 @@ async function website(page: Page) {
     await route.fulfill({ response });
   });
 }
-
-const media = (page: Page) =>
-  page.locator('video').evaluate((v: HTMLVideoElement) => ({
-    paused: v.paused,
-    pos: v.currentTime,
-    playable: v.readyState >= 2 && !v.seeking,
-  }));
 
 test.describe('first use', () => {
   test('the downloaded Chrome package starts in a new profile without host permission', async ({

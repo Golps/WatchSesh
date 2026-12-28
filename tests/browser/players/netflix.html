@@ -92,6 +92,7 @@
         getElement: () => movie,
         getMovieId: () => location.pathname.split('/').pop(),
         seek: (ms) => {
+          movie.dataset.sessionSeek = String(ms);
           movie.currentTime = ms / 1000;
         },
         play: () => movie.play(),

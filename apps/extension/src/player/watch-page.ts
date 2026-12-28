@@ -73,7 +73,7 @@ export function runWatchPage(
   /** The video, when it is showing the page's media and can be trusted. */
   function ready(): HTMLVideoElement | null {
     const media = pageMedia();
-    if (!video || media === null || service.stopped?.()) return null;
+    if (!video?.isConnected || media === null || service.stopped?.()) return null;
     // A service with its own identity gate must not also wait indefinitely for
     // a generic metadata event it may have missed. Netflix retains that gate.
     if (service.ready ? !service.ready(video) : loadedFor !== media || service.ad?.()) return null;
@@ -168,6 +168,10 @@ export function runWatchPage(
   }
 
   function onPlayerEvent(event: Event): void {
+    // A provider can insert a replacement before removing the old video.
+    // Its queued pause must not become a room command before the next frame.
+    if (frame !== null || !video?.isConnected) bind();
+    if (!video?.isConnected || event.currentTarget !== video) return;
     switch (event.type) {
       case 'loadstart':
       case 'emptied':
@@ -296,7 +300,7 @@ export function runWatchPage(
         loadingShow({
           following: follow !== null,
           watchPage: pageMedia() !== null,
-          video: video !== null,
+          video: !!video?.isConnected,
           stopped: service.stopped?.() ?? false,
           ready: ready() !== null,
         }),
