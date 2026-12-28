@@ -1,10 +1,10 @@
 {
-  "commit": "fe955778ef0774e437388058d210550f0e0cb7d5",
-  "tree": "b78029e0b71870ca0ea60dd2b24e2b001341eb2e",
-  "version": "1.7.7",
+  "commit": "06e531c727ead37ecbee7ac2e18b340618e763b3",
+  "tree": "260a21d6271d65a3980ba53049d21cb44e87a084",
+  "version": "1.7.8",
   "stamp": {
-    "commit": "fe95577",
-    "time": 1798491898,
+    "commit": "06e531c",
+    "time": 1798495946,
     "edition": "community"
   }
 }
