@@ -455,6 +455,69 @@ test('a stalled rejoin returns before the invite deadline without a duplicate jo
   assert.equal(h.links[0]!.sent.filter((m) => m.op === 'join').length, 1);
 });
 
+test('a single offline arrival offers the current episode and clock only on a matching tab', async () => {
+  for (const mode of ['ready', 'ad', 'other title', 'pending', 'left']) {
+    const player = {
+      service: 'youtube' as const,
+      mediaId: 'M7lc1UVf-VE',
+      title: 'Next',
+      pos: 24,
+      playing: true,
+    };
+    const watch = shared.SERVICES.youtube.watchUrl;
+    let url = '';
+    let pendingUrl: string | undefined;
+    let read: () => SeshState;
+    const tab = loadRuntime(new URL('../apps/extension/src/sesh/watch-tab.ts', import.meta.url), {
+      '@watchsesh/shared': shared,
+      'wxt/browser': { browser: { tabs: { get: async () => ({ id: 7, url, pendingUrl }) } } },
+      '../messaging': {
+        sendMessage: async (kind: string) => {
+          if (kind !== 'sync:read' || mode === 'ad') return null;
+          return mode === 'other title' ? { ...player, mediaId: 'dQw4w9WgXcQ' } : player;
+        },
+      },
+      './state': { readSesh: async () => read() },
+    });
+    const h = joiningSession({}, { './watch-tab': tab });
+    read = () => h.state;
+    url = watch(h.room.timeline.mediaId);
+    await h.session.join(h.room.code, async () => 7);
+    const link = h.links[0]!;
+    link.open = false;
+    link.events.dropped();
+    const source = shared.playbackSource(h.room);
+    url = watch(player.mediaId);
+    await h.session.arrived({ ...player, source, pos: 0, playing: false });
+    if (mode === 'pending') pendingUrl = watch('dQw4w9WgXcQ');
+    if (mode === 'left') url = 'https://example.com/';
+    link.open = true;
+    link.events.opened();
+    await flush();
+    const joins = link.sent.filter((frame) => frame.op === 'join');
+    assert.equal(joins.length, 2);
+    const request = joins[1]!.args as shared.ArgsOf<'join'>;
+    assert.deepEqual(
+      request.resumeTitle,
+      mode === 'ready'
+        ? {
+            mediaId: player.mediaId,
+            pos: 24,
+            playing: true,
+            title: 'Next',
+            source,
+            controlSeq: 0,
+          }
+        : undefined,
+      mode,
+    );
+    assert.equal(
+      link.sent.some((frame) => frame.op === 'intent'),
+      false,
+    );
+  }
+});
+
 test('the extension distinguishes choosing a different title from an old watch-tab playback event', async () => {
   const h = joiningSession();
   let followed: shared.ServiceId | undefined;
@@ -487,8 +550,21 @@ test('the extension distinguishes choosing a different title from an old watch-t
 });
 
 test('rejoining corrects interrupted choices without overriding a new live choice', async () => {
-  for (const stage of ['offline', 'alone', 'in flight', 'accepted', 'live']) {
+  for (const stage of [
+    'offline',
+    'alone',
+    'older host',
+    'in flight',
+    'accepted',
+    'live',
+    'ad',
+    'handoff',
+    'accepted retry',
+  ]) {
     const moves: string[] = [];
+    const hidden = stage === 'ad' || stage === 'handoff';
+    const adopted = stage === 'alone' || stage === 'accepted retry';
+    const offers: number[] = [];
     let url = '';
     let read: () => SeshState;
     const tabs = {
@@ -501,7 +577,13 @@ test('rejoining corrects interrupted choices without overriding a new live choic
     const tab = loadRuntime(new URL('../apps/extension/src/sesh/watch-tab.ts', import.meta.url), {
       '@watchsesh/shared': shared,
       'wxt/browser': { browser: { tabs } },
-      '../messaging': { sendMessage: noop },
+      '../messaging': {
+        sendMessage: async (kind: string, data?: Follow) => {
+          if (kind === 'sync:read') return hidden ? null : arrival;
+          if (kind === 'sync:follow' && data?.resumeControlSeq !== undefined)
+            offers.push(data.resumeControlSeq);
+        },
+      },
       './state': { readSesh: async () => read() },
     });
     const history = deferred<void>();
@@ -527,18 +609,28 @@ test('rejoining corrects interrupted choices without overriding a new live choic
     const peer = { ...h.room.members[0]!, id: 'peer', name: 'Peer' };
     const group = { ...h.room, members: [...h.room.members, peer] };
     const chosen = {
-      ...(stage === 'alone' ? h.room : group),
+      ...(adopted ? h.room : group),
       rev: h.room.rev + 1,
       timeline: { ...h.room.timeline, mediaId: arrival.mediaId },
     };
     const prior = deferred<unknown>();
     h.io.send = (op) => {
       if (op === 'intent') return prior.promise;
-      if (op !== 'join' || stage === 'alone') return null;
-      const room = stage === 'accepted' ? chosen : group;
+      if (op !== 'join' || stage === 'older host') return null;
+      const args = link.sent.at(-1)!.args as shared.ArgsOf<'join'>;
+      const keep = adopted && args.resumeTitle?.mediaId === arrival.mediaId;
+      const current = stage === 'handoff' ? { ...h.room, controlSeq: 2 } : h.room;
+      const room = stage === 'accepted' || keep ? chosen : adopted || hidden ? current : group;
       return Promise.resolve({
         ok: true,
-        value: { ...h.state.membership, room, photos: {}, chat: [] },
+        value: {
+          ...h.state.membership,
+          room,
+          photos: {},
+          chat: [],
+          ...(keep && { resumedTitle: true }),
+          ...(hidden && { canRetryTitle: true }),
+        },
       });
     };
     url = watch(arrival.mediaId);
@@ -549,31 +641,69 @@ test('rejoining corrects interrupted choices without overriding a new live choic
     prior.resolve({ ok: false, code: 'N02' });
     await lost;
     await flush();
-    const offline = stage === 'offline' || stage === 'alone';
+    const solo = adopted || hidden || stage === 'older host';
+    const offline = stage === 'offline' || solo;
     if (offline) await h.session.arrived(arrival);
     rejoining = true;
     link.open = true;
     link.events.opened();
     await flush();
+    // A content script can finish loading after admission, while history
+    // is still restoring and the saved room still points at the old title.
+    if (stage === 'alone') {
+      await h.session.pageLoaded(7);
+      assert.deepEqual(moves, [], 'never send the tab back to the old episode');
+    }
     // The socket already has its seat. A duplicate offline arrival must not
     // move the room, but a fresh choice can still be waiting on the server.
     const answer = deferred<unknown>();
     h.io.send = (op) => (op === 'intent' ? answer.promise : null);
-    const pending = h.session.arrived(arrival);
+    // The loaded solo episode has already been announced once by the page.
+    const pending = solo ? null : h.session.arrived(arrival);
     await flush();
     history.resolve();
     await flush();
     answer.resolve({ ok: true, value: chosen });
     await pending;
-    assert.equal(
-      link.sent.filter((frame) => frame.op === 'intent').length,
-      stage === 'offline' ? 0 : 1,
-      stage,
-    );
+    assert.equal(link.sent.filter((frame) => frame.op === 'intent').length, offline ? 0 : 1, stage);
     // Watching alone, the viewer keeps the episode they moved on to.
-    const kept = ['alone', 'live', 'accepted'].includes(stage);
+    assert.deepEqual(offers, adopted || stage === 'ad' ? [0] : [], stage);
+    if (stage === 'ad') {
+      assert.deepEqual(moves, [], 'wait for a readable content frame');
+      continue;
+    }
+    const kept = adopted || ['live', 'accepted'].includes(stage);
     assert.deepEqual(moves, kept ? [] : [original], stage);
     assert.equal(url, watch(h.state.room!.timeline.mediaId));
+
+    if (adopted) {
+      const receipt = deferred<unknown>();
+      h.io.send = (op) => (op === 'intent' ? receipt.promise : null);
+      const newer = 'abcdefghijk';
+      url = watch(newer);
+      const retry = h.session.arrived({
+        ...arrival,
+        mediaId: newer,
+        source: shared.playbackSource(chosen),
+        replaySeq: chosen.timeline.seq,
+        replayControlSeq: chosen.controlSeq ?? 0,
+      });
+      await flush();
+      assert.equal(link.sent.at(-1)?.op, 'intent');
+      url = 'https://www.youtube.com/feed/subscriptions';
+      receipt.resolve({
+        ok: true,
+        value: {
+          ...chosen,
+          ...(stage === 'accepted retry'
+            ? { timeline: { ...chosen.timeline, mediaId: newer } }
+            : { members: group.members }),
+          rev: chosen.rev + 1,
+        },
+      });
+      await retry;
+      assert.deepEqual(moves, [], 'a retry reply cannot replace a newer page');
+    }
   }
 });
 

@@ -120,6 +120,9 @@ export class Sesh {
     },
   );
   #link: RoomLink | null = null;
+  // The page announces a loaded title only once, including during a drop.
+  #arrival: { tabId: number; mediaId: string; source: PlaybackSource; controlSeq: number } | null =
+    null;
   // A reopened socket has no seat until its token has been accepted again.
   #admitted: RoomLink | null = null;
   #queue: Promise<unknown> = Promise.resolve();
@@ -375,7 +378,7 @@ export class Sesh {
         this.#interruptedSeek = undefined;
         return this.#steer(false, undefined, false, args.pressId);
       }
-      args = { ...args, replayControlSeq: controlSeq };
+      args = { ...args, replayControlSeq: args.replayControlSeq ?? controlSeq };
     }
     if (this.#admitted === link) this.#pace.count();
     const reply =
@@ -395,15 +398,32 @@ export class Sesh {
     if (this.#pendingPress === press) this.#pendingPress = null;
     if (press && this.#unsent === press) this.#unsent = null;
     if (version === this.#intentVersion && positionOnly) this.#interruptedSeek = undefined;
+    const retryingTitle = args.replaySeq !== undefined && source.mediaId !== args.mediaId;
     if (reply.ok) {
       if (args.pressId) this.#answered = { pressId: args.pressId, seq: reply.value.timeline.seq };
+      if (
+        retryingTitle &&
+        args.mediaId === reply.value.timeline.mediaId &&
+        watchingAlone(reply.value)
+      )
+        this.tab.confirmedTitle(reply.value);
       await this.#show(reply.value);
-      if (args.mediaId !== reply.value.timeline.mediaId) await this.#steer(true);
+      if (args.mediaId !== reply.value.timeline.mediaId) {
+        if (retryingTitle) {
+          if (version === this.#intentVersion && this.tab.retryDeclined(args.mediaId))
+            await this.#steer();
+        } else await this.#steer(true);
+      }
     }
     // A native press moved the player, so restore it. The lobby needs a
     // refusal it can show if control changed since its last status check.
     else if (reply.code === 'J12') {
       if (via === 'remote') throw new WatchSeshError(reply.code);
+      if (
+        retryingTitle &&
+        (version !== this.#intentVersion || !this.tab.retryDeclined(args.mediaId))
+      )
+        return;
       await this.#steer();
     }
   }
@@ -475,8 +495,10 @@ export class Sesh {
   }
 
   /** The tab's player is ready on media the room isn't playing. */
-  async arrived(state: PlayerState & Pick<ArgsOf<'intent'>, 'source'>): Promise<void> {
-    const { room, membership } = await readSesh();
+  async arrived(
+    state: PlayerState & Pick<ArgsOf<'intent'>, 'source' | 'replaySeq' | 'replayControlSeq'>,
+  ): Promise<void> {
+    const { room, membership, tabId } = await readSesh();
     if (
       !room ||
       !membership ||
@@ -488,13 +510,26 @@ export class Sesh {
       return;
     }
     const follow = this.#followFor(room, membership.memberId);
-    if (!follow.mayControl) return this.#steer(true);
+    if (!follow.mayControl) {
+      if (state.replaySeq === undefined) return this.#steer(true);
+      if (this.tab.retryDeclined(state.mediaId)) await this.#steer();
+      return;
+    }
+    const source = state.source ?? playbackSource(room);
+    // A one-shot retry already carries its admission guards. Never turn it
+    // into a new offer on another disconnect.
+    const choice =
+      tabId === null || state.replaySeq !== undefined
+        ? null
+        : { tabId, source, mediaId: state.mediaId, controlSeq: room.controlSeq ?? 0 };
+    this.#arrival = choice;
     await this.intent({
       ...state,
-      source: state.source ?? playbackSource(room),
+      source,
       rolling: state.playing,
       at: Date.now() + follow.offset,
     });
+    if (this.#admitted && this.#arrival === choice) this.#arrival = null;
   }
 
   wait(wait: Wait | null): Promise<void> {
@@ -774,6 +809,33 @@ export class Sesh {
     }
   }
 
+  /** Re-sample the current episode. The original position may be many seconds old. */
+  async #resumeTitle(): Promise<ArgsOf<'join'>['resumeTitle']> {
+    const choice = this.#arrival;
+    if (!choice) return;
+    const player = await this.tab.read(choice.tabId, choice.mediaId);
+    const { room, tabId } = await readSesh();
+    if (
+      !room ||
+      choice !== this.#arrival ||
+      tabId !== choice.tabId ||
+      !player ||
+      player.service !== room.service ||
+      player.mediaId !== choice.mediaId ||
+      !matchesPlaybackSource(room, choice.source) ||
+      choice.controlSeq !== (room.controlSeq ?? 0)
+    )
+      return;
+    return {
+      source: choice.source,
+      controlSeq: choice.controlSeq,
+      mediaId: player.mediaId,
+      title: player.title,
+      pos: player.pos,
+      playing: player.playing,
+    };
+  }
+
   /** Joins (or rejoins with `token`) on an open link; a first join picks its tab with `tabFor`. */
   async #enter(
     link: RoomLink,
@@ -781,10 +843,11 @@ export class Sesh {
     tabFor?: TabFor,
     password?: string,
   ): Promise<void> {
-    const [storedName, avatar, avatarColor] = await Promise.all([
+    const [storedName, avatar, avatarColor, resumeTitle] = await Promise.all([
       savedName.getValue(),
       savedAvatar.getValue(),
       savedAvatarColor.getValue(),
+      token && this.#arrival ? this.#resumeTitle() : undefined,
     ]);
     const name = storedName ?? '';
     const sentAt = Date.now();
@@ -795,14 +858,28 @@ export class Sesh {
       avatar,
       avatarColor,
       ...(token ? { token } : {}),
+      ...(resumeTitle && { resumeTitle }),
     });
     if (!reply.ok) throw new WatchSeshError(reply.code);
     this.#waitVersion++; // Joining resets the wait, even on a reused link.
-    if (link.open) this.#admitted = link;
+    if (link.open) {
+      const moved = this.#arrival;
+      this.#admitted = link;
+      this.#arrival = null;
+      if (token) {
+        // An ad can hide the content clock. Only offer it later if the host
+        // can reject a newly joined peer even without a timeline change.
+        const { room, resumedTitle, canRetryTitle } = reply.value;
+        const retry =
+          canRetryTitle &&
+          !resumeTitle &&
+          moved &&
+          moved.controlSeq === (room.controlSeq ?? 0) &&
+          matchesPlaybackSource(room, moved.source);
+        this.tab.rejoined(resumedTitle || retry ? room : undefined);
+      }
+    }
     const { memberId, photos, timing } = reply.value;
-    // Someone watching alone keeps the title they moved on to. Only bring the
-    // tab back when others are still watching the room's title.
-    if (token && this.#admitted === link && !watchingAlone(reply.value.room)) this.tab.rejoined();
     // Older servers still answer a dedicated time request during a rolling update.
     if (timing) {
       link.clock.reset();
@@ -993,6 +1070,7 @@ export class Sesh {
   async #end(why: ErrorCode | null, rejoin: Rejoin | null = null): Promise<void> {
     this.#link?.close();
     this.#link = null;
+    this.#arrival = null;
     this.#admitted = null;
     this.#heardSeq = 0;
     this.#controlSeq = 0;

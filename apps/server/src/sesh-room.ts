@@ -592,6 +592,14 @@ export class SeshRoom extends Server<Env> {
       case 'intent': {
         if (!mayControl(room, id)) return refuse('J12');
         if (!SERVICES[room.service].validMedia(request.args.mediaId)) return refuse('S03');
+        // A second offline episode can be ready by the time a solo rejoin
+        // reaches the tab. A guest may have joined without advancing the clock.
+        if (
+          request.args.replaySeq !== undefined &&
+          request.args.mediaId !== room.timeline.mediaId &&
+          room.members.some((each) => each.id !== id && !each.dropped)
+        )
+          return done(this.#view(room, this.#rev, now));
         await this.#apply({ kind: 'intent', id, intent: request.args }, connection);
         return done(this.#view(this.#room!, this.#rev, now));
       }
@@ -695,6 +703,32 @@ export class SeshRoom extends Server<Env> {
     if (args.roundTrip !== undefined) {
       next = step(next, { kind: 'measure', id, roundTrip: args.roundTrip }, now);
     }
+    // A peer can join without advancing the timeline. Check the newly joined
+    // room here so admission and any solo title recovery share one commit.
+    const resume = args.resumeTitle;
+    const solo =
+      reclaimed &&
+      mayControl(next, id) &&
+      !next.members.some((each) => each.id !== id && !each.dropped);
+    let resumedTitle = false;
+    if (
+      solo &&
+      resume &&
+      resume.mediaId !== next.timeline.mediaId &&
+      SERVICES[next.service].validMedia(resume.mediaId)
+    ) {
+      const { controlSeq, ...choice } = resume;
+      next = step(
+        next,
+        {
+          kind: 'intent',
+          id,
+          intent: { ...choice, replayControlSeq: controlSeq, rolling: choice.playing, at: now },
+        },
+        now,
+      );
+      resumedTitle = next.timeline.mediaId === choice.mediaId;
+    }
     // Stored first: a join that can't be saved must leave this connection, and
     // any other the member is still on, as they were.
     await this.#commit(next, connection);
@@ -707,6 +741,8 @@ export class SeshRoom extends Server<Env> {
     this.#tellPhoto(id, reclaimed?.avatar, member(next, id)?.avatar, connection.id);
     return done({
       timing: { received: receivedAt, sent: Date.now() },
+      ...(resumedTitle && { resumedTitle: true as const }),
+      ...(solo && !resume && { canRetryTitle: true as const }),
       memberId: id,
       token,
       room: this.#view(this.#room!, this.#rev, now),

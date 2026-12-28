@@ -752,6 +752,69 @@ const otherTitle = {
   playing: true,
 };
 
+test('a solo title confirmed by a late join never replaces a newer destination', async () => {
+  const mediaId = otherTitle.mediaId;
+  const next = { ...room, rev: room.rev + 1, timeline: { ...room.timeline, mediaId } };
+  const solo = { ...follow, alone: true, line: next.timeline };
+  const newer = '81234569';
+  for (const page of ['browse', 'pending', 'another title']) {
+    const h = harness();
+    await h.tab.follow(room, follow);
+    h.tab.chose(otherTitle);
+    const browse = 'https://www.netflix.com/browse';
+    const url = page === 'browse' ? browse : shared.SERVICES.netflix.watchUrl(newer);
+    h.io.get = async (id) =>
+      page === 'pending' ? { id, url: movie, pendingUrl: browse } : { id, url };
+    if (page === 'another title') h.tab.chose({ ...otherTitle, mediaId: newer });
+    h.tab.rejoined(next);
+    h.messages.length = 0;
+    await h.tab.follow(room, follow);
+    assert.deepEqual(h.messages, [], 'a stale page load cannot deliver the previous episode');
+    await h.tab.follow(next, solo, true);
+    await h.tab.follow(next, solo);
+    await h.tab.follow(next, solo);
+    assert.deepEqual(h.navigations, [], page);
+    assert.deepEqual(
+      h.messages.map((m) => (m.data as Follow).resumeControlSeq),
+      [0, undefined],
+    );
+  }
+});
+
+test('solo recovery expires if control changes before the first follow', async () => {
+  const h = harness();
+  const solo = { ...follow, alone: true };
+  await h.tab.follow(room, solo);
+  h.tab.chose(otherTitle);
+  const url = shared.SERVICES.netflix.watchUrl(otherTitle.mediaId);
+  h.io.get = async (id) => ({ id, url });
+  h.tab.rejoined(room);
+  h.messages.length = 0;
+  await h.tab.follow({ ...room, rev: room.rev + 1, controlSeq: 2 }, solo);
+  assert.deepEqual(h.navigations, [movie]);
+  assert.ok(h.messages.every((m) => (m.data as Follow).resumeControlSeq === undefined));
+});
+
+test('an episode waiting to be offered gives way to a guest or a lost remote', async () => {
+  for (const change of ['guest', 'control', 'left', 'none']) {
+    const h = harness();
+    await h.tab.follow(room, follow);
+    h.tab.chose(otherTitle);
+    const watch = shared.SERVICES.netflix.watchUrl(otherTitle.mediaId);
+    const url = change === 'left' ? 'https://www.netflix.com/browse' : watch;
+    h.io.get = async (id) => ({ id, url });
+    h.tab.rejoined(room);
+    h.messages.length = 0;
+    const next = { ...room, rev: room.rev + 1 };
+    const kept = change === 'none';
+    const now = { ...follow, alone: kept, mayControl: change !== 'control' };
+    await h.tab.follow(next, now);
+    const offered = h.messages.filter((m) => 'resumeControlSeq' in (m.data as Follow));
+    assert.equal(offered.length, kept ? 1 : 0, change);
+    assert.equal(h.navigations.length, kept || change === 'left' ? 0 : 1, change);
+  }
+});
+
 test('leaving an offline choice retires its correction before another visit', async () => {
   const h = harness();
   await h.tab.follow(room, follow);
@@ -1041,6 +1104,7 @@ test('a rejected video navigation reports P04 and the next follow retries it', a
 test('a different service in the watch tab cannot report a title or hold the room for ads', () => {
   const video = decoder(0, true);
   const messages: string[] = [];
+  const arrivals: Record<string, unknown>[] = [];
   const location = { href: 'https://www.youtube.com/watch?v=abcdefghijk' };
   let moved!: () => void;
   let read!: () => unknown;
@@ -1060,7 +1124,10 @@ test('a different service in the watch tab cannot report a title or hold the roo
           if (name === 'sync:read') read = fn;
           if (name === 'sync:follow') deliver = fn;
         },
-        sendMessage: async (name: string) => messages.push(name),
+        sendMessage: async (name: string, data: Record<string, unknown>) => {
+          if (name === 'player:arrived') arrivals.push(data);
+          messages.push(name);
+        },
       },
       './player-sync': { PlayerSync },
       './seek-gesture': { isSeekGesture },
@@ -1094,6 +1161,15 @@ test('a different service in the watch tab cannot report a title or hold the roo
   ad = false;
   deliver({ data: { ...youtubeFollow, service: 'youtube' } });
   assert.deepEqual(messages, ['page:loaded', 'player:arrived']);
+  const solo = { ...youtubeFollow, service: 'youtube' as const, alone: true };
+  deliver({ data: { ...solo, alone: false, resumeControlSeq: 7 } });
+  assert.equal(messages.length, 2, 'never retry in a group');
+  deliver({ data: { ...solo, resumeControlSeq: 7 } });
+  deliver({ data: solo });
+  assert.deepEqual(messages, ['page:loaded', 'player:arrived', 'player:arrived']);
+  assert.equal(arrivals[0]!.replaySeq, undefined);
+  assert.equal(arrivals[1]!.replaySeq, youtubeFollow.line.seq);
+  assert.equal(arrivals[1]!.replayControlSeq, 7);
   ad = true;
   assert.equal(waits.ad(), true);
 
@@ -1107,6 +1183,16 @@ test('a different service in the watch tab cannot report a title or hold the roo
   location.href = watch;
   moved();
   assert.ok(read(), 'the same video remains usable without another metadata event');
+  // This episode was open during admission, but no frame was readable
+  // until after a guest had time to join and change the clock.
+  ad = true;
+  deliver({ data: { ...solo, resumeControlSeq: 8 } });
+  assert.equal(arrivals.length, 2);
+  ad = false;
+  deliver({ data: { ...solo, alone: false, line: { ...solo.line, seq: solo.line.seq + 1 } } });
+  assert.equal(arrivals.length, 3);
+  assert.equal(arrivals[2]!.replaySeq, solo.line.seq);
+  assert.equal(arrivals[2]!.replayControlSeq, 8);
   location.href = 'https://www.youtube.com/watch?v=aqz-KE-bpKQ';
   moved();
   assert.equal(read(), null, 'a new title still needs its own metadata');

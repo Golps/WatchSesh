@@ -9,8 +9,10 @@ import {
   RECONNECT_GRACE,
   WAIT_LIMIT,
   openRoom,
+  playbackSource,
   step,
   type ChatLine,
+  type Joined,
   type Room,
   type RoomView,
 } from '../packages/shared/src/index';
@@ -657,6 +659,115 @@ async function playbackRoom(
     send(server, who, 'intent', { mediaId: '1', pos, playing, rolling: false, at: Date.now() });
   return { server, host, peer, token, sockets, room, press, storage };
 }
+
+async function soloRejoin() {
+  const { server, host, peer, token, sockets, room } = await playbackRoom();
+  await send(server, host, 'leave');
+  const resumeTitle = {
+    source: playbackSource(room()),
+    controlSeq: room().controlSeq ?? 0,
+    mediaId: '2',
+    title: 'Next episode',
+    pos: 12,
+    playing: false,
+  };
+  const disconnect = async () => {
+    peer.readyState = 3;
+    await server.onClose(peer as never);
+  };
+  const join = async (name: string, args: object = {}) => {
+    const socket = new FakeSocket(newSeat(Date.now()), name);
+    sockets.push(socket);
+    const response = await send(server, socket, 'join', { code: room().code, name, ...args });
+    assert.ok(response?.['ok']);
+    return response['value'] as Joined;
+  };
+  return { server, peer, token, room, resumeTitle, disconnect, join };
+}
+
+test('a solo rejoin and a racing guest agree on one title in either order', async () => {
+  for (const guestFirst of [false, true]) {
+    const { token, room, resumeTitle, disconnect, join } = await soloRejoin();
+    await disconnect();
+    const back = () => join('Returning', { token, resumeTitle });
+    const guest = () => join('New guest');
+    const [first, second] = await Promise.all(guestFirst ? [guest(), back()] : [back(), guest()]);
+    const expected = guestFirst ? '1' : '2';
+    assert.equal((guestFirst ? second : first).resumedTitle, guestFirst ? undefined : true);
+    assert.equal(first.room.timeline.mediaId, expected);
+    assert.equal(second.room.timeline.mediaId, expected);
+    assert.equal(room().timeline.mediaId, expected);
+    assert.equal(room().members.length, 2);
+    if (!guestFirst) {
+      assert.equal(room().timeline.title, resumeTitle.title);
+      assert.equal(room().timeline.pos, resumeTitle.pos);
+      assert.equal(room().timeline.by, first.memberId);
+    }
+  }
+});
+
+test('a second offline episode cannot replace a guest’s title or pause during admission', async () => {
+  for (const mode of ['solo', 'guest', 'pause']) {
+    const { server, host, peer, room, press } = await playbackRoom();
+    if (mode === 'solo') await send(server, peer, 'leave');
+    const before = room();
+    if (mode === 'pause') await press(peer, false, 75);
+    const result = await send(server, host, 'intent', {
+      source: playbackSource(before),
+      replaySeq: before.timeline.seq,
+      replayControlSeq: before.controlSeq ?? 0,
+      mediaId: '3',
+      pos: 15,
+      playing: true,
+      rolling: true,
+      at: Date.now(),
+    });
+    assert.ok(result?.['ok']);
+    assert.equal(room().timeline.mediaId, mode === 'solo' ? '3' : '1');
+    if (mode === 'pause') {
+      assert.equal(room().timeline.rate, 0);
+      assert.equal(room().timeline.pos, 75);
+    }
+  }
+});
+
+test('a stale or unavailable solo title never blocks a seat reclaim', async () => {
+  for (const reason of ['legacy', 'invalid', 'incomplete', 'visit', 'control', 'peer']) {
+    const { server, peer, token, room, resumeTitle, disconnect, join } = await soloRejoin();
+    if (reason === 'control') {
+      await send(server, peer, 'control', { control: 'host' });
+      await send(server, peer, 'control', { control: 'everyone' });
+      assert.notEqual(room().controlSeq, resumeTitle.controlSeq);
+    }
+    await disconnect();
+    if (reason === 'peer') await join('New guest');
+    if (reason === 'visit') resumeTitle.source = { ...resumeTitle.source, since: 12 };
+    if (reason === 'invalid') resumeTitle.mediaId = 'not-a-netflix-id';
+    const hint = reason === 'legacy' ? undefined : reason === 'incomplete' ? {} : resumeTitle;
+    const back = await join('Returning', { token, resumeTitle: hint });
+    assert.equal(back.memberId, peer.state.memberId);
+    assert.equal(back.room.timeline.mediaId, '1', reason);
+    if (reason === 'legacy') assert.equal(back.canRetryTitle, true);
+    if (reason === 'control' || reason === 'peer') assert.equal(back.canRetryTitle, undefined);
+  }
+});
+
+test('a current solo host can resume a playing title, a fresh join cannot', async () => {
+  const { server, peer, token, room, resumeTitle, disconnect, join } = await soloRejoin();
+  await send(server, peer, 'control', { control: 'host' });
+  resumeTitle.controlSeq = room().controlSeq!;
+  resumeTitle.playing = true;
+  await disconnect();
+  const back = await join('Host', { token, resumeTitle });
+  assert.equal(back.room.timeline.mediaId, '2');
+  assert.equal(back.room.timeline.rate, 1);
+  assert.equal(back.room.hostId, back.memberId);
+  const fresh = await soloRejoin();
+  await send(fresh.server, fresh.peer, 'leave');
+  assert.equal(fresh.room().members.length, 0);
+  const newcomer = await fresh.join('First', { resumeTitle: fresh.resumeTitle });
+  assert.equal(newcomer.room.timeline.mediaId, '1');
+});
 
 for (const clearing of [false, true]) {
   test(`a transient alarm failure cannot swallow a saved buffering ${clearing ? 'clear' : 'hold'}`, async (t) => {

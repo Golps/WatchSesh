@@ -41,6 +41,7 @@ export class WatchTab {
   /** The room media this tab was last steered to. */
   #steeredTo: string | null = null;
   #choice: TitleChoice | null = null;
+  #resumeControlSeq: number | null = null;
   #claimedTab: number | undefined;
   #generation = 0;
   #session = 0;
@@ -76,6 +77,7 @@ export class WatchTab {
     this.#claimedTab = undefined;
     this.#route = null;
     this.#seen = null;
+    this.#resumeControlSeq = null;
     this.#choice = null;
     this.#steeredTo = null;
     this.#navigating = null;
@@ -103,6 +105,13 @@ export class WatchTab {
     // A page-complete event can supersede this follow while the tab settles.
     if (mediaId === this.#choice?.mediaId || mediaId !== this.#steeredTo) this.#choice = null;
     if (openOnly && this.#choice?.status === 'interrupted') this.#choice.status = 'restore';
+    if (
+      this.#resumeControlSeq !== null &&
+      (!follow.alone || !follow.mayControl || this.#resumeControlSeq !== (room.controlSeq ?? 0))
+    ) {
+      this.#resumeControlSeq = null;
+      if (this.#choice) this.#choice.status = 'restore';
+    }
     if (this.#route?.mediaId !== mediaId) this.#route = null;
     const tabId = await this.find(room, generation);
     if (generation !== this.#generation) return;
@@ -194,6 +203,11 @@ export class WatchTab {
     if (openOnly) return;
     await this.#deliver(async () => {
       if (generation !== this.#generation) return;
+      if (this.#resumeControlSeq !== null) {
+        follow = { ...follow, resumeControlSeq: this.#resumeControlSeq };
+        this.#resumeControlSeq = null;
+        this.#choice = null;
+      }
       await answer(sendMessage('sync:follow', follow, { tabId }), undefined);
     });
   }
@@ -204,6 +218,8 @@ export class WatchTab {
    * over from steering, which is ignored.
    */
   chose(state: PlayerState): boolean {
+    // The page will check its current episode against the admitted snapshot.
+    if (this.#resumeControlSeq !== null) return false;
     const steering = this.#navigating;
     if (
       steering &&
@@ -221,8 +237,27 @@ export class WatchTab {
   }
 
   /** Remember only choices made before the socket regained its seat. */
-  rejoined(): void {
-    if (this.#choice) this.#choice.status = 'interrupted';
+  rejoined(recovery?: RoomView): void {
+    this.#resumeControlSeq = recovery ? (recovery.controlSeq ?? 0) : null;
+    if (recovery) this.confirmedTitle(recovery);
+    else if (this.#choice) this.#choice.status = 'interrupted';
+  }
+
+  /** Acknowledging local playback must not navigate a newer page back to it. */
+  confirmedTitle(room: RoomView): void {
+    if (this.#seen?.code === room.code && room.rev < this.#seen.rev) return;
+    // A page load can still read the previous episode during chat restoration.
+    this.#generation++;
+    this.#seen = { code: room.code, rev: room.rev };
+    this.#steeredTo = room.timeline.mediaId;
+    if (this.#choice?.mediaId === this.#steeredTo) this.#choice = null;
+  }
+
+  /** Restore only the rejected page. Browsing away retires the choice. */
+  retryDeclined(mediaId: string): boolean {
+    if (this.#choice?.mediaId !== mediaId) return false;
+    this.#choice.status = 'restore';
+    return true;
   }
 
   #stillOnChoice(tab: Browser.tabs.Tab | null, room: RoomView, choice: TitleChoice): boolean {
@@ -247,8 +282,16 @@ export class WatchTab {
   }
 
   /** What a tab's player shows, or null when it can't tell. */
-  read(tabId: number): Promise<PlayerState | null> {
-    return answer(sendMessage('sync:read', undefined, { tabId }), null);
+  read(tabId: number, expectedMedia?: string): Promise<PlayerState | null> {
+    const result = answer(sendMessage('sync:read', undefined, { tabId }), null);
+    if (!expectedMedia) return result;
+    return result.then(async (player) => {
+      if (!player || player.mediaId !== expectedMedia) return null;
+      const tab = await browser.tabs.get(tabId).catch(() => null);
+      if (!tab || tab.pendingUrl) return null;
+      const page = servicePage(tab.url);
+      return page?.service.id === player.service && page.mediaId === expectedMedia ? player : null;
+    });
   }
 
   /**

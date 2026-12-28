@@ -52,6 +52,11 @@ const nameSchema = z.string().max(NAME_MAX * 4);
 const titleSchema = z.string().max(TITLE_MAX * 4);
 const mediaSchema = z.string().trim().min(1).max(96);
 const positionSchema = z.number().min(0).max(LONGEST_MEDIA_SEC);
+const playbackSourceSchema = z.object({
+  code: codeSchema,
+  mediaId: mediaSchema,
+  since: z.number().int().nonnegative(),
+});
 const millisSchema = z.number().int().min(0).max(60_000);
 
 // A track a member sends through the call service; others pull it by this pair.
@@ -127,6 +132,18 @@ const opSchema = z.discriminatedUnion('op', [
       password: sessionPasswordSchema.optional(),
       // From an earlier join: reclaims that member during the reconnect grace.
       token: z.string().min(1).max(128).optional(),
+      // A bad optional player sample must not cost a returning viewer their seat.
+      resumeTitle: z
+        .object({
+          source: playbackSourceSchema,
+          mediaId: mediaSchema,
+          title: titleSchema,
+          pos: positionSchema,
+          playing: z.boolean(),
+          controlSeq: z.number().int().nonnegative(),
+        })
+        .optional()
+        .catch(undefined),
       roundTrip: millisSchema.optional(),
     }),
   }),
@@ -157,9 +174,7 @@ const opSchema = z.discriminatedUnion('op', [
       afterSeq: z.number().int().nonnegative().optional(),
       replaySeq: z.number().int().nonnegative().optional(),
       replayControlSeq: z.number().int().nonnegative().optional(),
-      source: z
-        .object({ code: codeSchema, mediaId: mediaSchema, since: z.number().int().nonnegative() })
-        .optional(),
+      source: playbackSourceSchema.optional(),
       mediaId: mediaSchema,
       title: titleSchema.optional(),
       pos: positionSchema,
@@ -291,6 +306,10 @@ export const chatLineSchema = z.object({
 });
 
 export const joinedSchema = z.object({
+  /** This host adopted the episode offered by a returning solo viewer. */
+  resumedTitle: z.literal(true).optional(),
+  /** The host can recheck solo status if the player was unreadable at rejoin. */
+  canRetryTitle: z.literal(true).optional(),
   /** Server clock at reply, so a new player can follow on its first round trip. */
   timing: z.object({ received: z.number(), sent: z.number() }).optional(),
   memberId: z.string(),
