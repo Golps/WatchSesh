@@ -450,7 +450,7 @@ export class SeshRoom extends Server<Env> {
     switch (request.op) {
       case 'create':
         return this.#create(connection, seat, request.args, now);
-      case 'watch':
+      case 'watch': {
         if (!room || request.args.code !== room.code) return refuse('J01');
         if (seat.memberId) return refuse('S03');
         if (this.#password && !(await this.#unlock(connection, request.args.password)))
@@ -463,7 +463,19 @@ export class SeshRoom extends Server<Env> {
           ...connection.state!,
           lobbyName: cleanName(request.args.name),
         });
-        return done(this.#view(room, this.#rev, now));
+        const { afterChat } = request.args;
+        // Send the newest cursor even on initial admission. A reconnect can
+        // then ask for only unseen retained messages, without replaying chat on
+        // every join. If a cursor has aged out, all retained lines are newer.
+        const index = this.#chat.findIndex((line) => line.id === afterChat);
+        return done({
+          ...this.#view(room, this.#rev, now),
+          chat: {
+            cursor: this.#chat.at(-1)?.id ?? null,
+            lines: afterChat === undefined ? [] : this.#chat.slice(index + 1),
+          },
+        });
+      }
       case 'join':
         return this.#join(connection, seat, request.args, now, receivedAt);
       case 'time':
@@ -766,22 +778,33 @@ export class SeshRoom extends Server<Env> {
   async #close(): Promise<void> {
     await this.#endCalls('room_closed');
     const room = this.#room;
-    if (room) {
-      await this.#reportCallUsage(room, Date.now());
-      this.#tell({ ev: 'closed' });
-    }
+    if (room) await this.#reportCallUsage(room, Date.now());
+    const retireAt = await nextRetirement(this.ctx.storage);
+    // A failed durable deletion must leave the room available for a retry.
+    // This also forgets which call sessions belonged to whom (call.ts).
+    await clearRoomKeepingRetirements(this.ctx.storage);
     this.#room = null;
     this.#password = null;
     this.#callSince = null;
     this.#chat = [];
     this.#callLiveness = new CallLiveness();
-    await this.ctx.storage.deleteAlarm();
-    this.#alarmAt = null;
-    // Also forgets which call sessions belonged to whom (call.ts).
-    await clearRoomKeepingRetirements(this.ctx.storage);
-    this.#retireAt = await nextRetirement(this.ctx.storage);
+    this.#retireAt = retireAt;
+    const frame = JSON.stringify({ ev: 'closed' } satisfies RoomEvent);
+    for (const connection of this.getConnections<Seat>()) {
+      const seat = connection.state;
+      const stillMember = !!seat?.memberId && !!room && !!member(room, seat.memberId);
+      try {
+        if (room && hearsRoom(seat, stillMember)) connection.send(frame);
+      } catch (error) {
+        log('room_close_notify_failed', { error: describeError(error) });
+      }
+      try {
+        connection.close(1001, 'J08');
+      } catch (error) {
+        log('room_close_socket_failed', { error: describeError(error) });
+      }
+    }
     await this.#planAlarm();
-    for (const connection of this.getConnections()) connection.close(1001, 'J08');
   }
 
   /**
@@ -815,14 +838,20 @@ export class SeshRoom extends Server<Env> {
     if (next === before) return;
     // Whoever is no longer in the room must stop hearing its call, however they
     // went: their call sessions are closed even if their page never says goodbye.
-    let retiring = extra;
-    for (const gone of before?.members ?? []) {
-      if (member(next, gone.id)) continue;
-      retiring = {
-        ...(await memberRetirements(this.ctx.storage, gone.id, Date.now())),
-        ...retiring,
-      };
-    }
+    const gone =
+      before && before.members !== next.members
+        ? before.members.filter((each) => !member(next, each.id))
+        : null;
+    const retiring = gone?.length
+      ? {
+          ...(await memberRetirements(
+            this.ctx.storage,
+            new Set(gone.map(({ id }) => id)),
+            Date.now(),
+          )),
+          ...extra,
+        }
+      : extra;
     const usage = await this.#store(next, undefined, retiring);
     try {
       if (retiring !== extra) this.#retireAt = await nextRetirement(this.ctx.storage);

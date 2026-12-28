@@ -24,7 +24,7 @@ Your browser remembers your display name and theme. The extension saves your pai
 
 People with the invite link or room code can join an open room on its host’s server. If the room has a password, the server checks it against a salted hash. The room holds display names, avatars, player IDs, and playback state. Members choose their own names.
 
-The host’s server stores the latest 50 chat messages, including quoted text in replies, for extension users who join or reconnect. It deletes the room’s chat when the room closes. A website lobby tab keeps up to 100 entries in memory. The extension saves up to 150 messages and activity entries on the device and clears them when you explicitly leave. Chat is encrypted in transit. The host’s server can read it.
+The host’s server stores the latest 50 chat messages, including quoted text in replies, for extension users who join or reconnect and website lobby tabs that reconnect. It deletes the room’s chat when the room closes. A website lobby tab keeps up to 100 entries in memory. The extension saves up to 150 messages and activity entries on the device and clears them when you explicitly leave. Chat is encrypted in transit. The host’s server can read it.
 
 The extension and demo use text chat. Demo messages stay in this tab and are never sent to a room. The people in the demo are fictional.
 

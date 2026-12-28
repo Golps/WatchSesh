@@ -32,7 +32,7 @@ test('retirement closes a removed member’s publications and subscriptions, not
   const { values, storage } = memory();
   values.set('call-session:a', 'removed');
   values.set('call-session:b', 'other');
-  const pending = await memberRetirements(storage, 'removed', 0);
+  const pending = await memberRetirements(storage, new Set(['removed']), 0);
   await storage.put(pending);
   const bodies: unknown[] = [];
   t.mock.method(globalThis, 'fetch', async (_url, init) => {

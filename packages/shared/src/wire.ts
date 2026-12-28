@@ -113,6 +113,8 @@ const opSchema = z.discriminatedUnion('op', [
       code: codeSchema,
       name: nameSchema,
       password: sessionPasswordSchema.optional(),
+      // Omit on initial admission, or send the last seen line when reconnecting.
+      afterChat: z.string().min(1).max(128).nullable().optional(),
     }),
   }),
   z.object({
@@ -314,7 +316,9 @@ export type Joined = z.output<typeof joinedSchema>;
 /** What each op answers with when it succeeds. */
 export const REPLIES = {
   create: roomViewSchema,
-  watch: roomViewSchema,
+  watch: roomViewSchema.extend({
+    chat: z.object({ cursor: z.string().nullable(), lines: z.array(chatLineSchema) }).optional(),
+  }),
   join: joinedSchema,
   profile: roomViewSchema,
   leave: z.null(),
