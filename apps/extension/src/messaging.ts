@@ -20,6 +20,13 @@ export type PlayerState = {
   readonly playing: boolean;
 };
 
+/** The page identity sampled with a wait, including a clear from the catalog. */
+export type PlayerWait = {
+  readonly service: ServiceId;
+  readonly mediaId: string | null;
+  readonly wait: Wait | null;
+};
+
 /** What the sesh's tab should play, and how it may respond to its viewer. */
 export type Follow = {
   /** Media IDs can overlap across services. Older backgrounds omit the service. */
@@ -52,7 +59,7 @@ interface Messages {
   'player:intent'(intent: ArgsOf<'intent'>): void;
   /** The player is ready on media the room isn't playing. */
   'player:arrived'(state: PlayerState & Pick<ArgsOf<'intent'>, 'source'>): void;
-  'player:wait'(wait: Wait | null): void;
+  'player:wait'(report: PlayerWait): void;
   /** Paused at the start point of the cued change `seq`, ready to play. */
   'player:ready'(seq: number): void;
   'player:stopped'(reason: StreamStop): void;

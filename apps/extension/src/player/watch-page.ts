@@ -315,6 +315,7 @@ export function runWatchPage(
       video: () => (waitingOnRoomMedia() ? ready() : null),
       hidden,
       ad: () => follow !== null && pageMedia() !== null && (service.ad?.() ?? false),
+      media: pageMedia,
       seeking: () => sync.seeking,
       loading: () =>
         waitingOnRoomMedia() &&
@@ -327,9 +328,10 @@ export function runWatchPage(
           afterAd: follow?.line.mediaId === adFor,
         }),
       report: (wait) => {
-        if (wait === 'ad') adFor = pageMedia();
+        const mediaId = pageMedia();
+        if (wait === 'ad') adFor = mediaId;
         if (wait === null) adFor = null;
-        return sendMessage('player:wait', wait);
+        return sendMessage('player:wait', { service: service.id, mediaId, wait });
       },
     }),
   );
