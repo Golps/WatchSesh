@@ -113,7 +113,8 @@ export class Sesh {
   #admitted: RoomLink | null = null;
   #queue: Promise<unknown> = Promise.resolve();
   #lobby: LobbyQueue = { tail: null };
-  #wait: Wait | null = null;
+  // Undefined means no wait has been loaded or reported yet. Null means clear.
+  #wait: Wait | null | undefined;
   #lastSample: { wall: number; steady: number; pending?: boolean; retryAt?: number } = {
     wall: 0,
     steady: 0,
@@ -143,7 +144,11 @@ export class Sesh {
       const { membership } = await readSesh();
       if (membership && !this.#link) {
         // A suspended background forgot what its player was waiting on.
-        this.#wait ??= await recallWait();
+        if (this.#wait === undefined) {
+          const saved = await recallWait();
+          // The live player may have reported or cleared a wait during the read.
+          if (this.#wait === undefined) this.#wait = saved;
+        }
         await updateSesh((state) => ({ ...state, link: 'reconnecting' }));
         await requireServiceAccess(true);
         this.#link = this.#connect(membership.code, true);
@@ -871,7 +876,7 @@ export class Sesh {
     this.#admitted = null;
     this.#heardSeq = 0;
     this.#lobby = { tail: null };
-    this.#wait = null;
+    this.#wait = undefined;
     void rememberWait(null);
     this.#unsent = null;
     this.#answered = null;
