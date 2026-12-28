@@ -220,6 +220,21 @@ test('a committed departure invalidates a wait whose tab check already finished'
   assert.equal(h.room.timeline.hold, false);
 });
 
+test('a delayed departure cannot clear an ad after the same tab returns', async (t) => {
+  const h = harness(t);
+  await flush();
+  const release = h.deferRead();
+  h.navigate(elsewhere);
+  h.navigate(movie);
+  await flush();
+  await h.report('ad');
+  assert.equal(h.room.members[0]?.wait, 'ad');
+  release();
+  await flush();
+  assert.equal(h.room.members[0]?.wait, 'ad');
+  assert.equal(h.room.timeline.hold, true);
+});
+
 test('a slow older tab lookup cannot restore a wait after it has cleared', async (t) => {
   const h = harness(t);
   await flush();
