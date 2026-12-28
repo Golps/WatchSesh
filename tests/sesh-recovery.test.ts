@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import * as shared from '../packages/shared/src/index';
+import { PlayerSync } from '../apps/extension/src/player/player-sync';
 import { watchWaits } from '../apps/extension/src/player/waits';
 import { deferred, flush, loadRuntime } from './helpers/runtime';
 import type { LinkEvents } from '../apps/extension/src/sesh/room-link';
@@ -930,6 +931,186 @@ test('a queued skip expires on a new title, native press, disconnect or handoff'
   }
 });
 
+const join = (id: string): shared.RoomInput => ({ kind: 'join', id, name: id, key: id });
+
+test('a lost lobby skip cannot replay as Play or Pause over a newer command', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: 1_000 });
+  for (const press of ['back', 'forward'] as const) {
+    for (const saved of [false, true]) {
+      const playing = press === 'forward';
+      const h = joiningSession();
+      const {
+        code,
+        service,
+        timeline: { mediaId },
+      } = h.room;
+      await h.session.join(code, async () => 7);
+      const link = h.links[0]!;
+      let room = shared.openRoom(
+        code,
+        { service, mediaId, title: '', pos: 50, playing, control: 'everyone' },
+        0,
+      );
+      for (const id of ['viewer', 'peer']) room = shared.step(room, join(id), 0);
+      link.events.event({ ev: 'room', room: shared.viewOf(room, 2, Date.now()) });
+      await flush();
+      const reply = deferred<unknown>();
+      h.io.read = async () => ({ service, mediaId, title: '', pos: 51, playing });
+      h.io.send = (op) => {
+        if (op === 'intent') return reply.promise;
+        if (op !== 'join') return null;
+        return Promise.resolve({
+          ok: true,
+          value: {
+            ...h.state.membership,
+            room: shared.viewOf(room, 5, Date.now()),
+            photos: {},
+            chat: [],
+          },
+        });
+      };
+      const skip = h.session.remote(press, code);
+      await flush();
+      const intents = () => link.sent.filter((frame) => frame.op === 'intent');
+      const intent = intents()[0]!.args as shared.Intent;
+      assert.equal(intent.pos, playing ? 61 : 40);
+      assert.equal('positionOnly' in intent, false);
+      // The socket can close on either side of the server committing the skip.
+      if (saved) room = shared.step(room, { kind: 'intent', id: 'viewer', intent }, Date.now());
+      link.open = false;
+      link.events.dropped();
+      reply.resolve({ ok: false, code: 'N02' });
+      await skip;
+      room = shared.step(room, { kind: 'lost', id: 'viewer' }, Date.now());
+      room = shared.step(
+        room,
+        {
+          kind: 'intent',
+          id: 'peer',
+          intent: { mediaId, pos: 110, playing: !playing, rolling: false, at: Date.now() },
+        },
+        Date.now(),
+      );
+      room = shared.step(room, join('viewer'), Date.now());
+      link.open = true;
+      link.events.opened();
+      await flush();
+      assert.equal(h.state.link, 'live');
+      assert.equal(h.state.room?.timeline.by, 'peer');
+      assert.equal(intents().length, 1);
+    }
+  }
+});
+
+test('offline seeks and clock reports do not create or extend a Play press', async (t) => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: 10_000 });
+  for (const action of ['seek', 'clock', 'press then seek', 'expired press then seek']) {
+    const h = joiningSession();
+    const { service, timeline } = h.room;
+    const source = shared.playbackSource(h.room);
+    const follows: Follow[] = [];
+    h.io.follow = async (_room, follow) => {
+      follows.push(follow!);
+    };
+    await h.session.join(h.room.code, async () => 7);
+    const link = h.links[0]!;
+    const started = action === 'seek' || action === 'clock';
+    const video = { currentTime: 0, paused: !started, muted: false, volume: 1 };
+    const reports: shared.Intent[] = [];
+    const player = new PlayerSync(
+      () => video,
+      { play() {}, pause() {}, seek() {}, setRate() {} },
+      {
+        ready() {},
+        intent(args) {
+          const report = { ...args, mediaId: timeline.mediaId, source };
+          reports.push(report);
+          void h.session.intent(report);
+        },
+      },
+      () => false,
+      () => true,
+    );
+    player.follow({
+      ...follows.at(-1)!,
+      line: { ...timeline, rate: started ? 1 : 0, at: Date.now() },
+    });
+    link.open = false;
+    link.events.dropped();
+    if (!started) {
+      video.paused = false;
+      player.noticed('play');
+      t.mock.timers.tick(250);
+    }
+    if (action !== 'clock') player.userSeeking();
+    video.currentTime = 90;
+    if (action === 'clock') player.tick();
+    else player.noticed('seeked');
+    await flush();
+    assert.equal(reports.length, started ? 1 : 2);
+    assert.equal(reports.at(-1)!.pos, 90);
+    if (action.startsWith('expired')) t.mock.timers.tick(14_900);
+    // A peer paused elsewhere before this tab came back.
+    const room = { ...h.room, rev: 2, timeline: { ...timeline, by: 'peer', seq: 2, pos: 40 } };
+    h.io.read = async () => ({
+      service,
+      mediaId: timeline.mediaId,
+      title: '',
+      pos: 90,
+      playing: true,
+    });
+    h.io.send = (op) => {
+      if (op === 'intent') return Promise.resolve({ ok: true, value: room });
+      if (op !== 'join') return null;
+      return Promise.resolve({
+        ok: true,
+        value: { ...h.state.membership, room, photos: {}, chat: [] },
+      });
+    };
+    link.open = true;
+    link.events.opened();
+    await flush();
+    assert.equal(h.state.link, 'live');
+    const replay = link.sent.filter((m) => m.op === 'intent');
+    assert.equal(replay.length, action === 'press then seek' ? 1 : 0, action);
+    if (replay.length) assert.equal((replay[0]!.args as shared.Intent).pos, 40);
+    if (action !== 'clock') assert.equal(follows.at(-1)?.declinedPressId, reports.at(-1)!.pressId);
+    player.stop();
+  }
+});
+
+test('a lobby skip during admission cannot displace an offline player press', async () => {
+  const h = joiningSession();
+  const {
+    code,
+    service,
+    timeline: { mediaId },
+  } = h.room;
+  await h.session.join(code, async () => 7);
+  const link = h.links[0]!;
+  link.open = false;
+  link.events.dropped();
+  const player = { service, mediaId, title: '', pos: 42, playing: true };
+  h.io.read = async () => player;
+  await h.session.intent({
+    ...player,
+    source: shared.playbackSource(h.room),
+    rolling: true,
+    at: Date.now(),
+  });
+  const seat = deferred<unknown>();
+  h.io.send = (op) => (op === 'join' ? seat.promise : Promise.resolve({ ok: true, value: h.room }));
+  link.open = true;
+  link.events.opened();
+  await flush();
+  await assert.rejects(h.session.remote('forward', code), { code: 'N04' });
+  seat.resolve({ ok: true, value: { ...h.state.membership, room: h.room, photos: {}, chat: [] } });
+  await flush();
+  const intents = link.sent.filter((frame) => frame.op === 'intent');
+  assert.equal(intents.length, 1);
+  assert.equal((intents[0]!.args as shared.Intent).playing, true);
+});
+
 test('lobby skips preserve a pending restart without unpausing a manual pause', async () => {
   const h = joiningSession();
   const code = h.room.code;
@@ -1005,6 +1186,48 @@ const skip = (room: shared.RoomView, pos: number, pressId?: string) => ({
   playing: true,
   rolling: true,
   ...(pressId && { pressId }),
+});
+
+test('a quick reconnect cancels the paced seek but keeps a deliberate press before it', async (t) => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: 10_000 });
+  for (const play of [false, true]) {
+    const h = joiningSession();
+    await h.session.join(h.room.code, async () => 7);
+    const link = h.links[0]!;
+    const view = h.room;
+    const title = view.timeline.mediaId;
+    const sent: shared.Intent[] = [];
+    h.io.read = async () => ({
+      service: view.service,
+      mediaId: title,
+      pos: 80,
+      playing: true,
+      title: '',
+    });
+    h.io.send = (op) => {
+      if (op !== 'intent') return null;
+      sent.push(link.sent.at(-1)!.args as shared.Intent);
+      return Promise.resolve({ ok: true, value: view });
+    };
+    for (let pos = 1; pos <= 5; pos++) await h.session.intent(skip(view, pos));
+    sent.length = 0;
+    const press = play ? h.session.intent(skip(view, 5)) : undefined;
+    const seek = h.session.intent({ ...skip(view, 80), positionOnly: true });
+    assert.equal(sent.length, 0);
+    link.open = false;
+    link.events.dropped();
+    await flush();
+    t.mock.timers.tick(250);
+    link.open = true;
+    link.events.opened();
+    await flush();
+    t.mock.timers.tick(1_500);
+    await Promise.all([press, seek]);
+    assert.deepEqual(
+      sent.map((intent) => intent.replaySeq),
+      play ? [view.timeline.seq] : [],
+    );
+  }
 });
 
 test('a held skip key stays within what a room takes, and its last stop always arrives', async (t) => {

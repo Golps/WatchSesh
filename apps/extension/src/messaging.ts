@@ -10,6 +10,7 @@ import type {
   Timeline,
   Wait,
 } from '@watchsesh/shared';
+import type { PlayerIntent } from './player/player-sync';
 
 /** What a watch page's player shows right now. */
 export type PlayerState = {
@@ -56,7 +57,7 @@ interface Messages {
   'page:loaded'(): void;
   /** The sesh's tab is still playing; wakes a background the browser suspended. */
   'page:alive'(): void;
-  'player:intent'(intent: ArgsOf<'intent'>): void;
+  'player:intent'(intent: PlayerIntent): void;
   /** The player is ready on media the room isn't playing. */
   'player:arrived'(state: PlayerState & Pick<ArgsOf<'intent'>, 'source'>): void;
   'player:wait'(report: PlayerWait): void;
