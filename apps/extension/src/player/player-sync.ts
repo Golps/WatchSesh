@@ -19,7 +19,9 @@ export type PlayerControls = {
  * while Netflix plays fine, so the video's clock is watched instead.
  */
 export type VideoState = Pick<HTMLVideoElement, 'currentTime' | 'paused' | 'muted' | 'volume'> &
-  Partial<Pick<HTMLVideoElement, 'playbackRate' | 'buffered' | 'seekable' | 'seeking'>>;
+  Partial<
+    Pick<HTMLVideoElement, 'playbackRate' | 'buffered' | 'seekable' | 'seeking' | 'currentSrc'>
+  >;
 
 export type SyncHooks = {
   intent(intent: Omit<ArgsOf<'intent'>, 'mediaId' | 'title'>): void;
@@ -183,8 +185,12 @@ export class PlayerSync {
       explicitPause?: boolean;
     };
   } | null = null;
-  /** Catch-up seeks made while playing since the player was last in sync. */
-  #catchUps: { count: number; last: number } = { count: 0, last: -Infinity };
+  // A provider can temporarily unmount a decoder, or alternate between two.
+  // Only the same decoder playing the same resource inherits its retry delay.
+  #catchUps = new WeakMap<
+    VideoState,
+    { source: string | undefined; count: number; last: number }
+  >();
   /** Until when a play without the viewer's own gesture belongs to the service. */
   #settleUntil = 0;
 
@@ -320,7 +326,7 @@ export class PlayerSync {
     this.#lastPlayTry = -Infinity;
     this.#refusedSince = null;
     this.#moved = null;
-    this.#catchUps = { count: 0, last: -Infinity };
+    this.#catchUps = new WeakMap();
     this.#settleUntil = 0;
   }
 
@@ -758,7 +764,7 @@ export class PlayerSync {
           this.#release();
           return;
         }
-        if (!this.#mayCatchUp(clock, video.paused)) {
+        if (!this.#mayCatchUp(clock, video)) {
           // Repeated keyframe overshoots can leave a player ahead for 30 s.
           // Slow it between retries only after its clock has advanced.
           if (drift <= SEEK_SEC || video.seeking) {
@@ -871,15 +877,22 @@ export class PlayerSync {
     return !video.paused && last !== null && clock - this.#moved!.at >= STALL_AFTER;
   }
 
-  #mayCatchUp(clock: number, starting: boolean): boolean {
-    const { last } = this.#catchUps;
+  #mayCatchUp(clock: number, video: VideoState): boolean {
+    const prior = this.#catchUps.get(video);
+    const elapsed = clock - (prior?.last ?? -Infinity);
     // A paused decoder gets one positioning seek for this start. Backoff from
     // a previous run must not leave it paused while everyone else plays.
-    const count = starting || clock - last > RESEEK_BACKOFF.forgetMs ? 0 : this.#catchUps.count;
+    const count =
+      !prior ||
+      video.paused ||
+      prior.source !== video.currentSrc ||
+      elapsed > RESEEK_BACKOFF.forgetMs
+        ? 0
+        : prior.count;
     const wait =
       count === 0 ? 0 : Math.min(RESEEK_BACKOFF.firstMs * 2 ** (count - 1), RESEEK_BACKOFF.maxMs);
-    if (clock - last < wait) return false;
-    this.#catchUps = { count: count + 1, last: clock };
+    if (elapsed < wait) return false;
+    this.#catchUps.set(video, { source: video.currentSrc, count: count + 1, last: clock });
     return true;
   }
 
