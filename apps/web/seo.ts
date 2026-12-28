@@ -137,6 +137,7 @@ export function renderSeo(
     });
   }
   if (path === '/host') result = result.replace(/<a data-source\b[^>]*>[^<]*<\/a>/, '');
+  if (path !== '/') result = result.replace(/\s*<link\b[^>]*\bdata-home-preload\b[^>]*>/g, '');
   return staticSite ? publicMarkup(result) : result;
 }
 
