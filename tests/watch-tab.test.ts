@@ -744,6 +744,90 @@ test('rejoining the same title checks the tab again after a departure', async ()
   assert.deepEqual(h.navigations, []);
 });
 
+const otherTitle = {
+  service: 'netflix' as const,
+  mediaId: '81234568',
+  title: 'Next episode',
+  pos: 0,
+  playing: true,
+};
+
+test('leaving an offline choice retires its correction before another visit', async () => {
+  const h = harness();
+  await h.tab.follow(room, follow);
+  const url = 'https://www.netflix.com/watch/81234568';
+  h.io.get = async (id) => ({ id, url });
+  assert.equal(h.tab.chose(otherTitle), true);
+  h.tab.rejoined();
+  await h.tab.follow(room, follow);
+  h.updated(7, { url: 'https://www.netflix.com/browse' });
+  await flush();
+  h.updated(7, { url });
+  await flush();
+  await h.tab.follow(room, follow, true);
+  assert.deepEqual(h.navigations, []);
+});
+
+test('a page completion during or after rejoining finishes the same correction once', async () => {
+  const url = 'https://www.netflix.com/watch/81234568';
+  for (const overlap of [false, true]) {
+    const h = harness();
+    await h.tab.follow(room, follow);
+    assert.equal(h.tab.chose(otherTitle), true);
+    h.tab.rejoined();
+    let loading = true;
+    h.io.get = async (id) => ({ id, url, status: loading ? 'loading' : 'complete' });
+    const join = h.tab.follow(room, follow, true);
+    if (!overlap) await join;
+    assert.deepEqual(h.navigations, []);
+    loading = false;
+    h.updated(7, { status: 'complete' });
+    await join;
+    await flush();
+    await h.tab.follow(room, follow);
+    assert.deepEqual(h.navigations, [movie]);
+  }
+});
+
+test('rejoining after a choice leaves a different destination or pending navigation alone', async () => {
+  const url = 'https://www.netflix.com/watch/81234568';
+  for (const destination of [
+    { url: 'https://www.netflix.com/browse' },
+    { url: 'https://www.netflix.com/watch/81234569' },
+    { url: 'https://example.com/draft' },
+    { url, pendingUrl: 'https://www.netflix.com/browse' },
+    { url, status: 'loading' },
+  ]) {
+    const h = harness();
+    await h.tab.follow(room, follow);
+    assert.equal(h.tab.chose(otherTitle), true);
+    h.tab.rejoined();
+    h.io.get = async (id) => ({ id, ...destination });
+    await h.tab.follow(room, follow, true);
+    await h.tab.follow(room, follow);
+    assert.deepEqual(h.navigations, []);
+  }
+});
+
+test('a failed rejoin correction can only retry on the interrupted title', async () => {
+  const url = 'https://www.netflix.com/watch/81234568';
+  for (const destination of [url, 'https://www.netflix.com/browse']) {
+    const h = harness();
+    await h.tab.follow(room, follow);
+    h.io.get = async (id) => ({ id, url });
+    h.tab.chose(otherTitle);
+    h.tab.rejoined();
+    h.io.navigate = async () => {
+      throw new Error('tab busy');
+    };
+    await assert.rejects(h.tab.follow(room, follow, true), { code: 'P04' });
+    h.io.navigate = async () => {};
+    h.io.get = async (id) => ({ id, url: destination });
+    await h.tab.follow(room, follow);
+    assert.deepEqual(h.navigations, destination === url ? [movie] : []);
+  }
+});
+
 test('a title change leaves an unrelated site alone and clears any player wait', async () => {
   const h = harness();
   await h.tab.follow(room, follow);
@@ -811,6 +895,47 @@ const youtubeRoom = shared.viewOf(
   0,
 );
 const youtubeFollow: Follow = { ...follow, line: youtubeRoom.timeline };
+
+test('rejoining YouTube cannot replace a new destination while the router answers', async () => {
+  const h = harness('https://www.youtube.com/watch?v=dQw4w9WgXcQ');
+  await h.tab.follow(youtubeRoom, youtubeFollow);
+  const mediaId = 'aqz-KE-bpKQ';
+  assert.equal(h.tab.chose({ ...otherTitle, service: 'youtube', mediaId }), true);
+  h.tab.rejoined();
+  h.io.get = async (id) => ({ id, url: 'https://www.youtube.com/watch?v=' + mediaId });
+  const route = deferred<boolean>();
+  h.io.send = async (name) => (name === 'sync:navigate' ? route.promise : undefined);
+  const rejoining = h.tab.follow(youtubeRoom, youtubeFollow, true);
+  await flush();
+  const overlap = h.tab.follow(youtubeRoom, youtubeFollow);
+  await flush();
+  h.io.get = async (id) => ({ id, url: 'https://www.youtube.com/feed/subscriptions' });
+  route.resolve(false);
+  await Promise.all([rejoining, overlap]);
+  await h.tab.follow(youtubeRoom, youtubeFollow);
+  assert.deepEqual(h.navigations, []);
+});
+
+test('a new YouTube title can take control during interrupted-choice recovery', async () => {
+  const h = harness('https://www.youtube.com/watch?v=dQw4w9WgXcQ');
+  h.state.room = youtubeRoom;
+  await h.tab.follow(youtubeRoom, youtubeFollow);
+  const state = { ...otherTitle, service: 'youtube' as const, mediaId: 'aqz-KE-bpKQ' };
+  assert.equal(h.tab.chose(state), true);
+  h.tab.rejoined();
+  h.io.get = async (id) => ({ id, url: shared.SERVICES.youtube.watchUrl(state.mediaId) });
+  const route = deferred<boolean>();
+  h.io.send = async (name) => (name === 'sync:navigate' ? route.promise : undefined);
+  const rejoining = h.tab.follow(youtubeRoom, youtubeFollow, true);
+  await flush();
+  state.mediaId = 'M7lc1UVf-VE';
+  h.updated(7, { url: shared.SERVICES.youtube.watchUrl(state.mediaId) });
+  await flush();
+  assert.equal(h.tab.chose(state), true);
+  route.resolve(false);
+  await rejoining;
+  assert.deepEqual(h.navigations, []);
+});
 
 test('following another YouTube video uses native routing to retain the call document', async () => {
   const h = harness('https://www.youtube.com/watch?v=aqz-KE-bpKQ');

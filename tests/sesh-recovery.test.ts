@@ -194,6 +194,7 @@ function joiningSession(
           chose() {
             return true;
           }
+          rejoined() {}
           read() {
             return io.read();
           }
@@ -482,6 +483,90 @@ test('the extension distinguishes choosing a different title from an old watch-t
   assert.equal(sent.length, 1);
   assert.equal(sent[0]!.mediaId, state.mediaId);
   assert.deepEqual(sent[0]!.source, source);
+});
+
+test('rejoining corrects interrupted choices without overriding a new live choice', async () => {
+  for (const stage of ['offline', 'in flight', 'accepted', 'live']) {
+    const moves: string[] = [];
+    let url = '';
+    let read: () => SeshState;
+    const tabs = {
+      get: async () => ({ id: 7, url }),
+      update: async (_id: number, change: { url: string }) => {
+        moves.push(change.url);
+        url = change.url;
+      },
+    };
+    const tab = loadRuntime(new URL('../apps/extension/src/sesh/watch-tab.ts', import.meta.url), {
+      '@watchsesh/shared': shared,
+      'wxt/browser': { browser: { tabs } },
+      '../messaging': { sendMessage: noop },
+      './state': { readSesh: async () => read() },
+    });
+    const history = deferred<void>();
+    let rejoining = false;
+    const h = joiningSession(
+      { mergeChatLines: () => (rejoining ? history.promise : Promise.resolve()) },
+      { './watch-tab': tab },
+    );
+    read = () => h.state;
+    const watch = shared.SERVICES.youtube.watchUrl;
+    const original = watch(h.room.timeline.mediaId);
+    url = original;
+    await h.session.join(h.room.code, async () => 7);
+    const link = h.links[0]!;
+    const arrival = {
+      service: 'youtube' as const,
+      mediaId: 'M7lc1UVf-VE',
+      title: 'Next',
+      pos: 0,
+      playing: true,
+      source: shared.playbackSource(h.room),
+    };
+    const chosen = {
+      ...h.room,
+      rev: h.room.rev + 1,
+      timeline: { ...h.room.timeline, mediaId: arrival.mediaId },
+    };
+    const prior = deferred<unknown>();
+    h.io.send = (op) => {
+      if (op === 'intent') return prior.promise;
+      if (op !== 'join' || stage !== 'accepted') return null;
+      return Promise.resolve({
+        ok: true,
+        value: { ...h.state.membership, room: chosen, photos: {}, chat: [] },
+      });
+    };
+    url = watch(arrival.mediaId);
+    const lost = stage === 'in flight' || stage === 'accepted' ? h.session.arrived(arrival) : null;
+    await flush();
+    link.open = false;
+    link.events.dropped();
+    prior.resolve({ ok: false, code: 'N02' });
+    await lost;
+    await flush();
+    if (stage === 'offline') await h.session.arrived(arrival);
+    rejoining = true;
+    link.open = true;
+    link.events.opened();
+    await flush();
+    // The socket already has its seat. A duplicate offline arrival must not
+    // move the room, but a fresh choice can still be waiting on the server.
+    const answer = deferred<unknown>();
+    h.io.send = (op) => (op === 'intent' ? answer.promise : null);
+    const pending = h.session.arrived(arrival);
+    await flush();
+    history.resolve();
+    await flush();
+    answer.resolve({ ok: true, value: chosen });
+    await pending;
+    assert.equal(
+      link.sent.filter((frame) => frame.op === 'intent').length,
+      stage === 'offline' ? 0 : 1,
+    );
+    assert.deepEqual(moves, stage === 'live' || stage === 'accepted' ? [] : [original]);
+    assert.equal(url, watch(h.state.room!.timeline.mediaId));
+  }
 });
 
 test('offline playback replays only unguarded presses for the same title visit', async () => {
