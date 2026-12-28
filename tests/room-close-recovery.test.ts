@@ -53,8 +53,9 @@ test('an unavailable socket cannot block another viewer when a room closes', asy
   const anonymous = new FakeSocket(newSeat(Date.now()), 'anonymous');
   sockets.push(viewer, anonymous);
 
+  const failure = new Error('socket unavailable');
   const unavailable = () => {
-    throw new Error('socket unavailable');
+    throw failure;
   };
   t.mock.method(socket, 'send', unavailable);
   t.mock.method(socket, 'close', unavailable);
