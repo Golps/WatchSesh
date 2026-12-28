@@ -507,7 +507,16 @@ for (const player of PLAYERS) {
               });
               const subtitles = controls.getByRole('combobox', { name: 'Subtitles' });
               await subtitles.press('ArrowRight');
-              await subtitles.evaluate((select) => select.remove());
+              // Also exercise a web component, where keydown targets its host.
+              await subtitles.evaluate((select) => {
+                const host = document.createElement('span');
+                select.replaceWith(host);
+                host.attachShadow({ mode: 'open' }).append(select);
+              });
+              await subtitles.press('ArrowLeft');
+              await subtitles.evaluate((select) =>
+                (select.getRootNode() as ShadowRoot).host.remove(),
+              );
               await pause.click();
               await expect
                 .poll(() => timeline(worker))

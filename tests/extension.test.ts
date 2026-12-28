@@ -1581,6 +1581,27 @@ test('keyboard changes in a subtitle selector do not delay the host pause', (t) 
   assert.equal(guest.video.paused, true);
 });
 
+test('keyboard changes inside a Disney+ subtitle control stay local', (t) => {
+  const player = fakePlayer(t, {}, -2);
+  player.follow(line({ pos: 40 }));
+  const host = {
+    closest: (selector: string) =>
+      selector.split(',').includes('disney-web-player') ? ({} as Element) : null,
+    shadowRoot: { activeElement: playerField('select') as Element },
+  };
+  if (isSeekGesture('disneyplus', host, 'ArrowRight')) player.sync.userSeeking();
+  player.sync.noticed('seeked');
+  assert.deepEqual(player.intents, []);
+  host.shadowRoot.activeElement = playerField('[role="slider"]') as Element;
+  assert.ok(isSeekGesture('disneyplus', host, 'ArrowRight'));
+  const timeline = {
+    closest: (selector: string) =>
+      selector.split(',').includes('progress-bar') ? ({} as Element) : host.closest(selector),
+    shadowRoot: { activeElement: playerField('input') as Element },
+  };
+  assert.ok(isSeekGesture('disneyplus', timeline, 'ArrowRight'));
+});
+
 test('Netflix native seeks remain authoritative during an automatic catch-up', (t) => {
   const controls = [
     '[data-uia="timeline"]',
