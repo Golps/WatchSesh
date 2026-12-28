@@ -1,4 +1,4 @@
-import { hostItem } from '../storage/host';
+import { hostItem, hostRevision } from '../storage/host';
 import type { ChatLine } from '@watchsesh/shared';
 
 // The room hands over only its latest lines on joining, so each browser keeps
@@ -24,7 +24,12 @@ export const chatLog = hostItem<ChatLog>('local:watchsesh-chat', {
 let writeQueue = Promise.resolve();
 
 function updateChatLog(updater: (log: ChatLog) => ChatLog): Promise<void> {
-  const write = async () => chatLog.setValue(updater(await chatLog.getValue()));
+  const revision = hostRevision();
+  const write = async () => {
+    if (revision !== hostRevision()) return;
+    const log = await chatLog.getValue();
+    if (revision === hostRevision()) await chatLog.setValue(updater(log));
+  };
   const next = writeQueue.then(write, write);
   writeQueue = next.catch(() => undefined);
   return next;

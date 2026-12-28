@@ -542,6 +542,7 @@ test('a reconnect keeps the chat in order on a computer whose clock is wrong', a
   const h = joiningSession(
     loadRuntime(new URL('../apps/extension/src/sesh/chat-log.ts', import.meta.url), {
       '../storage/host': {
+        hostRevision: () => 0,
         hostItem: () => ({
           getValue: async () => saved,
           setValue: async (log: ChatLog) => {
