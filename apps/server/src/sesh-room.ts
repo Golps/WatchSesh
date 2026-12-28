@@ -383,8 +383,8 @@ export class SeshRoom extends Server<Env> {
     frame: string | ArrayBuffer,
     receivedAt: number,
   ): Promise<void> {
-    const now = Date.now();
     if (!(await this.#checkAccess()) || connection.readyState !== WebSocket.OPEN) return;
+    const now = Date.now();
     const counted = countFrame(connection.state ?? newSeat(now), now);
     connection.setState(counted.seat);
     if (counted.over) {
@@ -419,24 +419,31 @@ export class SeshRoom extends Server<Env> {
   async #handle(
     connection: Connection<Seat>,
     request: ClientRequest,
-    now: number,
+    checkedAt: number,
     receivedAt: number,
   ): Promise<Answer> {
-    const seat = connection.state ?? newSeat(now);
-    // Chat can keep a room awake for hours between alarms. Check players on
-    // existing traffic, leaving a final departure to settle all losses together.
-    // A new arrival cannot extend an idle room on the strength of stale sockets.
-    // Only a connected player can keep it open, even if we just checked.
+    const seat = connection.state ?? newSeat(checkedAt);
+    // Only a current player can defer loss detection to the final departure.
+    // A rejected leave from the lobby must not keep an idle room alive.
+    const departing =
+      request.op === 'leave' &&
+      seat.memberId &&
+      this.#room &&
+      member(this.#room, seat.memberId)?.goneSince === null
+        ? seat.memberId
+        : null;
+    // Recheck at the idle deadline even if a recent frame saw players online.
     if (
-      request.op !== 'leave' &&
-      (now >= this.#checkPlayersAt || (this.#room && now >= this.#room.closesAt))
+      !departing &&
+      (checkedAt >= this.#checkPlayersAt || (this.#room && checkedAt >= this.#room.closesAt))
     )
       await this.#missVanished();
+    const now = Date.now();
     if (this.#room && isOver(this.#room, now)) {
       await this.#close();
       return refuse('J08');
     }
-    await this.#tickIfDue(now, request.op === 'leave' ? seat.memberId : null);
+    await this.#tickIfDue(now, departing);
     const room = this.#room;
     const me = seat.memberId && room ? member(room, seat.memberId) : undefined;
 

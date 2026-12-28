@@ -892,6 +892,40 @@ for (const live of [true, false]) {
   }
 }
 
+test('an unjoined socket cannot extend an idle room by asking to leave', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: 100_000 });
+  const { server, socket, sockets, stored } = await roomWith({ now: allowed });
+  socket.answeredAt = Date.now();
+  t.mock.timers.tick(OPEN_FOR.idle);
+  const guest = new FakeSocket(newSeat(Date.now()), 'guest');
+  sockets.push(guest);
+  await server.onConnect(guest as never);
+  await send(server, guest, 'leave');
+  assert.equal(guest.closed, 'J08');
+  assert.equal(stored.has('sesh'), false);
+});
+
+for (const op of ['join', 'leave'] as const) {
+  test(`a ${op} cannot outlive the room while checking access`, async (t) => {
+    t.mock.timers.enable({ apis: ['Date'], now: 100_000 });
+    const slow: Inspect = async () => {
+      t.mock.timers.tick(200);
+      return allowed();
+    };
+    const { server, socket, sockets, stored } = await roomWith({ now: slow });
+    t.mock.timers.tick(LIFETIME - 100);
+    if (op === 'join') {
+      const guest = new FakeSocket(newSeat(Date.now()), 'guest');
+      sockets.push(guest);
+      await server.onConnect(guest as never);
+      await send(server, guest, op, { code: 'QA234DEFGH', name: 'Guest' });
+      assert.equal(guest.state.memberId, null);
+    } else await send(server, socket, op);
+    assert.equal(socket.closed, 'J08');
+    assert.equal(stored.has('sesh'), false);
+  });
+}
+
 for (const event of ['close', 'restart'] as const) {
   test(`a ${event} at the room lifetime cannot start a due seek`, async (t) => {
     t.mock.timers.enable({ apis: ['Date'], now: 100_000 });
