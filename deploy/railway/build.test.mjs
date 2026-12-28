@@ -98,11 +98,14 @@ test('the template review stays closed and carries the one-service Free constrai
   assert.equal(spec.status, 'review-only');
   assert.equal(source.repository, 'https://github.com/Golps/WatchSesh');
   assert.equal(source.branch, 'main');
-  assert.equal(source.rootDirectory, '/deploy/railway/dist');
+  assert.equal(source.contextDirectory, '/deploy/railway/dist');
+  assert.equal(source.image, 'ghcr.io/golps/watchsesh:stable');
+  assert.equal(source.autoUpdates.choice, 'Update to the latest tag');
+  assert.deepEqual([source.autoUpdates.startHourUTC, source.autoUpdates.endHourUTC], [10, 14]);
   assert.equal(source.applicationCommit, null);
   assert.equal(source.contextTree, null);
   assert.equal(source.payloadLockSha256, null);
-  assert.equal(source.requireAnonymousCheckout, true);
+  assert.equal(source.requireAnonymousPull, true);
   assert.equal(source.platform, 'linux/amd64');
   assert.equal(service.name, 'WatchSesh');
   assert.equal(service.count, 1);

@@ -2,15 +2,22 @@
   "status": "review-only",
   "description": "Settings to enter in the Railway template composer. This file is not a deployable template.",
   "source": {
-    "type": "public GitHub repository with the reviewed build context on main",
+    "type": "public image built from the reviewed context on main",
+    "image": "ghcr.io/golps/watchsesh:stable",
+    "autoUpdates": {
+      "choice": "Update to the latest tag",
+      "days": "every day",
+      "startHourUTC": 10,
+      "endHourUTC": 14
+    },
     "repository": "https://github.com/Golps/WatchSesh",
     "branch": "main",
-    "rootDirectory": "/deploy/railway/dist",
+    "contextDirectory": "/deploy/railway/dist",
     "applicationCommit": null,
     "contextTree": null,
     "payloadLockSha256": null,
     "platform": "linux/amd64",
-    "requireAnonymousCheckout": true
+    "requireAnonymousPull": true
   },
   "service": {
     "name": "WatchSesh",
