@@ -38,6 +38,8 @@ export type Follow = {
    * offline, or a later change has already replaced the line that carried it.
    */
   readonly declinedPressId?: string;
+  /** Only the first follow after the host adopts a solo viewer's episode. */
+  readonly resumeControlSeq?: number;
   readonly source?: PlaybackSource | undefined;
   /** Add to `Date.now()` for room time. */
   readonly offset: number;
@@ -67,7 +69,9 @@ interface Messages {
   'page:alive'(): void;
   'player:intent'(intent: PlayerIntent): void;
   /** The player is ready on media the room isn't playing. */
-  'player:arrived'(state: PlayerState & Pick<ArgsOf<'intent'>, 'source'>): void;
+  'player:arrived'(
+    state: PlayerState & Pick<ArgsOf<'intent'>, 'source' | 'replaySeq' | 'replayControlSeq'>,
+  ): void;
   'player:wait'(report: PlayerWait): void;
   /** Paused at the start point of the cued change `seq`, ready to play. */
   'player:ready'(seq: number): void;

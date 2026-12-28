@@ -64,6 +64,7 @@ export function runWatchPage(
   let loadedFor: string | null = null;
   let follow: Follow | null = null;
   let arrivedAt: string | null = null;
+  let retry: { mediaId: string; replaySeq: number; replayControlSeq: number } | null = null;
   // The media this page's player has already played in the sesh. Until then it
   // is still arriving (joining, reloading, a new episode) and catches up by
   // itself; only a player that was in the sesh can hold everyone by buffering.
@@ -172,7 +173,11 @@ export function runWatchPage(
     if (!follow || !state || state.mediaId === follow.line.mediaId || arrivedAt === state.mediaId)
       return;
     arrivedAt = state.mediaId;
-    void sendMessage('player:arrived', { ...state, source: follow.source }).catch(() => undefined);
+    const replay = retry?.mediaId === state.mediaId ? retry : null;
+    retry = null;
+    void sendMessage('player:arrived', { ...state, source: follow.source, ...replay }).catch(
+      () => undefined,
+    );
   }
 
   function onPlayerEvent(event: Event): void {
@@ -229,6 +234,7 @@ export function runWatchPage(
     const media = pageMedia();
     if (media !== null && media !== loadedFor) loadedFor = null;
     arrivedAt = null;
+    retry = null;
     bind();
     void sendMessage('page:loaded', undefined).catch(() => undefined);
   };
@@ -285,6 +291,23 @@ export function runWatchPage(
         adFor = media;
       }
       bind();
+      // A solo viewer can move on again while the join reply is in flight.
+      // Re-sample only that newer choice, using the newly admitted timeline.
+      if (
+        data.resumeControlSeq !== undefined &&
+        data.alone &&
+        data.mayControl &&
+        arrivedAt &&
+        arrivedAt !== media &&
+        arrivedAt === pageMedia()
+      ) {
+        retry = {
+          mediaId: arrivedAt,
+          replaySeq: data.line.seq,
+          replayControlSeq: data.resumeControlSeq,
+        };
+        arrivedAt = null;
+      }
       follow = data;
       holdPort();
       sync.follow(data);
@@ -295,6 +318,7 @@ export function runWatchPage(
     onMessage('sync:stop', () => {
       follow = null;
       arrivedAt = null;
+      retry = null;
       syncedFor = null;
       adFor = null;
       dropPort();
