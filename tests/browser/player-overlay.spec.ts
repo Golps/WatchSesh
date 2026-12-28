@@ -8,6 +8,9 @@ import { compareFadeCurves } from './players/fade-curves';
 import { checkSharedPlayback } from './players/paired-playback';
 import { CHAT_GLYPH } from '../../apps/extension/src/overlay/player-chat-button';
 
+// Hosting on any of these pages can expose the private dashboard and invite.
+test.use({ screenshot: 'off', trace: 'off', video: 'off' });
+
 // One set of checks for WatchSesh's chat button on a watch page, run against a
 // stand-in for every supported service. They check what a viewer would see:
 // the same plain chat bubble in the player's own control row, the size and
@@ -306,12 +309,9 @@ test('YouTube registered tooltips keep chat and native controls awake equally', 
 for (const player of PLAYERS) {
   // Run each playback check alongside its service's controls. Grouping all
   // eight together can exhaust one test server's connection limit.
-  test.describe(player.id, () => {
-    test.use({ screenshot: 'off', trace: 'off', video: 'off' });
-    test('both players follow a seek, reload, play and pause', async () => {
-      test.setTimeout(90_000);
-      await checkSharedPlayback(player);
-    });
+  test(`${player.id}: both players follow a seek, reload, play and pause`, async () => {
+    test.setTimeout(90_000);
+    await checkSharedPlayback(player);
   });
 
   test(`${player.id}: the chat and native controls follow the same fade curve`, async () => {
