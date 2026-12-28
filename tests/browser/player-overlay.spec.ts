@@ -615,10 +615,27 @@ for (const player of PLAYERS) {
           });
 
           await test.step('the button survives the player redrawing its controls', async () => {
-            await page.evaluate(() => window.fixture.rerender());
+            const retired =
+              player.adMarker && theme === 'light'
+                ? await controls.evaluateHandle((row) => {
+                    const position = document.createComment('retired controls');
+                    row.before(position);
+                    const previous = row.cloneNode(true) as HTMLElement;
+                    previous.style.display = 'none';
+                    window.fixture.rerender();
+                    position.replaceWith(previous);
+                    return previous;
+                  })
+                : null;
+            if (!retired) await page.evaluate(() => window.fixture.rerender());
             const launcher = chatButton(page, player, /^Show chat/);
-            await expect(launcher).toBeVisible({ timeout: 10_000 });
-            await expect(launcher).toHaveCount(1);
+            try {
+              await expect(launcher).toBeVisible({ timeout: 10_000 });
+              await expect(launcher).toHaveCount(1);
+            } finally {
+              await retired?.evaluate((row) => row.remove());
+              await retired?.dispose();
+            }
             const before = await page.evaluate(() => window.fixture.keys());
             await launcher.click();
             await expect(

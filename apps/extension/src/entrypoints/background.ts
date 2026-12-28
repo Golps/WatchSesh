@@ -35,9 +35,8 @@ const SESH_TAB_PORT = 'sesh-tab';
 export default defineBackground(() => {
   const sesh = new Sesh();
   configurePairing(sesh);
-  sesh.tab.listen();
+  sesh.tab.listen(listenToWatchPages(sesh));
   reloadTabOnUpdate();
-  listenToWatchPages(sesh);
   listenToPopupAndChat(sesh);
   listenToWebsite(sesh);
   keepAwakeInSesh(sesh);
@@ -146,7 +145,10 @@ async function fromSeshTab(tabId: number | undefined): Promise<boolean> {
   return tabId !== undefined && (await readSesh()).tabId === tabId;
 }
 
-function listenToWatchPages(sesh: Sesh): void {
+function listenToWatchPages(sesh: Sesh): (tabId: number, url: string) => void {
+  let nextWait = 0;
+  let acceptedWait = 0;
+  const checkingWaits = new Set<{ tabId: number; url?: string }>();
   onMessage('page:tab-id', ({ sender }) => sender.tab?.id ?? null);
   onMessage('page:loaded', async ({ sender }) => {
     if (sender.tab?.id !== undefined) await sesh.pageLoaded(sender.tab.id);
@@ -161,7 +163,43 @@ function listenToWatchPages(sesh: Sesh): void {
     if (await fromSeshTab(sender.tab?.id)) await sesh.arrived(data);
   });
   onMessage('player:wait', async ({ data, sender }) => {
-    if (await fromSeshTab(sender.tab?.id)) await sesh.wait(data);
+    const tabId = sender.tab?.id;
+    if (tabId === undefined || !data || typeof data !== 'object') return;
+    const order = ++nextWait;
+    const revision = hostRevision();
+    const before = await readSesh();
+    if (before.tabId !== tabId || before.room?.service !== data.service || !before.membership)
+      return;
+
+    const checking: { tabId: number; url?: string } = { tabId };
+    checkingWaits.add(checking);
+    const matches = (page: ReturnType<typeof servicePage>) =>
+      page?.service.id === data.service && page.mediaId === data.mediaId;
+    try {
+      // sender.url can retain the original document URL after pushState. Compare
+      // the identity the player sampled with the browser's current destination.
+      const tab = await browser.tabs.get(tabId);
+      const current = servicePage(tab.pendingUrl || tab.url);
+      const page =
+        data.wait === null && tab.pendingUrl && current?.service.id !== data.service
+          ? servicePage(tab.url)
+          : current;
+      if (!matches(page)) return;
+      const state = await readSesh();
+      if (
+        order < acceptedWait ||
+        revision !== hostRevision() ||
+        state.tabId !== tabId ||
+        state.membership?.code !== before.membership.code ||
+        state.membership.memberId !== before.membership.memberId ||
+        (checking.url !== undefined && !matches(servicePage(checking.url)))
+      )
+        return;
+      acceptedWait = order;
+      await sesh.wait(data.wait);
+    } finally {
+      checkingWaits.delete(checking);
+    }
   });
   onMessage('player:ready', async ({ data, sender }) => {
     if (await fromSeshTab(sender.tab?.id)) await sesh.ready(data);
@@ -169,6 +207,10 @@ function listenToWatchPages(sesh: Sesh): void {
   onMessage('player:stopped', async ({ data, sender }) => {
     if (await fromSeshTab(sender.tab?.id)) await sesh.stopped(data);
   });
+  // A tab can commit another page while a wait is checking storage.
+  return (tabId, url) => {
+    for (const checking of checkingWaits) if (checking.tabId === tabId) checking.url = url;
+  };
 }
 
 function listenToPopupAndChat(sesh: Sesh): void {
@@ -285,6 +327,24 @@ async function status(): Promise<ExtensionStatus> {
   };
 }
 
+type TabDestination = {
+  status?: string | undefined;
+  pendingUrl?: string | undefined;
+  url?: string | undefined;
+};
+
+function destinationPage(tab: TabDestination | null) {
+  // Firefox and Safari don't expose pendingUrl. While a tab is loading, its
+  // last committed URL cannot establish which page it is navigating to.
+  if (
+    tab?.status === 'loading' &&
+    !tab.pendingUrl &&
+    !browser.runtime.getURL('/').startsWith('chrome-extension:')
+  )
+    return null;
+  return servicePage(tab?.pendingUrl || tab?.url);
+}
+
 async function joinFromWebsite(
   command: Extract<SiteCommand, { do: 'join' }>,
   siteTabId: number,
@@ -301,7 +361,7 @@ async function joinFromWebsite(
     if (saved !== null && saved !== siteTabId) {
       const tab = await browser.tabs.get(saved).catch(() => null);
       guard();
-      const page = servicePage(tab?.pendingUrl || tab?.url);
+      const page = destinationPage(tab);
       if (room && page?.service.id === room.service) {
         const onShow = page.mediaId === room.timeline.mediaId;
         // Let an in-flight navigation to another title finish in its own tab.
@@ -346,7 +406,7 @@ async function joinFromWebsite(
       const openerId = ownerTab?.openerTabId;
       if (openerId !== undefined) {
         const opener = await browser.tabs.get(openerId).catch(() => null);
-        const page = servicePage(opener?.pendingUrl || opener?.url);
+        const page = destinationPage(opener);
         if (page?.service.id === service && page.mediaId === mediaId) {
           try {
             await bringForward(openerId);

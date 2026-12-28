@@ -15,6 +15,7 @@ import { dirname, join, resolve } from 'node:path';
 import { deploymentLink } from '../apps/web/src/railway-setup.ts';
 import { releaseInfo } from '../deploy/railway/build.mjs';
 import { digest, inventory, verify } from '../deploy/railway/runtime/verify.mjs';
+import { checkBrowserDownloads } from './zip-directory.mjs';
 
 const origin = 'https://watchsesh.com';
 const repo = 'Golps/WatchSesh';
@@ -260,7 +261,7 @@ const buildWebsite = (env) => execFileSync('pnpm', ['run', 'build:web'], { stdio
 
 /** Builds only the website, around the extension downloads that are already released. */
 export async function prepareWebsite(download = get, build = buildWebsite) {
-  const { commit } = releaseInfo(process.cwd());
+  const { commit, version } = releaseInfo(process.cwd());
   const publicDownloads = 'apps/web/public/downloads';
   assert.ok(
     !existsSync(staging) && !existsSync(approved) && !existsSync(publicDownloads),
@@ -273,6 +274,7 @@ export async function prepareWebsite(download = get, build = buildWebsite) {
     stamp,
     'WatchSesh.com serves another release: use a full release',
   );
+  checkBrowserDownloads(releasedDownloads, version);
   cpSync(releasedDownloads, publicDownloads, { recursive: true });
   build({ ...buildEnv(), WATCHSESH_PUBLIC_SITE_URL: origin });
   const website = describeWebsite();

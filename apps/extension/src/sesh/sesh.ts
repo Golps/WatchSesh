@@ -761,7 +761,7 @@ export class Sesh {
       ended: null,
       rejoin: null,
     }));
-    await this.#note(
+    this.#note(
       room.code,
       rejoined && before.room
         ? describeRoomChange(before.room, room, memberId, true)
@@ -846,18 +846,18 @@ export class Sesh {
     const now = room as RoomView | null;
     if (!was?.membership || !now) return;
     // A slow or failed activity write must not keep the player on the old timeline.
-    const activity = was.room
-      ? this.#note(now.code, describeRoomChange(was.room, now, was.membership.memberId))
-      : undefined;
-    await Promise.all([this.#steer(), activity?.catch(() => undefined)]);
+    if (was.room) this.#note(now.code, describeRoomChange(was.room, now, was.membership.memberId));
+    await this.#steer();
   }
 
   /**
    * Adds activity to the chat at the room's time. This computer's own clock can
    * be minutes off, which would misplace it among the messages after a rejoin.
    */
-  #note(code: string, lines: string[]): Promise<void> {
-    return appendActivity(code, lines, this.#link?.clock.now());
+  #note(code: string, lines: string[]): void {
+    // The chat log queues writes in their original order. The room can continue
+    // handling playback events and commands while the note is being saved.
+    void appendActivity(code, lines, this.#link?.clock.now()).catch(() => undefined);
   }
 
   #followFor(room: RoomView, me: string): Follow {

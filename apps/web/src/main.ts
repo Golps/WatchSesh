@@ -134,7 +134,11 @@ let extension: ExtensionStatus | null = null;
 let extensionChecked = false;
 let guest: ReturnType<typeof guestGuide> | undefined;
 let bridgeChecking: Promise<void> | null = null;
-let connectingVideo: { code: string; answer: ReturnType<typeof extensionCommand> } | null = null;
+let connectingVideo: {
+  code: string;
+  roomControls: boolean;
+  answer: ReturnType<typeof extensionCommand>;
+} | null = null;
 let leavingRoom = false;
 let unread = 0;
 let noticeTimer: ReturnType<typeof setTimeout>;
@@ -1314,7 +1318,7 @@ async function connectVideo(): Promise<void> {
       },
       15000,
     );
-    connectingVideo = { code, answer };
+    connectingVideo = { code, roomControls: extension?.roomControls === true, answer };
     const result = await answer;
     if (!result.ok) throw new WatchSeshError(result.code);
     if (client === joining) {
@@ -1382,15 +1386,15 @@ leaveRoomButton.addEventListener('click', async () => {
   if (!leaving || !snapshot || leavingRoom) return;
   const code = snapshot.code;
   const connectButton = element<HTMLButtonElement>('connect-video');
-  const pending = connectingVideo?.code === code ? connectingVideo.answer : undefined;
-  const supportsRoomControls = extension?.roomControls;
+  const pending = connectingVideo?.code === code ? connectingVideo : null;
+  const supportsRoomControls = extension?.roomControls || pending?.roomControls;
   leavingRoom = true;
   leaveRoomButton.disabled = connectButton.disabled = true;
   leaveRoomButton.textContent = 'Leaving…';
   try {
     // The extension may still be taking a seat, even if its reply times out.
     // Leave that room only after the join has had a chance to take effect.
-    const joined = await pending?.catch(() => null);
+    const joined = await pending?.answer.catch(() => null);
     // A replacement lobby for the same room now owns any decision to leave.
     if (leaving !== client && client?.code === code) return;
     const status = joined?.ok ? joined.status : extension;
