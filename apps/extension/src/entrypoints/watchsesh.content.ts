@@ -24,7 +24,7 @@ async function openOnceMore<T>(
   const first = await read().catch(() => undefined);
   if (first !== undefined || ctx.isInvalid) return first;
   await new Promise<void>((resolve) => setTimeout(resolve, BRIDGE_RETRY_MS));
-  if (!ctx.isInvalid) return read().catch(() => undefined);
+  return ctx.isInvalid ? undefined : read().catch(() => undefined);
 }
 
 // The background registers this bridge only for an explicitly paired host. Match patterns can span ports, so compare origins too.
