@@ -16,6 +16,8 @@ These requirements apply equally to UI cleanups and backend work. Keep the exten
 - When a second player joins a solo viewer who is already in an ad or buffering, apply the existing wait immediately. Reevaluate the hold when the waiting viewer recovers or leaves.
 - A newcomer joining must never start playback, whoever the hold is named after. A hold for someone who dropped out ends as a pause when they never return, and a held room never starts playing to nobody.
 - A start somewhere else cues every connected player there, also while the room waits for an ad or buffering.
+- Pressing Play again near a pending start must respect the original readiness deadline. Only the exact same target can reuse earlier ready signals.
+- A queued playback command needs uninterrupted control. In host-only mode, handing over control invalidates the old host's queued command even if they become host again.
 - The chat only says "Everyone is ready" when everyone is. When the room stops waiting it says it plays on, and a play pressed into a wait says what the room still waits for.
 - A page's first wait reading is always reported, so a reload during an ad cannot leave the room waiting for it. The background keeps the reported wait across a suspension.
 
@@ -50,6 +52,16 @@ These requirements apply equally to UI cleanups and backend work. Keep the exten
 | Send a message and adjust the movie volume                                                 | `tests/browser/chat-only.spec.ts` checks delivery and volume controls. `tests/browser/popup-settings.spec.ts` covers profiles and reloads.      |
 
 A bug fix should add a test that fails for the original symptom. Run both room and installed-browser checks even if the change appeared cosmetic when it touches one of these actions. Record live service and physical-device checks separately from local fixtures.
+
+### Checking event order
+
+`pnpm test` checks every ordering, including repeats, within these short scenarios.
+
+- `playback-order.test.ts` starts with a seek or a change of title. It checks four events at a time against a separate model of pending players, waits and pauses, then advances the clock to either side of the start deadline.
+- `host-handoff.test.ts` checks whether a temporary host's queued Play still applies after each step of a four-event sequence of reconnects, departures and clock advances. It runs with host-only and shared controls.
+- `guest-invite.test.ts` checks six extension status reports after leaving. Missing a report must never trigger another join. An explicit retry must still work.
+
+Run these cases alone with `node --import tsx --test tests/{playback-order,host-handoff,guest-invite}.test.ts`. On failure, `checkSequences` prints the original order and a shortest subsequence that reproduced the error name and message. Start each replay from a fresh fixture and keep assertion messages stable so removing events can reproduce the failure.
 
 ### Replaying timing failures
 

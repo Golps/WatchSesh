@@ -210,6 +210,19 @@ export function openRoom(code: string, setup: NewRoom, now: number): Room {
 
 /** Applies one event. Returns the same object when nothing changed. */
 export function step(room: Room, input: RoomInput, now: number): Room {
+  const next = applyInput(room, input, now);
+  if (!next.timeline.pressId) return next;
+  // A queued press cannot survive losing and regaining permission. A host
+  // handoff can do that even when nobody changes the control setting.
+  const handoff =
+    next.control === 'host' && room.members !== next.members && hostOf(room) !== hostOf(next);
+  if (!handoff && room.control === next.control) return next;
+  const timeline = { ...next.timeline };
+  delete timeline.pressId;
+  return { ...next, timeline };
+}
+
+function applyInput(room: Room, input: RoomInput, now: number): Room {
   switch (input.kind) {
     case 'join':
       return join(
@@ -238,12 +251,8 @@ export function step(room: Room, input: RoomInput, now: number): Room {
       return measure(room, input.id, input.roundTrip);
     case 'ready':
       return cueReady(room, input.id, input.seq, now);
-    case 'control': {
-      if (room.control === input.control) return room;
-      const timeline = { ...room.timeline };
-      delete timeline.pressId; // A queued press cannot survive losing and regaining permission.
-      return { ...room, control: input.control, timeline };
-    }
+    case 'control':
+      return room.control === input.control ? room : { ...room, control: input.control };
     case 'call':
       return sameCall(member(room, input.id)?.call ?? null, input.call)
         ? room
@@ -653,10 +662,15 @@ function intent(room: Room, id: string, wish: Intent, now: number): Room {
     Math.abs(here - positionAt(room.timeline, now)) > SAME_SPOT_SEC;
   // A start somewhere else cues first, also while the room is held: whoever
   // isn't being waited for still has to get there before it resumes.
-  if (jump && connectedIds(room).length > 1) {
+  // A second Play near the target says nothing about the other decoders.
+  // Keep the deadline, and keep prior readiness only for the exact same target.
+  const pending = !jump && room.cue && room.cue.until > now ? room.cue : null;
+  if ((jump || pending) && connectedIds(room).length > 1) {
     const cued = changeTimeline(open, { ...base, pos: here, at: now, rate: 0, hold: true });
     const limit = wish.mediaId === room.timeline.mediaId ? CUE_LIMIT.seek : CUE_LIMIT.media;
-    return { ...cued, cue: { seq: cued.timeline.seq, until: now + limit, ready: [] } };
+    const until = pending?.until ?? now + limit;
+    const ready = pending && here === room.timeline.pos ? pending.ready : [];
+    return { ...cued, cue: { seq: cued.timeline.seq, until, ready } };
   }
   if (isHeld(room)) {
     return changeTimeline(open, {
