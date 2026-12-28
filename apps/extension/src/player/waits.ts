@@ -102,7 +102,7 @@ export function loadingShow(player: {
 
 /** Reports each change in whether this player is keeping up. */
 export function watchWaits(deps: {
-  video: () => VideoSample | null;
+  video: (adEnded: boolean) => VideoSample | null;
   /** The viewer is in another tab or app: browsers may throttle the video then. */
   hidden: () => boolean;
   ad: () => boolean;
@@ -123,10 +123,11 @@ export function watchWaits(deps: {
     // Switching away is never a reason to hold the room.
     const hidden = deps.hidden();
     const now = Date.now();
+    const ad = deps.ad();
     const next = checkWait(
       state,
-      hidden ? null : deps.video(),
-      deps.ad(),
+      hidden ? null : deps.video(state.wait === 'ad' && !ad),
+      ad,
       now,
       !hidden && (deps.loading?.() ?? false),
       deps.seeking?.() ?? false,

@@ -323,7 +323,13 @@ export function runWatchPage(
   };
   ctx.onInvalidated(
     watchWaits({
-      video: () => (waitingOnRoomMedia() ? ready() : null),
+      video: (adEnded) => {
+        if (!waitingOnRoomMedia()) return null;
+        // A retired decoder can still have buffered data. Sample the visible
+        // player before releasing the ad hold, even between visibility polls.
+        if (adEnded && service.maySwitchVideo) bind(true);
+        return ready();
+      },
       hidden,
       ad: () => follow !== null && pageMedia() !== null && (service.ad?.() ?? false),
       media: pageMedia,
