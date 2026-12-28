@@ -214,7 +214,10 @@ export function runWatchPage(
   });
   observer.observe(document.documentElement, { childList: true, subtree: true });
   const moved = (): void => {
-    if (pageMedia() !== loadedFor) loadedFor = null;
+    // Browsing can leave the same movie loaded in a miniplayer. A new
+    // title, a new element or a load event still invalidates that identity.
+    const media = pageMedia();
+    if (media !== null && media !== loadedFor) loadedFor = null;
     arrivedAt = null;
     bind();
     void sendMessage('page:loaded', undefined).catch(() => undefined);
@@ -292,7 +295,7 @@ export function runWatchPage(
     watchWaits({
       video: () => (follow && syncedFor !== null && syncedFor === pageMedia() ? ready() : null),
       hidden,
-      ad: () => follow !== null && (service.ad?.() ?? false),
+      ad: () => follow !== null && pageMedia() !== null && (service.ad?.() ?? false),
       seeking: () => sync.seeking,
       loading: () =>
         syncedFor !== null &&
