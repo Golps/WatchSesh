@@ -71,6 +71,10 @@ export function clearChatLog(): Promise<void> {
   return updateChatLog(() => emptyChatLog);
 }
 
+export function appendChatLine(code: string, line: ChatLine): Promise<void> {
+  return appendChatLines(code, [line]);
+}
+
 export async function appendChatLines(code: string, lines: readonly ChatLine[]): Promise<void> {
   const entries = lines.map((line) => ({ kind: 'message' as const, ...line }));
   try {
