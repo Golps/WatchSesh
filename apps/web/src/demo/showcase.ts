@@ -76,6 +76,7 @@ export async function startShowcase(
   let turn = 0;
   let lastReply = -Infinity;
   let presses = 0;
+  let answerDue = 0;
 
   function needsTap(): void {
     if (closed || frozen || left) return;
@@ -160,7 +161,9 @@ export async function startShowcase(
       void learn();
       if (frozen || closed || active.size) return;
       const pressed = presses;
-      schedule(1200 + Math.random() * 750, () => {
+      // Friends answer in the order the messages came in.
+      answerDue = Math.max(now + 1200 + Math.random() * 750, answerDue + 400);
+      schedule(answerDue - now, () => {
         if (active.size) return;
         const answer = cast.reply(text, {
           playing: desiredPlay,
@@ -313,6 +316,7 @@ export async function startShowcase(
     lastReply = -Infinity;
     cast.quietUntil(now + 3500);
     timers.length = 0;
+    answerDue = 0;
     note.textContent = '';
     desiredPlay = true;
     seeking = false;
