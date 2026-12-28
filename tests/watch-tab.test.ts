@@ -257,6 +257,78 @@ test('invite navigation delivers the timeline on completion; reload and Safari r
   assert.equal(h.messages.at(-1)?.tabId, 8);
 });
 
+test('replacement processes a preloaded page even when its URL event preceded adoption', async () => {
+  const h = harness();
+  await h.tab.follow(room, follow);
+  h.messages.length = 0;
+  const elsewhere = 'https://example.test/draft';
+  h.io.get = async (id) => ({ id, url: id === 8 ? elsewhere : movie });
+  h.updated(8, { url: elsewhere, status: 'complete' });
+  await flush();
+  assert.equal(h.away, 0);
+  h.replaced(8, 7);
+  await flush();
+  assert.equal(h.away, 1);
+  assert.equal(h.state.notice, 'P05');
+  assert.deepEqual(h.messages, []);
+  // A pending departure can still be cancelled while the movie is active.
+  h.io.get = async (id) => ({ id, url: movie, pendingUrl: elsewhere });
+  h.replaced(9, 8);
+  await flush();
+  assert.equal(h.state.notice, null);
+  assert.equal(h.messages.at(-1)?.tabId, 9);
+  assert.deepEqual(h.navigations, []);
+});
+
+test('a replacement lookup failure cannot reuse the previous tab’s address', async () => {
+  const h = harness();
+  await h.tab.follow(room, follow);
+  h.messages.length = 0;
+  h.io.get = async () => {
+    h.io.get = async (id) => ({ id, url: 'https://example.test/' });
+    throw new Error('temporary lookup failure');
+  };
+  h.replaced(8, 7);
+  await flush();
+  assert.deepEqual(h.messages, []);
+  assert.equal(h.away, 1);
+  assert.equal(h.state.notice, 'P05');
+});
+
+test('a late lookup for the retired tab cannot deliver another timeline', async () => {
+  const h = harness();
+  await h.tab.follow(room, follow);
+  h.messages.length = 0;
+  const retired = deferred<{ id: number; url: string }>();
+  h.io.get = async (id) => (id === 7 ? retired.promise : { id, url: 'https://example.test/' });
+  const pending = h.tab.follow(room, follow);
+  await flush();
+  h.replaced(8, 7);
+  await flush();
+  retired.resolve({ id: 7, url: movie });
+  await pending;
+  assert.deepEqual(h.messages, []);
+  assert.equal(h.state.notice, 'P05');
+});
+
+test('a slow replacement lookup cannot override a newer return to the service', async () => {
+  const h = harness();
+  await h.tab.follow(room, follow);
+  const lookup = deferred<{ id: number; url: string }>();
+  h.io.get = () => lookup.promise;
+  h.replaced(8, 7);
+  await flush();
+  h.io.get = async (id) => ({ id, url: movie });
+  h.updated(8, { url: movie });
+  await flush();
+  lookup.resolve({ id: 8, url: 'https://example.test/' });
+  await flush();
+  assert.equal(h.away, 0);
+  assert.equal(h.state.notice, null);
+  assert.equal(h.messages.at(-1)?.tabId, 8);
+  assert.deepEqual(h.navigations, []);
+});
+
 test('an overlapping page load preserves the invite handoff only for its selected tab', async () => {
   for (const selected of [7, 8]) {
     const h = harness('about:blank');
