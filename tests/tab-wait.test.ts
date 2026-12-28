@@ -52,6 +52,7 @@ function harness(t: TestContext) {
   let pendingUrl: string | undefined;
   let lookupFails = false;
   let pausedLookup: ReturnType<typeof deferred<void>> | undefined;
+  let afterLookup: (() => void) | undefined;
   const handlers = new Map<string, (message: WaitMessage) => Promise<void>>();
   const browser = {
     tabs: {
@@ -63,6 +64,9 @@ function harness(t: TestContext) {
         const pause = pausedLookup;
         pausedLookup = undefined;
         if (pause) await pause.promise;
+        const done = afterLookup;
+        afterLookup = undefined;
+        done?.();
         return { id: 7, url, pendingUrl };
       },
     },
@@ -135,6 +139,15 @@ function harness(t: TestContext) {
       queuedRead = pending;
       return () => pending.resolve(before);
     },
+    deferReadAfterLookup() {
+      const pending = deferred<typeof state>();
+      const reached = deferred<void>();
+      afterLookup = () => {
+        queuedRead = pending;
+        reached.resolve();
+      };
+      return { reached: reached.promise, release: () => pending.resolve(state) };
+    },
     navigate(target: string) {
       url = target;
       updated(7, { url });
@@ -187,6 +200,23 @@ test('SPA playback can report and clear a wait when sender URL still names the o
   await h.report('ad', sender);
   assert.equal(h.room.timeline.hold, true);
   await h.report(null, sender);
+  assert.equal(h.room.timeline.hold, false);
+});
+
+test('a committed departure invalidates a wait whose tab check already finished', async (t) => {
+  const h = harness(t);
+  await flush();
+  await h.report('ad');
+  const { reached, release } = h.deferReadAfterLookup();
+  const late = h.report('buffering');
+  await reached;
+  await flush();
+  h.navigate(elsewhere);
+  await flush();
+  assert.equal(h.room.members[0]?.wait, null);
+  release();
+  await late;
+  assert.equal(h.room.members[0]?.wait, null);
   assert.equal(h.room.timeline.hold, false);
 });
 

@@ -52,11 +52,14 @@ export class WatchTab {
     private readonly away: () => void,
   ) {}
 
-  listen(): void {
+  listen(onNavigate?: (tabId: number, url: string) => void): void {
     browser.tabs.onRemoved.addListener((tabId) => void this.#removed(tabId));
     browser.tabs.onReplaced.addListener((added, removed) => void this.#replaced(added, removed));
     browser.tabs.onUpdated.addListener((tabId, change) => {
-      if (change.url) void this.#navigated(tabId, change.url);
+      if (change.url) {
+        onNavigate?.(tabId, change.url);
+        void this.#navigated(tabId, change.url);
+      }
       if (change.status === 'complete') void this.loaded(tabId);
     });
   }
