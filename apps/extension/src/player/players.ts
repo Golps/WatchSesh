@@ -65,10 +65,10 @@ export const PLAYERS: Readonly<Record<Html5ServiceId, PlayerSpec>> = {
   hulu: {
     id: 'hulu',
     player: '#web-player-app, .Player',
-    // The ad player is a second <video>; the content player keeps the episode's clock.
+    // Both named selectors identify content, including when an older decoder
+    // stays mounted. Keep the separate ad player out of every fallback.
     video: [
-      'video#content-video-player',
-      'video.content-video-player',
+      'video#content-video-player, video.content-video-player:not(#ad-video-player)',
       'video:not(#ad-video-player)',
     ],
     references: [
@@ -176,7 +176,13 @@ export function playerVideo(spec: PlayerSpec): HTMLVideoElement | null {
     if (found.length === 1) return found[0]!;
     // A player may hide its video while an ad plays over it; it is still the one.
     const laidOut = found.filter(shown);
-    const visible = laidOut.length > 1 ? laidOut.filter(painted) : laidOut;
+    const visible = laidOut.length > 1 || spec.id === 'hulu' ? laidOut.filter(painted) : laidOut;
+    if (spec.id === 'hulu') {
+      // Keep Hulu's ID-based decoder preferred when it is just as visible.
+      const candidates = visible.length ? visible : found;
+      const named = candidates.find((video) => video.id === 'content-video-player');
+      if (named) return named;
+    }
     const videos = visible.length ? visible : laidOut.length ? laidOut : found;
     return videos.reduce((best, video) => (area(video) > area(best) ? video : best));
   }
