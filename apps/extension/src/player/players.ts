@@ -33,6 +33,8 @@ export type Html5ServiceId = Exclude<ServiceId, 'netflix' | 'youtube'>;
 
 const ARROWS = /^(ArrowLeft|ArrowRight)$/;
 
+const HULU_CONTENT = 'video#content-video-player, video.content-video-player:not(#ad-video-player)';
+
 export const PLAYERS: Readonly<Record<Html5ServiceId, PlayerSpec>> = {
   disneyplus: {
     id: 'disneyplus',
@@ -67,10 +69,7 @@ export const PLAYERS: Readonly<Record<Html5ServiceId, PlayerSpec>> = {
     player: '#web-player-app, .Player',
     // Both named selectors identify content, including when an older decoder
     // stays mounted. Keep the separate ad player out of every fallback.
-    video: [
-      'video#content-video-player, video.content-video-player:not(#ad-video-player)',
-      'video:not(#ad-video-player)',
-    ],
+    video: [HULU_CONTENT, 'video:not(#ad-video-player)'],
     references: [
       'button[data-testid="settings-button"], .SettingsButton',
       'button[data-testid="fullscreen-button"], .FullscreenButton',
@@ -149,7 +148,10 @@ function painted(element: Element): boolean {
 }
 
 export function playerRoot(spec: PlayerSpec): HTMLElement | null {
-  const roots = document.querySelectorAll<HTMLElement>(spec.player);
+  return visibleRoot(document.querySelectorAll<HTMLElement>(spec.player));
+}
+
+function visibleRoot(roots: NodeListOf<HTMLElement>): HTMLElement | null {
   // A retired player may remain laid out during a transition. Prefer the
   // visible one while both roots are present.
   let laidOut: HTMLElement | null = null;
@@ -167,8 +169,12 @@ const area = (video: HTMLVideoElement): number => {
 };
 
 /** The main video: the first selector that finds one, the largest if it finds several. */
-export function playerVideo(spec: PlayerSpec): HTMLVideoElement | null {
-  const root = playerRoot(spec);
+export function playerVideo(
+  spec: PlayerSpec,
+  competingContent?: () => void,
+): HTMLVideoElement | null {
+  const roots = document.querySelectorAll<HTMLElement>(spec.player);
+  const root = visibleRoot(roots);
   if (!root) return null;
   for (const selector of spec.video) {
     const found = Array.from(root.querySelectorAll<HTMLVideoElement>(selector));
@@ -178,6 +184,14 @@ export function playerVideo(spec: PlayerSpec): HTMLVideoElement | null {
     const laidOut = found.filter(shown);
     const visible = laidOut.length > 1 || spec.id === 'hulu' ? laidOut.filter(painted) : laidOut;
     if (spec.id === 'hulu') {
+      // Only these named content decoders can safely trade places without
+      // another DOM event. Generic selectors may include an ad player.
+      if (
+        roots.length === 1 &&
+        selector === HULU_CONTENT &&
+        found.some((candidate) => candidate.id === 'content-video-player')
+      )
+        competingContent?.();
       // Keep Hulu's ID-based decoder preferred when it is just as visible.
       const candidates = visible.length ? visible : found;
       const named = candidates.find((video) => video.id === 'content-video-player');

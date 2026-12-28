@@ -10,9 +10,19 @@ import type { PlayerService } from './watch-page';
  * left alone: whoever reaches it first takes the sesh along.
  */
 export function html5Service(spec: PlayerSpec): PlayerService {
+  let multiple = false;
+  const noteMultiple = () => {
+    multiple = true;
+  };
   return {
     id: spec.id,
-    video: () => playerVideo(spec),
+    video() {
+      multiple = false;
+      return playerVideo(spec, noteMultiple);
+    },
+    get maySwitchVideo() {
+      return multiple;
+    },
     controls: (video) =>
       videoElementControls(() => {
         const current = video();
