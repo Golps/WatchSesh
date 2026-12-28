@@ -1,24 +1,21 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { LIFETIME } from '../packages/shared/src/index';
+import { LIFETIME, PRIVATE_POLICY } from '../packages/shared/src/index';
 import { newSeat } from '../apps/server/src/seat';
 import { FakeSocket, roomWith } from './helpers/fake-room';
+
+const access = { now: async () => PRIVATE_POLICY };
 
 test('an alarm retries a failed room deletion and then closes its sockets', async (t) => {
   t.mock.timers.enable({ apis: ['Date'], now: 100_000 });
   const retireAt = Date.now() + LIFETIME + 60_000;
   const retirement = { at: retireAt, attempts: 0, generation: 'fixture' };
   const persisted = new Map<string, unknown>([['retired-call:old', retirement]]);
-  const { ask, server, socket, storage, settleAccess } = await roomWith(
-    { now: async () => ({ mode: 'private', callsEnabled: true }) },
-    persisted,
-  );
+  const { ask, server, socket, storage, settleAccess } = await roomWith(access, persisted);
   await ask();
   await settleAccess();
-  await server.onMessage(
-    socket as never,
-    JSON.stringify({ id: 2, op: 'chat', args: { text: 'Good night' } }),
-  );
+  const chat = JSON.stringify({ id: 2, op: 'chat', args: { text: 'Good night' } });
+  await server.onMessage(socket as never, chat);
   assert.equal(socket.sent.at(-1)?.['ok'], true);
 
   const setAlarm = t.mock.method(storage, 'setAlarm');
@@ -44,9 +41,7 @@ test('an alarm retries a failed room deletion and then closes its sockets', asyn
 
 test('an unavailable socket cannot block another viewer when a room closes', async (t) => {
   t.mock.timers.enable({ apis: ['Date'], now: 100_000 });
-  const { ask, server, socket, sockets, stored, settleAccess } = await roomWith({
-    now: async () => ({ mode: 'private', callsEnabled: true }),
-  });
+  const { ask, server, socket, sockets, stored, settleAccess } = await roomWith(access);
   await ask();
   await settleAccess();
   const viewer = new FakeSocket({ ...newSeat(Date.now()), lobbyName: 'Viewer' }, 'viewer');
@@ -69,9 +64,7 @@ test('an unavailable socket cannot block another viewer when a room closes', asy
   assert.deepEqual(anonymous.sent, []);
   const probe = new FakeSocket(newSeat(Date.now()), 'probe');
   sockets.push(probe);
-  await server.onMessage(
-    probe as never,
-    JSON.stringify({ id: 3, op: 'watch', args: { code: 'QA234DEFGH', name: 'Viewer' } }),
-  );
+  const watch = JSON.stringify({ id: 3, op: 'watch', args: { code: 'QA234DEFGH', name: 'Viewer' } });
+  await server.onMessage(probe as never, watch);
   assert.deepEqual(probe.sent, [{ re: 3, ok: false, code: 'J01' }]);
 });
