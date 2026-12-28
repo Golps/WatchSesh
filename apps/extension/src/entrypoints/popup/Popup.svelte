@@ -3,6 +3,7 @@
   import { browser } from 'wxt/browser';
   import { servicePage, toUserError, type UserError } from '@watchsesh/shared';
   import { sendMessage } from '../../messaging';
+  import { watchPageAnswers } from '../../sesh/watch-tab';
   import { useSavedName, useSesh } from '../../storage/extension-state.svelte';
   import HostPicker from '../../popup/HostPicker.svelte';
   import { loadHost } from '../../storage/host';
@@ -43,7 +44,7 @@
         }
         // A service page that loaded before WatchSesh was installed (or
         // updated) has no WatchSesh on it, so nothing answers.
-        const stale = page !== null && (await sendMessage('sync:read', undefined, active.id).then(() => false, () => true));
+        const stale = page !== null && !(await watchPageAnswers(active.id));
         tab = { id: active.id, title: active.title ?? '', service: page?.service.id ?? null, watching: !!page?.mediaId, stale };
       })
       .catch((error: unknown) => (tabError = toUserError(error, 'E02')));

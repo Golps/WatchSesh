@@ -9,7 +9,7 @@ import { YouTubeContentGate } from '../apps/extension/src/player/youtube-content
 import { PlayerSync } from '../apps/extension/src/player/player-sync';
 import { loadingShow } from '../apps/extension/src/player/waits';
 import { isSeekGesture } from '../apps/extension/src/player/seek-gesture';
-import type { WatchTab } from '../apps/extension/src/sesh/watch-tab';
+import type { WatchTab, watchPageAnswers } from '../apps/extension/src/sesh/watch-tab';
 
 // Execute the production module with just browser I/O replaced. Deferred browser
 // responses make the navigation/departure races deterministic without a browser.
@@ -123,7 +123,7 @@ function harness(url = movie) {
       withoutNotice: (s: typeof state, notice: string) =>
         s.notice === notice ? { ...s, notice: null } : s,
     },
-  }) as { WatchTab: typeof WatchTab };
+  }) as { WatchTab: typeof WatchTab; watchPageAnswers: typeof watchPageAnswers };
   const tab = new module.WatchTab(
     () => {
       closes++;
@@ -136,6 +136,7 @@ function harness(url = movie) {
   tab.listen();
   return {
     tab,
+    answers: module.watchPageAnswers,
     io,
     messages,
     navigations,
@@ -245,6 +246,19 @@ test('a sleeping tab cannot hold up the sesh or keep anyone from leaving it', as
     // The goodbye is there for the page when it wakes.
     assert.equal(h.messages.at(-1)?.name, 'sync:stop');
   }
+});
+
+test('a sleeping tab cannot block the join probe or a reconnect playback read', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const h = harness();
+  const awake = deferred<void>();
+  h.io.send = () => awake.promise;
+  const reading = Promise.all([h.answers(7), h.tab.read(7)]);
+  t.mock.timers.tick(3_000);
+  assert.deepEqual(await Promise.race([reading, flush()]), [false, null]);
+
+  awake.resolve();
+  assert.equal(await h.answers(7), true);
 });
 
 test('a tab that falls asleep during a sesh gets the latest timeline when it wakes', async (t) => {
@@ -441,11 +455,11 @@ test('the off-Netflix notice shows while away and goes once the tab is back', as
 
 test('a tab loaded before WatchSesh was installed or updated is told apart', async () => {
   const h = harness();
-  assert.equal(await h.tab.answers(7), true);
+  assert.equal(await h.answers(7), true);
   h.io.send = async () => {
     throw new Error('Could not establish connection. Receiving end does not exist.');
   };
-  assert.equal(await h.tab.answers(7), false);
+  assert.equal(await h.answers(7), false);
 });
 
 const youtubeRoom = shared.viewOf(
