@@ -4,7 +4,8 @@ import type { ChatLine } from '@watchsesh/shared';
 // The room hands over only its latest lines on joining, so each browser keeps
 // what it saw. Enough to scroll back through a movie night, small enough to
 // rewrite on every message.
-const MAX_ENTRIES = 150;
+// No single write should evict its own messages before the panel can count them.
+export const CHAT_LIMIT = 150;
 
 export type ChatEntry =
   | ({ kind: 'message' } & ChatLine)
@@ -33,7 +34,7 @@ function updateChatLog(updater: (log: ChatLog) => ChatLog): Promise<void> {
 function append(code: string, entries: ChatEntry[]): Promise<void> {
   if (!entries.length) return Promise.resolve();
   return updateChatLog((log) =>
-    log.code === code ? { code, entries: [...log.entries, ...entries].slice(-MAX_ENTRIES) } : log,
+    log.code === code ? { code, entries: [...log.entries, ...entries].slice(-CHAT_LIMIT) } : log,
   );
 }
 
@@ -57,7 +58,7 @@ export function mergeChatLines(code: string, lines: readonly ChatLine[]): Promis
       ...missed.map((line) => ({ kind: 'message' as const, ...line })),
     ]
       .toSorted((a, b) => a.at - b.at)
-      .slice(-MAX_ENTRIES);
+      .slice(-CHAT_LIMIT);
     return { code, entries };
   });
 }
@@ -66,8 +67,9 @@ export function clearChatLog(): Promise<void> {
   return updateChatLog(() => emptyChatLog);
 }
 
-export function appendChatLine(code: string, line: ChatLine): Promise<void> {
-  return append(code, [{ kind: 'message', ...line }]);
+export function appendChatLines(code: string, lines: readonly ChatLine[]): Promise<void> {
+  const entries = lines.map((line) => ({ kind: 'message' as const, ...line }));
+  return append(code, entries);
 }
 
 /** Adds what happened in the sesh. `at` is room time, like the messages around it. */

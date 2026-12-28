@@ -159,8 +159,8 @@ function joiningSession(chatLog: Record<string, unknown> = {}) {
         startChatLog: noop,
         mergeChatLines: noop,
         appendActivity: noop,
-        appendChatLine: async (_code: string, line: shared.ChatLine) => {
-          io.messages.push(line.text);
+        appendChatLines: async (_code: string, lines: shared.ChatLine[]) => {
+          io.messages.push(...lines.map((line) => line.text));
         },
         clearChatLog: noop,
         ...chatLog,
@@ -534,6 +534,67 @@ test('playback and chat received during tab selection follow the admission snaps
   link.events.event({ ev: 'closed' });
   await flush();
   assert.equal(h.state.membership, null);
+});
+
+test('queued chat writes batch without crossing playback or losing the newest lines', async () => {
+  let saved: ChatLog = { code: null, entries: [] };
+  let writes = 0;
+  const h = joiningSession(
+    loadRuntime(new URL('../apps/extension/src/sesh/chat-log.ts', import.meta.url), {
+      '../storage/host': {
+        hostItem: () => ({
+          getValue: async () => saved,
+          setValue: async (log: ChatLog) => {
+            writes++;
+            saved = log;
+          },
+        }),
+      },
+    }),
+  );
+  await h.session.join(h.room.code, async () => 7);
+  writes = 0;
+  const link = h.links[0]!;
+  const say = (n: number) =>
+    link.events.event({
+      ev: 'chat',
+      line: { id: String(n), from: null, name: 'Sam', text: String(n), at: n },
+    });
+  for (let i = 0; i < 160; i++) say(i);
+  const timeline = { ...h.room.timeline, seq: 2, rate: 1 as const, by: 'viewer' };
+  link.events.event({ ev: 'timeline', rev: 2, timeline });
+  say(160);
+  say(161);
+  await flush();
+  assert.equal(writes, 4); // Two bounded chat batches, the activity and the final two lines.
+  assert.deepEqual(saved.entries.map((entry) => entry.text), [
+    ...Array.from({ length: 147 }, (_, i) => String(i + 13)),
+    'You pressed play',
+    '160',
+    '161',
+  ]);
+});
+
+test('slow or failed activity storage cannot block a playback update', async () => {
+  const pending = deferred<void>();
+  let slow = false;
+  const h = joiningSession({ appendActivity: () => (slow ? pending.promise : noop()) });
+  await h.session.join(h.room.code, async () => 7);
+  slow = true;
+  const seen: number[] = [];
+  h.io.follow = async (room) => {
+    if (room) seen.push(room.timeline.seq);
+  };
+  const link = h.links[0]!;
+  const timeline = { ...h.room.timeline, seq: 2, rate: 1 as const, by: 'viewer' };
+  link.events.event({ ev: 'timeline', rev: 2, timeline });
+  await flush();
+  assert.deepEqual(seen, [2]);
+  pending.reject(new Error('activity storage failed'));
+  await flush();
+  link.events.event({ ev: 'timeline', rev: 3, timeline: { ...timeline, seq: 3, rate: 0 } });
+  await flush();
+  assert.deepEqual(seen, [2, 3]);
 });
 
 test('a reconnect keeps the chat in order on a computer whose clock is wrong', async (t) => {

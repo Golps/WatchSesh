@@ -10,6 +10,7 @@ import {
   WatchSeshError,
   withPhotos,
   type ArgsOf,
+  type ChatLine,
   type Control,
   type ErrorCode,
   type RoomEvent,
@@ -30,7 +31,8 @@ import {
 } from '../storage/settings';
 import {
   appendActivity,
-  appendChatLine,
+  appendChatLines,
+  CHAT_LIMIT,
   clearChatLog,
   mergeChatLines,
   startChatLog,
@@ -598,6 +600,9 @@ export class Sesh {
         if (this.#link === link) await work();
       });
     };
+    // Batch only adjacent chat frames that are still waiting their turn.
+    // Any intervening operation changes the queue tail and starts a new batch.
+    let pending: { tail: Promise<unknown>; lines: ChatLine[] } | null = null;
     let firstOpen = !resuming;
     let generation = 0;
     const link: RoomLink = new RoomLink(code, {
@@ -626,6 +631,20 @@ export class Sesh {
       refused: (why) => enqueue(() => this.#end(why)),
       event: (event) => {
         if (link !== this.#link) return;
+        if (event.ev === 'chat') {
+          if (pending?.tail === this.#queue && pending.lines.length < CHAT_LIMIT) {
+            pending.lines.push(event.line);
+            return;
+          }
+          const lines = [event.line];
+          enqueue(async () => {
+            if (pending?.lines === lines) pending = null;
+            const { membership } = await readSesh();
+            if (membership) await appendChatLines(membership.code, lines);
+          });
+          pending = { tail: this.#queue, lines };
+          return;
+        }
         if (event.ev === 'room') this.#heardSeq = event.room.timeline.seq;
         if (event.ev === 'timeline') this.#heardSeq = event.timeline.seq;
         enqueue(() => this.#hear(event));
@@ -738,7 +757,7 @@ export class Sesh {
       void link.send('measure', { roundTrip }).catch(() => undefined);
   }
 
-  async #hear(event: RoomEvent): Promise<void> {
+  async #hear(event: Exclude<RoomEvent, { ev: 'chat' }>): Promise<void> {
     const { membership, room } = await readSesh();
     if (!membership) return;
     switch (event.ev) {
@@ -756,8 +775,6 @@ export class Sesh {
             ? { ...state, room: setPhotos(state.room, event.photos) }
             : state,
         );
-      case 'chat':
-        return appendChatLine(membership.code, event.line);
       case 'stopped':
         if (!room) return;
         return this.#note(membership.code, [
@@ -799,9 +816,11 @@ export class Sesh {
     const was = before as SeshState | null;
     const now = room as RoomView | null;
     if (!was?.membership || !now) return;
-    if (was.room)
-      await this.#note(now.code, describeRoomChange(was.room, now, was.membership.memberId));
-    await this.#steer();
+    // A slow or failed activity write must not keep the player on the old timeline.
+    const activity = was.room
+      ? this.#note(now.code, describeRoomChange(was.room, now, was.membership.memberId))
+      : undefined;
+    await Promise.all([this.#steer(), activity?.catch(() => undefined)]);
   }
 
   /**
