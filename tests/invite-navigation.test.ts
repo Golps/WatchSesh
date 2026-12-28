@@ -1,13 +1,7 @@
 import assert from 'node:assert/strict';
 import test, { type TestContext } from 'node:test';
-import {
-  openRoom,
-  viewOf,
-  type RoomView,
-  type ServiceId,
-  type SiteAnswer,
-  type SiteCommand,
-} from '@watchsesh/shared';
+import * as shared from '../packages/shared/src/index';
+import type { RoomView, ServiceId, SiteAnswer, SiteCommand } from '../packages/shared/src/index';
 import type { Follow } from '../apps/extension/src/messaging';
 import { loadRuntime } from './helpers/runtime';
 
@@ -77,8 +71,8 @@ type TabControl = new (
 
 function harness(t: TestContext, player: Tab, returning = true, service: ServiceId = 'netflix') {
   t.mock.timers.enable({ apis: ['setInterval'] });
-  const room = viewOf(
-    openRoom(
+  const room = shared.viewOf(
+    shared.openRoom(
       code,
       {
         service,
@@ -147,6 +141,7 @@ function harness(t: TestContext, player: Tab, returning = true, service: Service
   const { WatchTab } = loadRuntime<{ WatchTab: TabControl }>(
     new URL('../apps/extension/src/sesh/watch-tab.ts', import.meta.url),
     {
+      '@watchsesh/shared': shared,
       'wxt/browser': { browser },
       '../messaging': { sendMessage: async () => undefined },
       './state': storage,
@@ -168,6 +163,7 @@ function harness(t: TestContext, player: Tab, returning = true, service: Service
   }
   let command!: (message: SiteMessage) => Promise<SiteAnswer>;
   loadRuntime(new URL('../apps/extension/src/entrypoints/background.ts', import.meta.url), {
+    '@watchsesh/shared': shared,
     'wxt/browser': { browser },
     'wxt/utils/define-background': { defineBackground: (init: () => void) => init() },
     '../messaging': {
