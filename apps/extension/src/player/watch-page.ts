@@ -11,6 +11,8 @@ import { isPauseGesture, isSeekGesture } from './seek-gesture';
 export type PlayerService = {
   readonly id: ServiceId;
   video(): HTMLVideoElement | null;
+  /** The last lookup found competing, explicitly identified content decoders. */
+  readonly maySwitchVideo?: boolean;
   controls(video: () => HTMLVideoElement | null): PlayerControls;
   /** Showing an ad instead of the media. */
   ad?(): boolean;
@@ -198,8 +200,10 @@ export function runWatchPage(
     }
   }
 
-  function bind(): void {
+  function bind(recheck = false): void {
     const found = service.video();
+    // A fallback player can appear between checks. Leave it to normal binding.
+    if (recheck && !service.maySwitchVideo) return;
     if (found === video) return;
     if (follow) sync.decoderChanged();
     for (const type of EVENTS) video?.removeEventListener(type, onPlayerEvent);
@@ -231,7 +235,14 @@ export function runWatchPage(
   ctx.addEventListener(window, 'wxt:locationchange', moved);
   ctx.addEventListener(window, 'popstate', moved);
   let refused = false;
+  let videoTicks = 0;
   ctx.setInterval(() => {
+    // A CSS-only handoff need not mutate children or pause the retired video.
+    // Recheck at most once a second, only while there are competing decoders.
+    if (follow && service.maySwitchVideo && ++videoTicks >= 1_000 / TICK_EVERY) {
+      videoTicks = 0;
+      if (pageMedia() === follow.line.mediaId && !service.ad?.()) bind(true);
+    }
     sync.tick();
     checkArrival();
     notePlayed();

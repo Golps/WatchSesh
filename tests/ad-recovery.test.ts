@@ -31,6 +31,11 @@ const makeVideo = () =>
     muted: false,
     volume: 1,
     isConnected: true,
+    id: 'content-video-player',
+    visible: true,
+    checkVisibility() {
+      return this.visible;
+    },
     async play() {
       this.paused = false;
     },
@@ -54,6 +59,8 @@ function fixture(t: TestContext, service: keyof typeof hrefs, playingBeforeAd: b
     room = shared.step(room, { kind: 'join', id, name: id, key: id }, Date.now());
 
   let video: ReturnType<typeof makeVideo> | null = makeVideo();
+  let replacement: ReturnType<typeof makeVideo> | null = null;
+  let lookups = 0;
   video.readyState = playingBeforeAd ? 4 : 1;
   let ad = !playingBeforeAd;
   if (ad) video.currentSrc = 'blob:ad';
@@ -64,7 +71,10 @@ function fixture(t: TestContext, service: keyof typeof hrefs, playingBeforeAd: b
     querySelector: () => null,
     querySelectorAll(selector: string) {
       if (selector === PLAYERS.hulu.ad) return ad ? [marker] : [];
-      return video && PLAYERS.hulu.video.includes(selector) ? [video] : [];
+      if (!video || !PLAYERS.hulu.video.includes(selector)) return [];
+      if (selector === PLAYERS.hulu.video[0] && !video.id) return [];
+      lookups++;
+      return replacement ? [video, replacement] : [video];
     },
   };
   const location = new URL(hrefs[service]);
@@ -178,6 +188,23 @@ function fixture(t: TestContext, service: keyof typeof hrefs, playingBeforeAd: b
       return room;
     },
     advance,
+    get lookups() {
+      return lookups;
+    },
+    switchVisibility(keepContentSelectors = true) {
+      assert.ok(video);
+      replacement = makeVideo();
+      replacement.id = '';
+      replacement.currentTime = 50;
+      replacement.readyState = 4;
+      replacement.visible = false;
+      // Both decoders are already mounted before the provider swaps their styles.
+      callbacks.get('sync:read')!();
+      if (!keepContentSelectors) video.id = '';
+      video.visible = false;
+      replacement.visible = true;
+      return replacement;
+    },
     finishAd(remove: boolean) {
       ad = false;
       if (video) video.currentSrc = 'blob:content';
@@ -351,4 +378,30 @@ test('a continuous ad marker tracks a title the room opens in YouTube', async (t
   page.finishAd(true);
   page.advance();
   assert.equal(page.room.members[1]?.wait, 'buffering');
+});
+
+test('a paused Hulu player follows a CSS-only decoder switch without polling a lone video', (t) => {
+  const page = fixture(t, 'hulu', true);
+  page.finishAd(false);
+  page.advance();
+  page.pause();
+  const before = page.lookups;
+  for (let i = 0; i < 24; i++) page.advance();
+  assert.equal(page.lookups, before);
+
+  const replacement = page.switchVisibility();
+  const mounted = page.lookups;
+  for (let i = 0; i < 4; i++) page.advance();
+  assert.equal(replacement.currentTime, page.room.timeline.pos);
+  assert.equal(page.lookups, mounted + 1);
+});
+
+test('a visibility recheck cannot switch to an unmarked fallback video on Hulu', (t) => {
+  const page = fixture(t, 'hulu', true);
+  page.finishAd(false);
+  page.advance();
+  page.pause();
+  const fallback = page.switchVisibility(false);
+  for (let i = 0; i < 8; i++) page.advance();
+  assert.equal(fallback.currentTime, 50);
 });

@@ -79,6 +79,42 @@ export async function checkSharedPlayback(player: Player): Promise<void> {
       await expect(toggle).toHaveAccessibleName('Pause for everyone');
       await toggle.click();
       await both(true, target + 0.4);
+
+      if (player.id === 'hulu') {
+        await second.bringToFront();
+        const pausedAt = (await media(first)).pos;
+        await second.locator('#content-video-player').evaluate((old: HTMLVideoElement) => {
+          const next = old.cloneNode(false) as HTMLVideoElement;
+          next.removeAttribute('id');
+          next.className = 'content-video-player';
+          next.style.visibility = 'hidden';
+          old.after(next);
+        });
+        const standby = second.locator('video.content-video-player');
+        await expect
+          .poll(() => standby.evaluate((v: HTMLVideoElement) => v.readyState))
+          .toBeGreaterThanOrEqual(2);
+        expect(await standby.evaluate((v: HTMLVideoElement) => v.currentTime)).toBeLessThan(1);
+        // Switch only styles after both decoders have loaded. No player event or
+        // room command should be necessary to align the newly visible video.
+        await standby.evaluate(async (v: HTMLVideoElement) => {
+          // Let the observer finish handling the earlier insertion.
+          await new Promise<void>((done) =>
+            requestAnimationFrame(() => requestAnimationFrame(() => done())),
+          );
+          document.getElementById('content-video-player')!.style.visibility = 'hidden';
+          v.style.visibility = 'visible';
+        });
+        await expect
+          .poll(() =>
+            standby.evaluate(
+              (v: HTMLVideoElement, pos) =>
+                v.paused && !v.seeking && Math.abs(v.currentTime - pos) < 0.6,
+              pausedAt,
+            ),
+          )
+          .toBe(true);
+      }
     }, options);
   }, options);
 }
