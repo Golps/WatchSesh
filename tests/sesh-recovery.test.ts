@@ -639,11 +639,26 @@ test('slow or failed activity storage cannot block a playback update', async () 
   link.events.event({ ev: 'timeline', rev: 2, timeline });
   await flush();
   assert.deepEqual(seen, [2]);
-  pending.reject(new Error('activity storage failed'));
-  await flush();
   link.events.event({ ev: 'timeline', rev: 3, timeline: { ...timeline, seq: 3, rate: 0 } });
   await flush();
-  assert.deepEqual(seen, [2, 3]);
+  const whilePending = [...seen];
+  pending.reject(new Error('activity storage failed'));
+  await flush();
+  assert.deepEqual(whilePending, [2, 3]);
+});
+
+test('opening the playback session does not wait for its chat activity note', async () => {
+  const pending = deferred<void>();
+  const h = joiningSession({ appendActivity: () => pending.promise });
+  let joined = false;
+  const joining = h.session.join(h.room.code, async () => 7).then(() => {
+    joined = true;
+  });
+  await flush();
+  const whilePending = joined;
+  pending.resolve();
+  await joining;
+  assert.equal(whilePending, true);
 });
 
 test('a reconnect keeps the chat in order on a computer whose clock is wrong', async (t) => {
@@ -768,6 +783,39 @@ test('rapid lobby skips accumulate from the previous acknowledgement', async () 
   await Promise.all([one, two, back]);
   assert.deepEqual(positions, [10, 20, 10]);
   assert.equal(h.state.room?.timeline.pos, 10);
+});
+
+test('a queued lobby skip does not wait for the preceding chat activity write', async () => {
+  const pending = deferred<void>();
+  let slow = false;
+  const h = joiningSession({
+    appendActivity: (_code: string, lines: string[]) =>
+      slow && lines.length ? pending.promise : noop(),
+  });
+  await h.session.join(h.room.code, async () => 7);
+  const link = h.links[0]!;
+  const peer = { ...h.room.members[0]!, id: 'peer', name: 'Peer' };
+  const room = { ...h.room, rev: 2, members: [...h.room.members, peer] };
+  link.events.event({ ev: 'room', room });
+  await flush();
+  slow = true;
+  const positions: number[] = [];
+  h.io.send = (op) => {
+    if (op !== 'intent') return null;
+    const { pos } = link.sent.at(-1)!.args as shared.Intent;
+    positions.push(pos);
+    const rev = h.state.room!.rev + 1;
+    const timeline = { ...room.timeline, seq: rev, pos, by: 'viewer' };
+    return Promise.resolve({ ok: true, value: { ...room, rev, timeline } });
+  };
+  const one = h.session.remote('forward', room.code);
+  await flush();
+  const two = h.session.remote('forward', room.code);
+  await flush();
+  const whilePending = [...positions];
+  pending.resolve();
+  await Promise.all([one, two]);
+  assert.deepEqual(whilePending, [10, 20]);
 });
 
 test('a queued skip expires on a new title, native press, disconnect or handoff', async () => {
