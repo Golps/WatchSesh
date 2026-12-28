@@ -742,6 +742,7 @@ export class Sesh {
     if (!reply.ok) throw new WatchSeshError(reply.code);
     if (link.open) this.#admitted = link;
     const { memberId, photos, timing } = reply.value;
+    if (token && this.#admitted === link) this.tab.rejoined();
     // Older servers still answer a dedicated time request during a rolling update.
     if (timing) {
       link.clock.reset();

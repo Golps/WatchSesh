@@ -199,6 +199,7 @@ async function reconnect(
   }
   class Tab {
     reset() {}
+    rejoined() {}
     async read() {
       const page = {
         service: when === 'other-service' ? 'youtube' : room.service,
