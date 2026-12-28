@@ -194,6 +194,9 @@ export class SeshRoom extends Server<Env> {
     const room = this.#room;
     if (!room) return;
     const now = Date.now();
+    // Losing the last unready player can start playback even without a tick.
+    // An expired room must wait for closure, never release a cue.
+    if (isOver(room, now)) return;
     this.#checkPlayersAt = now + DROP_OUT_AFTER;
     const here = new Set<string>();
     for (const socket of this.getConnections<Seat>()) {
@@ -207,7 +210,7 @@ export class SeshRoom extends Server<Env> {
     const missing = connected.filter((each) => !here.has(each.id));
     if (!missing.length) return;
     let next = room;
-    if (missing.length < connected.length && nextDeadline(room) <= now && !isOver(room, now))
+    if (missing.length < connected.length && nextDeadline(room) <= now)
       next = step(room, { kind: 'tick' }, now);
     next = step(next, { kind: 'lostMany', ids: missing.map((each) => each.id) }, now);
     if (!closing) log('members_vanished');
@@ -380,8 +383,8 @@ export class SeshRoom extends Server<Env> {
     frame: string | ArrayBuffer,
     receivedAt: number,
   ): Promise<void> {
-    const now = Date.now();
     if (!(await this.#checkAccess()) || connection.readyState !== WebSocket.OPEN) return;
+    const now = Date.now();
     const counted = countFrame(connection.state ?? newSeat(now), now);
     connection.setState(counted.seat);
     if (counted.over) {
@@ -403,11 +406,6 @@ export class SeshRoom extends Server<Env> {
       return;
     }
 
-    if (this.#room && isOver(this.#room, now)) {
-      await this.#close();
-      return;
-    }
-
     let answer: Answer;
     try {
       answer = await this.#handle(connection, read.request, now, receivedAt);
@@ -421,14 +419,31 @@ export class SeshRoom extends Server<Env> {
   async #handle(
     connection: Connection<Seat>,
     request: ClientRequest,
-    now: number,
+    checkedAt: number,
     receivedAt: number,
   ): Promise<Answer> {
-    const seat = connection.state ?? newSeat(now);
-    // Chat can keep a room awake for hours between alarms. Check players on
-    // existing traffic, leaving a final departure to settle all losses together.
-    if (request.op !== 'leave' && now >= this.#checkPlayersAt) await this.#missVanished();
-    await this.#tickIfDue(now, request.op === 'leave' ? seat.memberId : null);
+    const seat = connection.state ?? newSeat(checkedAt);
+    // Only a current player can defer loss detection to the final departure.
+    // A rejected leave from the lobby must not keep an idle room alive.
+    const departing =
+      request.op === 'leave' &&
+      seat.memberId &&
+      this.#room &&
+      member(this.#room, seat.memberId)?.goneSince === null
+        ? seat.memberId
+        : null;
+    // Recheck at the idle deadline even if a recent frame saw players online.
+    if (
+      !departing &&
+      (checkedAt >= this.#checkPlayersAt || (this.#room && checkedAt >= this.#room.closesAt))
+    )
+      await this.#missVanished();
+    const now = Date.now();
+    if (this.#room && isOver(this.#room, now)) {
+      await this.#close();
+      return refuse('J08');
+    }
+    await this.#tickIfDue(now, departing);
     const room = this.#room;
     const me = seat.memberId && room ? member(room, seat.memberId) : undefined;
 
@@ -716,6 +731,7 @@ export class SeshRoom extends Server<Env> {
 
   async #wake(): Promise<void> {
     const now = Date.now();
+    await this.#missVanished();
     if (this.#room && isOver(this.#room, now)) {
       await this.#close();
       return;
@@ -725,7 +741,6 @@ export class SeshRoom extends Server<Env> {
       if (awaitsAdmission(seat) && seat.admitBy <= now) connection.close(1008, 'N05');
     }
     // A delayed usage report must not stall an already due playback cue.
-    await this.#missVanished();
     await this.#tickIfDue(now);
     if (this.#room && this.#callSince !== null && this.#callSince + USAGE_REPORT_EVERY <= now) {
       await this.#adoptAllowance(await this.#reportCallUsage(this.#room, now));

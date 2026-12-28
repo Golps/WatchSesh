@@ -5,7 +5,11 @@ import { SERVICES } from '../../packages/shared/src/services/index';
 import { hostCurrentVideo, roomKey, saveSettings, withExtension } from './extension';
 import { PLAYERS, servePlayer, type Player } from './players';
 import { compareFadeCurves } from './players/fade-curves';
+import { checkSharedPlayback } from './players/paired-playback';
 import { CHAT_GLYPH } from '../../apps/extension/src/overlay/player-chat-button';
+
+// Hosting on any of these pages can expose the private dashboard and invite.
+test.use({ screenshot: 'off', trace: 'off', video: 'off' });
 
 // One set of checks for WatchSesh's chat button on a watch page, run against a
 // stand-in for every supported service. They check what a viewer would see:
@@ -303,6 +307,13 @@ test('YouTube registered tooltips keep chat and native controls awake equally', 
 });
 
 for (const player of PLAYERS) {
+  // Run each playback check alongside its service's controls. Grouping all
+  // eight together can exhaust one test server's connection limit.
+  test(`${player.id}: both players follow a seek, reload, play and pause`, async () => {
+    test.setTimeout(90_000);
+    await checkSharedPlayback(player);
+  });
+
   test(`${player.id}: the chat and native controls follow the same fade curve`, async () => {
     await withExtension((context) => compareFadeCurves(context, player), {
       args: ['--autoplay-policy=no-user-gesture-required'],
@@ -526,8 +537,15 @@ for (const player of PLAYERS) {
                 wrap.innerHTML = markup + markup;
                 (wrap.firstElementChild as HTMLElement).style.visibility = 'hidden';
                 el.append(wrap);
+                const retired = el.cloneNode(false) as HTMLElement;
+                retired.dataset.testRetiredPlayer = '';
+                retired.style.visibility = 'hidden';
+                el.before(retired);
+                if (!retired.getClientRects().length)
+                  throw new Error('The retained player needs a layout box');
               }, player.adMarker!);
               await expect.poll(waitReason).toBe('ad');
+              await page.locator('[data-test-retired-player]').evaluate((el) => el.remove());
               const readPlayer = () =>
                 worker.evaluate(async (key) => {
                   const api = (
@@ -554,10 +572,38 @@ for (const player of PLAYERS) {
                   });
                   return reply.res;
                 }, roomKey());
+              const restoreContent =
+                player.id === 'hulu'
+                  ? await video.evaluateHandle((element) => {
+                      const placeholder = document.createComment('content returns after the ad');
+                      element.replaceWith(placeholder);
+                      return () => placeholder.replaceWith(element);
+                    })
+                  : null;
               expect(await readPlayer(), 'the ad clock must never be a room position').toBe(null);
+
+              // The same player and ad can survive a trip to the catalog.
+              const watch = page.url();
+              const browse = (url: string) =>
+                page.evaluate((next) => {
+                  history.pushState(null, '', next);
+                  window.dispatchEvent(new PopStateEvent('popstate'));
+                }, url);
+              await browse(player.id === 'primevideo' ? '/gp/video/storefront' : '/');
+              await expect.poll(waitReason).toBe(null);
+              await expect.poll(readPlayer).toBe(null);
+              await browse(watch);
+              await expect.poll(waitReason).toBe('ad');
+              await expect.poll(readPlayer).toBe(null);
+
               await playerBox
                 .locator('[data-test-ad-break] > :last-child')
                 .evaluate((el) => el.remove());
+              if (restoreContent) {
+                await expect.poll(waitReason).toBe('buffering');
+                await restoreContent.evaluate((restore) => restore());
+                await restoreContent.dispose();
+              }
               await expect.poll(waitReason).toBe(null);
               await expect.poll(async () => (await readPlayer())?.mediaId).toBeTruthy();
               await playerBox.locator('[data-test-ad-break]').evaluate((el) => el.remove());

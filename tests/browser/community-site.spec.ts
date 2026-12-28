@@ -1076,6 +1076,76 @@ test('host-only lobby controls follow the paired video tab and handle a change o
   await expect(toggle).toBeEnabled();
 });
 
+test('leaving a lobby also leaves a video that is still joining', async ({ page }) => {
+  const code = 'ABC234DEFG';
+  const room = openRoom(
+    code,
+    {
+      service: 'youtube',
+      mediaId: 'aqz-KE-bpKQ',
+      title: 'Film',
+      playing: false,
+      pos: 0,
+      control: 'everyone',
+    },
+    0,
+  );
+  await page.routeWebSocket('**/*', (socket) => {
+    socket.onMessage((message) => {
+      if (message === KEEPALIVE.ping) return socket.send(KEEPALIVE.pong);
+      const { id, op } = JSON.parse(String(message));
+      if (op === 'watch')
+        socket.send(JSON.stringify({ re: id, ok: true, value: viewOf(room, 1, 0) }));
+    });
+  });
+  await page.goto('/join#room=' + code);
+  await page.locator('#member-name').fill('Viewer');
+  await page.evaluate(() => {
+    const root = document.documentElement;
+    let seat: string | null = null;
+    window.addEventListener('message', async (event) => {
+      if (event.source !== window || event.data?.source !== 'watchsesh:site') return;
+      if (document.body.dataset['view'] !== 'room') return;
+      const { command, id } = event.data;
+      if (command.do === 'join') {
+        const waiting = new Promise<void>((resolve) => {
+          window.addEventListener('fixture:finish-join', () => resolve(), { once: true });
+        });
+        root.dataset['joiningVideo'] = command.tab;
+        await waiting;
+        seat = command.code;
+      } else if (command.do === 'leave' && command.code === seat) {
+        root.dataset['leftVideo'] = command.code;
+        seat = null;
+      }
+      const status = {
+        code: seat,
+        version: 'test',
+        link: seat ? 'live' : 'off',
+        roomControls: true,
+        name: null,
+        notice: null,
+      };
+      window.postMessage(
+        { source: 'watchsesh:extension', id, answer: { ok: true, status } },
+        location.origin,
+      );
+    });
+  });
+
+  await page.locator('#submit-room').click();
+  const connection = page.locator('#connect-panel');
+  await expect(connection).toHaveAttribute('data-state', 'found', { timeout: 15000 });
+  await page.locator('#connect-video').click();
+  await expect(page.locator('html')).toHaveAttribute('data-joining-video', 'new');
+  const leave = page.locator('#leave');
+  await leave.click();
+  await expect(leave).toHaveText('Leaving…');
+  await page.evaluate(() => window.dispatchEvent(new Event('fixture:finish-join')));
+  await expect(page.locator('html')).toHaveAttribute('data-left-video', code);
+  await expect(page.locator('#room')).toBeHidden();
+});
+
 test('a wide mobile invite leads to chat and keeps playback on desktop', async ({ page }) => {
   await page.addInitScript(() => {
     Object.defineProperty(navigator, 'platform', { value: 'MacIntel' });

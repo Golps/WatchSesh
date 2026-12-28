@@ -1210,6 +1210,48 @@ test('a lossy or slow call link steps call video down', () => {
   assert.equal(stepQuality(low, calm, 35_000).quality, 'high');
 });
 
+test('Netflix settles a lagging command only on its original episode and decoder', (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const decoder = {
+    paused: false,
+    currentSrc: 'blob:episode',
+    play() {
+      this.paused = false;
+      return Promise.resolve();
+    },
+    pause() {
+      this.paused = true;
+    },
+  };
+  let video = { ...decoder };
+  const path = `/watch/${MOVIE}`;
+  const location = { pathname: path };
+  const document = { querySelector: () => video };
+  for (const [key, value] of Object.entries({ location, document })) {
+    const prior = Object.getOwnPropertyDescriptor(globalThis, key);
+    Object.defineProperty(globalThis, key, { configurable: true, value });
+    t.after(() => {
+      if (prior) Object.defineProperty(globalThis, key, prior);
+      else Reflect.deleteProperty(globalThis, key);
+    });
+  }
+  const session = netflixSession(Number(MOVIE), true);
+  for (const action of ['play', 'pause'] as const) {
+    for (const change of ['none', 'episode', 'preview', 'decoder', 'source']) {
+      location.pathname = path;
+      const paused = action === 'play';
+      video = { ...decoder, paused };
+      carryOut({ do: action }, session, video as unknown as HTMLVideoElement);
+      if (change === 'preview') location.pathname = '/browse';
+      if (change === 'episode') location.pathname = '/watch/81234568';
+      if (change === 'decoder') video = { ...decoder, paused };
+      if (change === 'source') video.currentSrc = 'blob:preview';
+      t.mock.timers.tick(200);
+      assert.equal(video.paused, change === 'none' ? !paused : paused, `${action}: ${change}`);
+    }
+  }
+});
+
 test('stopping sync cancels the Netflix watchdog without pausing independent playback', (t) => {
   t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: 0 });
   const video = {
@@ -1460,6 +1502,36 @@ test('a scrub during a scheduled start preserves the shared play intention', (t)
   assert.deepEqual(player.taken(), [{ kind: 'intent', pos: 20, playing: true, rolling: false }]);
 });
 
+test('a second scrub while Play is pending preserves the last explicit transport change', (t) => {
+  for (const pause of [false, true]) {
+    const player = fakePlayer(t, { currentTime: 10, paused: true, seeking: false });
+    player.follow(line({ pos: 10 }));
+    player.video.paused = false;
+    player.sync.noticed('play');
+    assert.equal(player.intents.length, 1);
+    if (pause) player.sync.userPause(); // The decoder has yet to emit the native pause event.
+
+    player.sync.userSeeking();
+    player.video.seeking = true;
+    player.video.paused = true;
+    player.sync.noticed('pause'); // A slow seek can temporarily pause the decoder.
+    t.mock.timers.tick(120);
+
+    player.sync.userSeeking(); // A second skip before the first seek lands.
+    player.video.currentTime = 30;
+    player.video.seeking = false;
+    player.sync.noticed('seeked');
+    assert.deepEqual(
+      player.intents.map(({ pos, playing, rolling }) => [pos, playing, rolling]),
+      [
+        [10, true, true],
+        [30, !pause, false],
+      ],
+    );
+    player.sync.stop();
+  }
+});
+
 test('a scrub keeps an explicit local pause that has not reached the room yet', (t) => {
   const player = fakePlayer(t, { currentTime: 10, paused: false });
   player.follow(line({ pos: 10, rate: 1 }));
@@ -1637,7 +1709,9 @@ test('a page always tells its first reading, so a reload mid-ad releases the roo
     video: () => null,
     hidden: () => false,
     ad: () => ad,
-    report: (wait) => told.push(wait),
+    report(wait) {
+      told.push(wait);
+    },
   });
   t.mock.timers.tick(250);
   assert.deepEqual(told, [null]);
@@ -1679,7 +1753,7 @@ test('a pending start follows clock corrections even with the same timeline sequ
   assert.deepEqual(p.taken(), [{ kind: 'play' }]);
 });
 
-test('a paused decoder at the end of an ad needs playable content before resuming', () => {
+test('an ad landing needs playable content or progress before resuming', () => {
   const ad = checkWait(notWaiting, null, true, 0);
   const video = {
     paused: true,
@@ -1692,7 +1766,14 @@ test('a paused decoder at the end of an ad needs playable content before resumin
   assert.equal(loading.wait, 'buffering');
   const buffered = { length: 1, start: () => 44, end: () => 49 };
   assert.equal(checkWait(loading, { ...video, buffered }, false, 500).wait, null);
-  assert.equal(checkWait(ad, { ...video, paused: false }, false, 250).wait, null);
+  const autoplay = { ...video, paused: false };
+  const autoplayLoading = checkWait(ad, autoplay, false, 250);
+  assert.equal(autoplayLoading.wait, 'buffering');
+  assert.equal(checkWait(ad, { ...autoplay, buffered }, false, 250).wait, null);
+  assert.equal(
+    checkWait(autoplayLoading, { ...autoplay, currentTime: 45.25 }, false, 500).wait,
+    null,
+  );
   assert.equal(checkWait(loading, { ...video, ended: true }, false, 500).wait, null);
   assert.equal(checkWait(ad, null, false, 250).wait, null);
 });

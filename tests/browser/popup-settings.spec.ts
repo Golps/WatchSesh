@@ -5,6 +5,14 @@ import { fixtureOrigin, saveSettings, withExtension } from './extension';
 // They check what people complained about: a focus ring on open, settings
 // hidden behind nested disclosures, and dialogs closing from their own padding.
 const now = Date.now();
+const line = (id: string, from = 'm2') => ({
+  kind: 'message',
+  id,
+  from,
+  name: from === 'm1' ? 'Maya' : 'Alex',
+  text: id,
+  at: now,
+});
 const member = (id: string, name: string) => ({
   id,
   name,
@@ -128,6 +136,52 @@ test('only the host sees sesh settings in the popup', async () => {
     await expect(page.getByRole('button', { name: 'Sesh settings' })).toHaveCount(0);
     // Older hosts don’t report their four-person limit.
     await expect(page.locator('#members')).toContainText('2 / 4 spots');
+  });
+});
+
+test('minimized chat counts new peer messages across reconnects without replaying history', async () => {
+  await withExtension(async (context, id) => {
+    const first = sesh('m1');
+    const log = { code: first.membership.code, entries: [line('saved')] };
+    await saveSettings(context, id, { 'watchsesh-chat-open': false, 'watchsesh-chat': log });
+    const page = await context.newPage();
+    await page.goto(`chrome-extension://${id}/chat.html`);
+    // Observe the same badge updates the player receives from the frame.
+    await page.evaluate(() => {
+      window.addEventListener('message', ({ data }) => {
+        if (data?.source !== 'watchsesh-chat') return;
+        document.documentElement.dataset['badge'] = String(data.layout.unread ?? data.layout.kind);
+      });
+    });
+    const badge = (value: string) =>
+      expect(page.locator('html')).toHaveAttribute('data-badge', value);
+    await placeChat(page);
+    // Let the saved log load before the tab receives its membership.
+    await badge('start');
+    await saveSettings(context, id, { sesh: first });
+    await badge('0');
+    log.entries.push(line('mine', 'm1'), line('incoming'));
+    const joined = { kind: 'activity', id: 'joined', text: 'Sam joined', at: now + 2 };
+    const history = () => ({ ...log, entries: [...log.entries, joined] });
+    await saveSettings(context, id, { 'watchsesh-chat': history() });
+    await badge('1');
+
+    await saveSettings(context, id, { sesh: { ...first, link: 'reconnecting' } });
+    // The server's missed message sorts before the locally recorded activity.
+    log.entries.push({ ...line('missed'), at: now + 1 });
+    await saveSettings(context, id, { sesh: first, 'watchsesh-chat': history() });
+    await badge('2');
+
+    // A different room can arrive while the old log is still in storage.
+    const second = sesh('m1');
+    second.membership.code = second.room.code = 'ABC234DEFH';
+    await saveSettings(context, id, { sesh: second });
+    await badge('0');
+    const next = { code: second.membership.code, entries: [line('earlier')] };
+    await saveSettings(context, id, { 'watchsesh-chat': next });
+    next.entries.push(line('new'));
+    await saveSettings(context, id, { 'watchsesh-chat': next });
+    await badge('1');
   });
 });
 

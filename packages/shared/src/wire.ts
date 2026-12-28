@@ -154,6 +154,7 @@ const opSchema = z.discriminatedUnion('op', [
       pressId: z.string().uuid().optional(),
       afterSeq: z.number().int().nonnegative().optional(),
       replaySeq: z.number().int().nonnegative().optional(),
+      replayControlSeq: z.number().int().nonnegative().optional(),
       source: z
         .object({ code: codeSchema, mediaId: mediaSchema, since: z.number().int().nonnegative() })
         .optional(),
@@ -258,6 +259,7 @@ export const roomViewSchema = z.object({
   service: serviceIdSchema,
   createdAt: z.number(),
   control: controlSchema,
+  controlSeq: z.number().int().nonnegative().optional(),
   hostId: z.string().nullable(),
   passwordProtected: z.boolean().optional(),
   // Call video is off until there's room for it again; voice keeps going.

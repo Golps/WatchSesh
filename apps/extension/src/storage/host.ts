@@ -21,6 +21,7 @@ export async function removeRetiredSettings(): Promise<void> {
 
 let current: PairedHost | null = null;
 let loading: Promise<PairedHost | null> | undefined;
+let needsRebind = false;
 const listeners = new Set<() => void>();
 let revision = 0;
 export const hostRevision = () => revision;
@@ -29,14 +30,19 @@ export function onHostChange(listener: () => void): () => void {
   return () => listeners.delete(listener);
 }
 
+function rebindHostListeners(): void {
+  for (const listener of listeners) listener();
+}
+
 /** Only the background switches in place, under the session's idle lock. */
 function activateHost(host: PairedHost | null): void {
   const switched = current?.origin !== host?.origin;
   current = host;
   loading = Promise.resolve(host);
+  needsRebind = false;
   if (!switched) return;
   revision++;
-  for (const listener of listeners) listener();
+  rebindHostListeners();
 }
 
 // Pairing and delayed access replies share a single writer in the background.
@@ -64,20 +70,38 @@ export function refreshHostCalls(origin: string, calls: boolean): Promise<void> 
 }
 
 export function loadHost(): Promise<PairedHost | null> {
-  const started = revision;
-  return (loading ??= pairingItem.getValue().then(async (host) => {
-    const url = host && pairingUrl(host.origin, __PAIR_LOOPBACK__);
-    if (!url || url.origin !== host?.origin || typeof host.calls !== 'boolean') return null;
-    // The background can miss a permission-removal event while suspended.
-    if (
-      browser.permissions &&
-      !(await browser.permissions.contains({ origins: [hostPattern(url)] }))
-    )
-      return null;
-    const checked = { origin: url.origin, calls: host.calls };
-    if (started === revision) current = checked;
-    return checked;
-  }));
+  if (loading) return loading;
+  const attempt = pairingItem
+    .getValue()
+    .then(async (host) => {
+      const url = host && pairingUrl(host.origin, __PAIR_LOOPBACK__);
+      if (!url || url.origin !== host?.origin || typeof host.calls !== 'boolean') return null;
+      // The background can miss a permission-removal event while suspended.
+      if (
+        browser.permissions &&
+        !(await browser.permissions.contains({ origins: [hostPattern(url)] }))
+      )
+        return null;
+      const checked = { origin: url.origin, calls: host.calls };
+      if (loading === attempt) {
+        current = checked;
+        // A storage watcher whose first bind failed can now use the host.
+        if (needsRebind) {
+          needsRebind = false;
+          rebindHostListeners();
+        }
+      }
+      return checked;
+    })
+    .catch((error: unknown) => {
+      // Share in-flight reads, but let the next wake retry a transient failure.
+      if (loading === attempt) {
+        loading = undefined;
+        needsRebind = true;
+      }
+      throw error;
+    });
+  return (loading = attempt);
 }
 
 export function hostOrigin(): string {

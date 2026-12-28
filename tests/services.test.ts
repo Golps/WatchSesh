@@ -8,6 +8,7 @@ import {
   type ServiceId,
 } from '../packages/shared/src/index';
 import { isSeekGesture } from '../apps/extension/src/player/seek-gesture';
+import { html5Service } from '../apps/extension/src/player/html5-player';
 import { PLAYERS } from '../apps/extension/src/player/players';
 
 test('the extension and room protocol use the same ordered service catalog', () => {
@@ -114,6 +115,20 @@ for (const [id, page] of Object.entries(WATCH) as [
   });
 }
 
+test('Prime Video share and storefront referrals keep the title ID', () => {
+  const id = '0PSWNKLZU06NCWW1V2J4CVRBI5';
+  const page = 'https://www.primevideo.com';
+  for (const url of [
+    `${page}/detail/${id}/ref=atv_dp_share_cu_r`,
+    `${page}/detail/${id}/ref=atv_hm_hom_c_8pZiqd_2_1`,
+    `${page}/region/na/detail/movie-name/${id}/ref=atv_dp_share_cu_r/?language=en_US`,
+  ]) {
+    assert.equal(servicePage(url)?.mediaId, id);
+  }
+  assert.equal(servicePage(`${page}/detail/short/ref=atv_dp_share_cu_r`)?.mediaId, null);
+  assert.equal(servicePage(`${page}/detail/${id}/unrelated`)?.mediaId, null);
+});
+
 test('Prime Video takes only Amazon’s video pages, never the rest of the store', () => {
   assert.equal(servicePage('https://www.amazon.com/dp/B0ABCDEF12'), null);
   assert.deepEqual(SERVICES.primevideo.pages, [
@@ -144,3 +159,64 @@ test('only the same-origin demo can embed WatchSesh pages', async () => {
     /^\/demo\/\*\n(?:[ \t].*\n)*?  Content-Security-Policy:.*frame-ancestors 'self'/m,
   );
 });
+
+function decoder(pos: number, visible = true, width = 640) {
+  return {
+    currentTime: pos,
+    duration: 600,
+    paused: false,
+    isConnected: true,
+    getClientRects: () => [{}],
+    getBoundingClientRect: () => ({ width, height: 480 }),
+    checkVisibility: () => visible,
+  };
+}
+
+for (const spec of Object.values(PLAYERS)) {
+  test(`${spec.id}: an old mounted player does not hide the current video's ad`, (t) => {
+    const old = decoder(11);
+    const movie = decoder(52);
+    // CSS-hidden elements can still have layout boxes. Include an old full
+    // player and an old decoder under the live player during replacement.
+    const retired = decoder(13, false, 800);
+    const marker = { getClientRects: () => [{}], checkVisibility: () => true };
+    let showingAd = true;
+    let videos = [retired, movie];
+    const root = {
+      getClientRects: () => [{}],
+      checkVisibility: () => true,
+      querySelectorAll(selector: string) {
+        if (selector === spec.ad) return showingAd ? [marker] : [];
+        return spec.video.includes(selector) ? videos : [];
+      },
+    };
+    const previous = {
+      getClientRects: () => [{}],
+      checkVisibility: () => false,
+      querySelectorAll: (selector: string) => (spec.video.includes(selector) ? [old] : []),
+    };
+    let roots = [previous, root];
+    const document = { querySelectorAll: () => roots };
+    const original = Object.getOwnPropertyDescriptor(globalThis, 'document');
+    Object.defineProperty(globalThis, 'document', { configurable: true, value: document });
+    t.after(() => {
+      if (original) Object.defineProperty(globalThis, 'document', original);
+      else Reflect.deleteProperty(globalThis, 'document');
+    });
+    const service = html5Service(spec);
+    const controls = service.controls(service.video);
+    assert.equal(service.ad?.(), true);
+    controls.seek(90);
+    assert.deepEqual([old.currentTime, retired.currentTime, movie.currentTime], [11, 13, 52]);
+    showingAd = false;
+    assert.equal(service.ad?.(), false);
+    controls.seek(90);
+    assert.deepEqual([old.currentTime, retired.currentTime, movie.currentTime], [11, 13, 90]);
+    // A service can intentionally hide its only decoder under its ad UI.
+    roots = [root];
+    videos = [retired];
+    assert.equal(service.video(), retired);
+    controls.seek(150);
+    assert.equal(retired.currentTime, 150);
+  });
+}

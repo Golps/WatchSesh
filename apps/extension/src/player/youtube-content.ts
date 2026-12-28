@@ -29,14 +29,26 @@ export class YouTubeContentGate {
   }
 
   ready(sample: YouTubeSample, contentEvent = false): boolean {
-    if (this.#last && this.#last.media !== sample.media) {
-      this.#navigation = this.#trusted?.sample ?? this.#last;
+    // A retained miniplayer can fire media events on Search or Home. Keep
+    // observing ads, but never let them replace the last trusted title.
+    const prior = this.#trusted?.sample;
+    const retained =
+      !sample.media &&
+      prior &&
+      (sample.ad ||
+        this.#ad?.source === sample.source ||
+        (!sample.live &&
+          prior.source === sample.source &&
+          prior.duration === sample.duration &&
+          (!sample.displayedMedia || sample.displayedMedia === prior.media)));
+    if (!retained && this.#last && this.#last.media !== sample.media) {
+      this.#navigation = prior ?? this.#last;
       this.#trusted = null;
       this.#blocked = true;
       this.#uncertainSince = null;
       this.#candidateSince = null;
     }
-    this.#last = sample;
+    if (!retained) this.#last = sample;
     if (sample.ad) {
       if (
         this.#ad?.source !== sample.source ||

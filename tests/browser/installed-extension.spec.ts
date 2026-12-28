@@ -2,7 +2,7 @@ import { test, expect, type BrowserContext, type Page } from '@playwright/test';
 import { rm, readFile, mkdtemp, mkdir } from 'node:fs/promises';
 import { execFileSync } from 'node:child_process';
 import { resolve } from 'node:path';
-import { PLAYERS, servePlayer } from './players';
+import { media, PLAYERS, servePlayer } from './players';
 import { fixtureOrigin, hostCurrentVideo, openExtension, roomKey, saveSettings } from './extension';
 
 // The private dashboard and invitation must stay out of browser failure artifacts.
@@ -22,13 +22,6 @@ async function website(page: Page) {
     await route.fulfill({ response });
   });
 }
-
-const media = (page: Page) =>
-  page.locator('video').evaluate((v: HTMLVideoElement) => ({
-    paused: v.paused,
-    pos: v.currentTime,
-    playable: v.readyState >= 2 && !v.seeking,
-  }));
 
 test.describe('first use', () => {
   test('the downloaded Chrome package starts in a new profile without host permission', async ({
@@ -833,6 +826,17 @@ test('three installed viewers create, join, seek and recover from an ad', async 
     expect((await room(0))!.timeline.seq).toBe(pending.seq + 1);
     await toggle.click();
     await checkSpread('explicit resume after ad', 400, 15_000);
+    // On an unrelated page there is no content script to clear the guest's ad.
+    await otherAd.evaluate((el) => el.classList.add('ad-showing'));
+    await expect.poll(waits, { timeout: 10_000 }).toEqual(['', '', 'ad']);
+    const guest = viewers[1]!.video;
+    const watch = guest.url();
+    await guest.goto('about:blank');
+    await expect.poll(waits, { timeout: 10_000 }).toEqual(['', '', '']);
+    await expect.poll(async () => (await room(0))?.timeline.rate).toBe(1);
+    await expect(guest).toHaveURL('about:blank');
+    await guest.goto(watch);
+    await expect.poll(guestClock, { timeout: 10_000 }).toBeGreaterThan(3);
     await viewers[0]!.video.bringToFront();
     for (const index of [2, 1]) {
       await send(index, 'sesh:leave', {});

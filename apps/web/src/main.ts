@@ -134,6 +134,8 @@ let extension: ExtensionStatus | null = null;
 let extensionChecked = false;
 let guest: ReturnType<typeof guestGuide> | undefined;
 let bridgeChecking: Promise<void> | null = null;
+let connectingVideo: { code: string; answer: ReturnType<typeof extensionCommand> } | null = null;
+let leavingRoom = false;
 let unread = 0;
 let noticeTimer: ReturnType<typeof setTimeout>;
 
@@ -1295,28 +1297,35 @@ element('dismiss-invite').addEventListener('click', () => {
 
 /** Asks the extension to join from the room view, in a new video tab. */
 async function connectVideo(): Promise<void> {
-  if (!snapshot) return;
+  const joining = client;
+  if (!joining || !snapshot || connectingVideo || leavingRoom) return;
   const button = element<HTMLButtonElement>('connect-video');
   button.disabled = true;
   try {
+    const code = snapshot.code;
     const typedName = input('member-name').value.trim();
-    const result = await extensionCommand(
+    const answer = extensionCommand(
       {
         do: 'join',
-        code: snapshot.code,
+        code,
         ...(input('sesh-password').value ? { password: input('sesh-password').value } : {}),
         ...(typedName ? { name: typedName } : {}),
         tab: 'new',
       },
       15000,
     );
+    connectingVideo = { code, answer };
+    const result = await answer;
     if (!result.ok) throw new WatchSeshError(result.code);
-    extension = result.status;
-    updateExtensionUI();
+    if (client === joining) {
+      extension = result.status;
+      updateExtensionUI();
+    }
   } catch (error) {
-    notifyError(error, 'S01');
+    if (client === joining && !leavingRoom) notifyError(error, 'S01');
   } finally {
-    button.disabled = false;
+    connectingVideo = null;
+    button.disabled = leavingRoom;
   }
 }
 element('connect-video').addEventListener('click', () => {
@@ -1367,23 +1376,44 @@ element<HTMLFormElement>('chat-form').addEventListener('submit', async (event) =
     }
   }
 });
-element('leave').addEventListener('click', async () => {
+const leaveRoomButton = element<HTMLButtonElement>('leave');
+leaveRoomButton.addEventListener('click', async () => {
   const leaving = client;
-  if (!leaving || !snapshot) return;
-  if (extension?.roomControls && extension.code === snapshot.code) {
-    try {
-      const result = await extensionCommand({ do: 'leave', code: snapshot.code });
+  if (!leaving || !snapshot || leavingRoom) return;
+  const code = snapshot.code;
+  const connectButton = element<HTMLButtonElement>('connect-video');
+  const pending = connectingVideo?.code === code ? connectingVideo.answer : undefined;
+  const supportsRoomControls = extension?.roomControls;
+  leavingRoom = true;
+  leaveRoomButton.disabled = connectButton.disabled = true;
+  leaveRoomButton.textContent = 'Leaving…';
+  try {
+    // The extension may still be taking a seat, even if its reply times out.
+    // Leave that room only after the join has had a chance to take effect.
+    const joined = await pending?.catch(() => null);
+    // A replacement lobby for the same room now owns any decision to leave.
+    if (leaving !== client && client?.code === code) return;
+    const status = joined?.ok ? joined.status : extension;
+    if (
+      (status?.roomControls && status.code === code) ||
+      (supportsRoomControls && joined === null)
+    ) {
+      const result = await extensionCommand({ do: 'leave', code });
       if (!result.ok) throw new WatchSeshError(result.code);
-    } catch (error) {
-      notifyError(error, 'S01');
-      return;
+      if (leaving === client) extension = result.status;
     }
+    if (leaving !== client) return;
+    leaving.close();
+    client = null;
+    snapshot = null;
+    goHome();
+  } catch (error) {
+    if (leaving === client) notifyError(error, 'S01');
+  } finally {
+    leavingRoom = false;
+    leaveRoomButton.disabled = connectButton.disabled = false;
+    leaveRoomButton.textContent = 'Leave';
   }
-  if (leaving !== client) return;
-  leaving.close();
-  client = null;
-  snapshot = null;
-  goHome();
 });
 
 wireTabs(element('room').querySelector('.room-tabs')!, (tab) =>

@@ -25,11 +25,16 @@ function setup(t: test.TestContext) {
       this.readyState = 3;
     }
     request = -1;
+    sent: string[] = [];
     pings = 0;
     reconnects = 0;
     send(frame: string) {
       if (frame === shared.KEEPALIVE.ping) this.pings += 1;
-      else this.request = (JSON.parse(frame) as { id: number }).id;
+      else {
+        const request = JSON.parse(frame) as { id: number; op: string };
+        this.request = request.id;
+        this.sent.push(request.op);
+      }
     }
     reconnect() {
       this.reconnects += 1;
@@ -40,9 +45,9 @@ function setup(t: test.TestContext) {
       this.readyState = 1;
       this.dispatchEvent(new Event('open'));
     }
-    drop() {
+    drop(code = 1006, reason = '') {
       this.readyState = 3;
-      this.dispatchEvent(Object.assign(new Event('close'), { code: 1006, reason: '' }));
+      this.dispatchEvent(Object.assign(new Event('close'), { code, reason }));
     }
     reply(outcome: object) {
       this.hear(JSON.stringify({ re: this.request, ...outcome }));
@@ -69,12 +74,43 @@ function setup(t: test.TestContext) {
   return { client, socket: sockets[0]!, statuses, ended };
 }
 
-for (const code of ['J18', 'J19'] as const) {
-  test(`website admission preserves ${code} instead of reporting a generic network error`, async (t) => {
-    const { client, socket } = setup(t);
-    const starting = client.start();
-    socket.dispatchEvent(Object.assign(new Event('close'), { code: 1008, reason: code }));
-    await assert.rejects(starting, { code });
+for (const code of ['J02', 'J18', 'J19', 'N05', 'N06'] as const) {
+  for (const stage of ['opening', 'watching'] as const) {
+    test(`website admission preserves ${code} while ${stage}`, async (t) => {
+      const { client, socket, statuses, ended } = setup(t);
+      const starting = client.start();
+      if (stage === 'watching') {
+        socket.open();
+        await flush();
+        assert.deepEqual(socket.sent, ['watch']);
+      }
+      socket.drop(code === 'J02' ? 1013 : 1008, code);
+      await assert.rejects(starting, { code });
+      assert.deepEqual(ended, []);
+      assert.deepEqual(statuses, []);
+    });
+  }
+}
+
+const create = {
+  service: 'netflix',
+  mediaId: '1',
+  pos: 0,
+  playing: false,
+  control: 'everyone',
+  proof: 'once',
+} as const;
+
+for (const stage of ['before', 'after'] as const) {
+  test(`a refusal ${stage} sending create preserves the admission error`, async (t) => {
+    const { client, socket, ended } = setup(t);
+    const starting = client.start(create);
+    socket.open();
+    if (stage === 'after') await flush();
+    socket.drop(1008, 'J18');
+    await assert.rejects(starting, { code: 'J18' });
+    assert.deepEqual(socket.sent, stage === 'after' ? ['create'] : []);
+    assert.deepEqual(ended, []);
   });
 }
 
@@ -128,6 +164,79 @@ test('a second drop during a lobby rejoin recovers but a refusal still ends it',
   socket.reply({ ok: false, code: 'J15' });
   await flush();
   assert.deepEqual(ended, ['J15']);
+});
+
+test('a lost rewatch reply reconnects and ignores the late answer', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { socket, statuses, ended } = await watching(t);
+  socket.drop();
+  socket.open();
+  const stale = socket.request;
+  t.mock.timers.tick(shared.REPLY_WITHIN);
+  await flush();
+  assert.equal(socket.reconnects, 1);
+  assert.deepEqual(ended, []);
+  socket.open();
+  socket.hear(JSON.stringify({ re: stale, ...success }));
+  await flush();
+  assert.equal(statuses.at(-1), 'reconnecting');
+  socket.reply(success);
+  await flush();
+  assert.equal(statuses.at(-1), 'live');
+});
+
+test('a throttled lobby and a sleeping rejoin never repeat create or chat', async (t) => {
+  const { client, socket, statuses, ended } = setup(t);
+  const starting = client.start(create);
+  socket.open();
+  await flush();
+  socket.reply(success);
+  await starting;
+  const sending = client.chat('Hello');
+  socket.drop(1008, 'N06');
+  await assert.rejects(sending, { code: 'N02' });
+  socket.open();
+  socket.drop(1008, 'N05');
+  await flush();
+  assert.deepEqual(ended, []);
+  assert.equal(socket.reconnects, 0); // PartySocket already reconnects after a close.
+  assert.equal(statuses.at(-1), 'reconnecting');
+  socket.open();
+  socket.reply(success);
+  await flush();
+  assert.deepEqual(socket.sent, ['create', 'chat', 'watch', 'watch']);
+  assert.equal(statuses.at(-1), 'live');
+  socket.drop(1008, 'J15');
+  assert.deepEqual(ended, ['J15']);
+});
+
+test('rewatch retries are bounded and a successful rejoin resets the count', async (t) => {
+  const { socket, ended } = await watching(t);
+  for (let i = 0; i < 6; i++) {
+    socket.drop(1008, 'N05');
+    socket.open();
+    socket.reply(success);
+    await flush();
+    assert.deepEqual(ended, []);
+  }
+  for (let i = 0; i < 5; i++) {
+    socket.drop(1008, 'N05');
+    if (!ended.length) socket.open();
+    await flush();
+  }
+  assert.deepEqual(ended, ['N05']);
+});
+
+test('leaving before the rewatch timeout is handled cancels the retry', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { client, socket, ended } = await watching(t);
+  socket.drop();
+  socket.open();
+  t.mock.timers.tick(shared.REPLY_WITHIN);
+  client.close();
+  await flush();
+  assert.equal(socket.reconnects, 0);
+  assert.deepEqual(ended, []);
 });
 
 // After a phone is unlocked or changes network, the browser can keep showing a

@@ -68,12 +68,14 @@ function harness(url = movie) {
   const navigations: string[] = [];
   const loaded: number[] = [];
   let closes = 0;
+  let away = 0;
   let removed!: (id: number) => void;
   let updated!: (id: number, change: { url?: string; status?: string }) => void;
   let replaced!: (added: number, removed: number) => Promise<void>;
   const io = {
     read: async () => state,
     navigate: async (_url: string) => {},
+    query: async (): Promise<{ id: number; url: string; pendingUrl?: string }[]> => [],
     get: async (_id: number) => ({ id: 7, url }),
     send: async (
       name: string,
@@ -101,7 +103,7 @@ function harness(url = movie) {
         },
       },
       get: (id: number) => io.get(id),
-      query: async () => [],
+      query: () => io.query(),
       update: async (_id: number, patch: { url: string }) => {
         await io.navigate(patch.url);
         url = patch.url;
@@ -113,6 +115,7 @@ function harness(url = movie) {
   const module = loadSource('../apps/extension/src/sesh/watch-tab.ts', {
     'wxt/browser': { browser },
     '@watchsesh/shared': shared,
+    '../storage/host': { hostOrigin: () => 'https://watchsesh.com' },
     '../messaging': { sendMessage: (...args: Parameters<typeof io.send>) => io.send(...args) },
     './state': {
       readSesh: () => io.read(),
@@ -132,6 +135,9 @@ function harness(url = movie) {
       loaded.push(id);
       if (id === state.tabId) await tab.follow(room, follow);
     },
+    () => {
+      away++;
+    },
   );
   tab.listen();
   return {
@@ -142,6 +148,9 @@ function harness(url = movie) {
     navigations,
     loaded,
     removed,
+    get away() {
+      return away;
+    },
     get closes() {
       return closes;
     },
@@ -153,9 +162,86 @@ function harness(url = movie) {
   };
 }
 
+test('recovery does not take over a different title or a browsing tab', async () => {
+  for (const url of ['https://www.netflix.com/watch/81234568', 'https://www.netflix.com/browse']) {
+    const h = harness();
+    h.io.get = async (id) => {
+      if (id === 7) throw new Error('closed while the background slept');
+      return { id, url };
+    };
+    h.io.query = async () => [{ id: 8, url }];
+    await h.tab.follow(room, follow);
+    assert.deepEqual(h.navigations, []);
+    assert.deepEqual(h.messages, []);
+    assert.equal(h.state.tabId, 7);
+  }
+});
+
+test('recovery finds a single matching title among other tabs, including pending URLs', async () => {
+  const h = harness();
+  h.io.get = async (id) => {
+    if (id === 7) throw new Error('closed while the background slept');
+    return { id, url: movie };
+  };
+  h.io.query = async () => [
+    { id: 8, url: movie, pendingUrl: 'https://www.netflix.com/browse' },
+    { id: 9, url: 'https://www.netflix.com/watch/81234568' },
+    { id: 10, url: movie },
+  ];
+  await h.tab.follow(room, follow);
+  assert.equal(h.state.tabId, 10);
+  assert.equal(h.messages.at(-1)?.tabId, 10);
+  assert.equal(h.messages.at(-1)?.name, 'sync:follow');
+  assert.deepEqual(h.navigations, []);
+});
+
+test('recovery leaves a matching tab alone if it changes titles during lookup', async () => {
+  const h = harness();
+  h.io.get = async (id) => {
+    if (id === 7) throw new Error('closed while the background slept');
+    return { id, url: 'https://www.netflix.com/watch/81234568' };
+  };
+  h.io.query = async () => [{ id: 8, url: movie }];
+  await h.tab.follow(room, follow);
+  assert.equal(h.state.tabId, 7);
+  assert.deepEqual(h.navigations, []);
+  assert.deepEqual(h.messages, []);
+});
+
+test('recovery cannot replace a watch tab that was selected during lookup', async () => {
+  const h = harness();
+  h.io.get = async (id) => {
+    if (id === 7) throw new Error('closed while the background slept');
+    return { id, url: movie };
+  };
+  h.io.query = async () => {
+    h.state.tabId = 9;
+    return [{ id: 8, url: movie }];
+  };
+  await h.tab.follow(room, follow);
+  assert.equal(h.state.tabId, 9);
+  assert.deepEqual(h.navigations, []);
+  assert.deepEqual(h.messages, []);
+});
+
+test('recovery leaves duplicate matching titles alone', async () => {
+  const h = harness();
+  h.io.get = async () => {
+    throw new Error('closed while the background slept');
+  };
+  h.io.query = async () => [
+    { id: 8, url: movie },
+    { id: 9, url: movie },
+  ];
+  await h.tab.follow(room, follow);
+  assert.equal(h.state.tabId, 7);
+  assert.deepEqual(h.navigations, []);
+  assert.deepEqual(h.messages, []);
+});
+
 test('invite navigation delivers the timeline on completion; reload and Safari replacement redeliver it', async () => {
   const h = harness('https://watchsesh.com/join#room=ABCD2345EF');
-  await h.tab.follow(room, follow);
+  await h.tab.follow(room, follow, true, 7);
   assert.deepEqual(h.navigations, [movie]);
   assert.equal(h.messages.length, 0);
   h.updated(7, { url: movie });
@@ -169,6 +255,23 @@ test('invite navigation delivers the timeline on completion; reload and Safari r
   h.replaced(8, 7);
   await flush();
   assert.equal(h.messages.at(-1)?.tabId, 8);
+});
+
+test('an overlapping page load preserves the invite handoff only for its selected tab', async () => {
+  for (const selected of [7, 8]) {
+    const h = harness('about:blank');
+    const joining = h.tab.follow(room, follow, true, selected);
+    await Promise.all([joining, h.tab.follow(room, follow)]);
+    assert.deepEqual(h.navigations, selected === 7 ? [movie] : []);
+  }
+});
+
+test('a join steers its new tab even if the browser reports no address for it', async () => {
+  const h = harness('');
+  await h.tab.follow(room, follow);
+  assert.deepEqual(h.navigations, []);
+  await h.tab.follow(room, follow, true, 7);
+  assert.deepEqual(h.navigations, [movie]);
 });
 
 test('old tab events awaiting storage cannot end or mark a replacement session', async () => {
@@ -345,10 +448,102 @@ test('a fresh content script requests its timeline after installing the receivin
   assert.deepEqual(messages, ['page:loaded']);
 });
 
+function decoder(currentTime: number, paused = false, readyState = 4) {
+  return Object.assign(new EventTarget(), { isConnected: true, readyState, currentTime, paused });
+}
+
+for (const swap of ['detached', 'reused', 'overlapping'] as const) {
+  test(`a previous player's pause cannot pause the room (${swap})`, (t) => {
+    t.mock.timers.enable({ apis: ['Date'], now: 1000 });
+    const old = decoder(35);
+    let current: typeof old | null = old;
+    let ad = false;
+    let followPage!: (message: { data: Follow }) => void;
+    let changed!: () => void;
+    let frame!: () => void;
+    let tick!: () => void;
+    const intents: boolean[] = [];
+    const page = loadSource(
+      '../apps/extension/src/player/watch-page.ts',
+      {
+        'wxt/browser': {
+          browser: { runtime: { connect: () => ({ onDisconnect: { addListener() {} } }) } },
+        },
+        '@watchsesh/shared': shared,
+        '../utils/media-title': { showTitle: () => '' },
+        '../messaging': {
+          onMessage(name: string, fn: typeof followPage) {
+            if (name === 'sync:follow') followPage = fn;
+          },
+          sendMessage: async (name: string, data: { playing: boolean }) => {
+            if (name === 'player:intent') intents.push(data.playing);
+          },
+        },
+        './player-sync': { PlayerSync },
+        './seek-gesture': { isSeekGesture },
+        './waits': { watchWaits() {} },
+      },
+      {
+        document: { documentElement: {} },
+        window: {},
+        location: { href: movie },
+        URL,
+        MutationObserver: class {
+          constructor(fn: () => void) {
+            changed = fn;
+          }
+          observe() {}
+        },
+      },
+    ) as { runWatchPage(ctx: unknown, service: unknown): void };
+    page.runWatchPage(
+      {
+        onInvalidated() {},
+        addEventListener() {},
+        setInterval(fn: () => void, ms: number) {
+          if (ms === 250) tick = fn;
+        },
+        requestAnimationFrame(fn: () => void) {
+          frame = fn;
+          return 1;
+        },
+      },
+      { id: 'netflix', video: () => current, ad: () => ad, controls: () => ({}) },
+    );
+    followPage({ data: { ...follow, line: { ...follow.line, pos: 35, at: Date.now(), rate: 1 } } });
+
+    // The provider can retire the old video before or after inserting the new one.
+    old.isConnected = swap === 'overlapping';
+    current = swap === 'reused' ? null : decoder(35);
+    changed();
+    old.paused = true;
+    old.dispatchEvent(new Event('pause'));
+    assert.deepEqual(intents, []);
+    if (swap === 'reused') {
+      old.isConnected = true;
+      old.paused = false;
+      current = old;
+      changed();
+    }
+    frame();
+    assert.ok(current);
+    ad = true;
+    current.paused = true;
+    current.dispatchEvent(new Event('pause'));
+    assert.deepEqual(intents, []);
+    ad = false;
+    current.paused = false;
+    tick();
+    current.paused = true;
+    current.dispatchEvent(new Event('pause'));
+    assert.deepEqual(intents, [false], 'a genuine pause on the current player still counts');
+  });
+}
+
 test('YouTube sync read recovers missed metadata without accepting an old or ad clock', () => {
   const listeners = new Map<string, (...args: any[]) => any>();
   const windowEvents = new Map<string, () => void>();
-  const video = Object.assign(new EventTarget(), { readyState: 0, currentTime: 0, paused: false });
+  const video = decoder(0, false, 0);
   const loc = { href: 'https://www.youtube.com/watch?v=aqz-KE-bpKQ' };
   let sample = {
     media: 'aqz-KE-bpKQ',
@@ -453,6 +648,71 @@ test('the off-Netflix notice shows while away and goes once the tab is back', as
   assert.equal(h.state.notice, null);
 });
 
+test('a missing tab with no replacement releases the saved wait on restore', async () => {
+  const h = harness();
+  h.io.get = async () => {
+    throw new Error('No such tab');
+  };
+  await h.tab.follow(room, follow, true);
+  assert.equal(h.away, 1);
+  assert.deepEqual(h.navigations, []);
+  assert.deepEqual(h.messages, []);
+});
+
+test('rejoining the same title checks the tab again after a departure', async () => {
+  const h = harness();
+  await h.tab.follow(room, follow);
+  const url = 'https://example.com/draft';
+  h.io.get = async () => ({ id: 7, url });
+  h.updated(7, { url });
+  await flush();
+  h.state.notice = null; // A successful admission clears notices.
+  await h.tab.follow(room, follow, true);
+  assert.equal(h.state.notice, 'P05');
+  assert.deepEqual(h.navigations, []);
+});
+
+test('a title change leaves an unrelated site alone and clears any player wait', async () => {
+  const h = harness();
+  await h.tab.follow(room, follow);
+  const url = 'https://example.com/draft';
+  h.io.get = async () => ({ id: 7, url });
+  h.updated(7, { url });
+  await flush();
+  assert.equal(h.away, 1);
+  const next = { ...room, rev: 2, timeline: { ...room.timeline, mediaId: '81122334' } };
+  await h.tab.follow(next, { ...follow, line: next.timeline });
+  assert.deepEqual(h.navigations, []);
+  assert.equal(h.state.notice, 'P05');
+  h.io.get = async () => ({ id: 7, url: movie });
+  await h.tab.follow(next, { ...follow, line: next.timeline });
+  assert.deepEqual(h.navigations, ['https://www.netflix.com/watch/81122334']);
+});
+
+test('a restored seat cannot take over an invite until an explicit return', async () => {
+  const h = harness('https://watchsesh.com/join#room=ABCD2345EF');
+  await h.tab.follow(room, follow, true);
+  await h.tab.follow(room, follow);
+  assert.deepEqual(h.navigations, []);
+  assert.equal(h.state.notice, 'P05');
+  await h.tab.steerBack(room, follow, 7);
+  assert.deepEqual(h.navigations, [movie]);
+});
+
+test('the invite handoff cannot outlive its page or leak to the next episode', async () => {
+  const draft = 'https://example.com/draft';
+  const h = harness(draft);
+  await h.tab.follow(room, follow, true, 7);
+  assert.deepEqual(h.navigations, []);
+  h.io.get = async () => ({ id: 7, url: movie });
+  await h.tab.follow(room, follow);
+  await h.tab.follow(room, follow, true, 7);
+  h.io.get = async () => ({ id: 7, url: movie, pendingUrl: 'https://watchsesh.com/' });
+  const next = { ...room, rev: 2, timeline: { ...room.timeline, mediaId: '81122334' } };
+  await h.tab.follow(next, { ...follow, line: next.timeline });
+  assert.deepEqual(h.navigations, []);
+});
+
 test('a tab loaded before WatchSesh was installed or updated is told apart', async () => {
   const h = harness();
   assert.equal(await h.answers(7), true);
@@ -540,6 +800,18 @@ for (const success of [true, false]) {
   });
 }
 
+test('a failed native route cannot overwrite a site opened while it was pending', async () => {
+  const h = harness('https://www.youtube.com/watch?v=aqz-KE-bpKQ');
+  const routed = deferred<boolean>();
+  h.io.send = async (name) => (name === 'sync:navigate' ? routed.promise : undefined);
+  const following = h.tab.follow(youtubeRoom, youtubeFollow);
+  await flush();
+  h.io.get = async () => ({ id: 7, url: 'https://example.com/draft' });
+  routed.resolve(false);
+  await following;
+  assert.deepEqual(h.navigations, []);
+});
+
 test('an unavailable native route still navigates normally', async () => {
   const h = harness('https://www.youtube.com/watch?v=aqz-KE-bpKQ');
   await h.tab.follow(youtubeRoom, youtubeFollow);
@@ -563,15 +835,18 @@ test('a rejected video navigation reports P04 and the next follow retries it', a
   h.io.navigate = async () => {
     throw new Error('Tab unavailable');
   };
-  await assert.rejects(h.tab.follow(room, follow), { code: 'P04' });
+  await assert.rejects(h.tab.follow(room, follow, true, 7), { code: 'P04' });
   h.io.navigate = async () => {};
-  await h.tab.follow(room, follow);
+  await h.tab.follow(room, follow, true, 7);
   assert.deepEqual(h.navigations, [movie]);
 });
 
 test('a different service in the watch tab cannot report a title or hold the room for ads', () => {
-  const video = Object.assign(new EventTarget(), { readyState: 4, currentTime: 0, paused: true });
+  const video = decoder(0, true);
   const messages: string[] = [];
+  const location = { href: 'https://www.youtube.com/watch?v=abcdefghijk' };
+  let moved!: () => void;
+  let read!: () => unknown;
   let deliver!: (message: { data: Follow }) => void;
   let waits!: { ad(): boolean };
   let ad = false;
@@ -584,7 +859,8 @@ test('a different service in the watch tab cannot report a title or hold the roo
       '@watchsesh/shared': shared,
       '../utils/media-title': { showTitle: () => 'Another video' },
       '../messaging': {
-        onMessage(name: string, fn: typeof deliver) {
+        onMessage(name: string, fn: (input?: unknown) => unknown) {
+          if (name === 'sync:read') read = fn;
           if (name === 'sync:follow') deliver = fn;
         },
         sendMessage: async (name: string) => messages.push(name),
@@ -596,7 +872,7 @@ test('a different service in the watch tab cannot report a title or hold the roo
     {
       document: { documentElement: {} },
       window: {},
-      location: { href: 'https://www.youtube.com/watch?v=abcdefghijk' },
+      location,
       URL,
       MutationObserver: class {
         observe() {}
@@ -604,7 +880,13 @@ test('a different service in the watch tab cannot report a title or hold the roo
     },
   ) as { runWatchPage(ctx: unknown, service: unknown): void };
   page.runWatchPage(
-    { onInvalidated() {}, addEventListener() {}, setInterval() {} },
+    {
+      onInvalidated() {},
+      addEventListener(_target: unknown, name: string, fn: () => void) {
+        if (name === 'wxt:locationchange') moved = fn;
+      },
+      setInterval() {},
+    },
     { id: 'youtube', video: () => video, ad: () => ad, controls: () => ({}) },
   );
   deliver({ data: { ...youtubeFollow, service: 'primevideo' } });
@@ -617,6 +899,20 @@ test('a different service in the watch tab cannot report a title or hold the roo
   assert.deepEqual(messages, ['page:loaded', 'player:arrived']);
   ad = true;
   assert.equal(waits.ad(), true);
+
+  // A retained miniplayer can still show an ad while browsing elsewhere.
+  const watch = location.href;
+  location.href = 'https://www.youtube.com/results?search_query=movie';
+  moved();
+  assert.equal(waits.ad(), false);
+  ad = false;
+  assert.equal(read(), null);
+  location.href = watch;
+  moved();
+  assert.ok(read(), 'the same video remains usable without another metadata event');
+  location.href = 'https://www.youtube.com/watch?v=aqz-KE-bpKQ';
+  moved();
+  assert.equal(read(), null, 'a new title still needs its own metadata');
 });
 
 test('Netflix reports an existing stop once the tab follows a Netflix room', () => {
@@ -653,4 +949,70 @@ test('Netflix reports an existing stop once the tab follows a Netflix room', () 
   reason = 'idle';
   check();
   assert.deepEqual(messages, ['player:stopped screens']);
+});
+
+function visibleDecoder() {
+  return Object.assign(new EventTarget(), {
+    currentTime: 0,
+    readyState: 4,
+    paused: false,
+    muted: false,
+    volume: 1,
+    isConnected: true,
+  });
+}
+
+test('a visibility change drops the retired decoder event', (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: 10_000 });
+  const previous = visibleDecoder();
+  let current = previous;
+  let deliver!: (message: { data: Follow }) => void;
+  const states: boolean[] = [];
+  const { runWatchPage } = loadSource(
+    '../apps/extension/src/player/watch-page.ts',
+    {
+      'wxt/browser': {
+        browser: { runtime: { connect: () => ({ onDisconnect: { addListener() {} } }) } },
+      },
+      '@watchsesh/shared': shared,
+      '../utils/media-title': { showTitle: () => '' },
+      '../messaging': {
+        onMessage(name: string, fn: typeof deliver) {
+          if (name === 'sync:follow') deliver = fn;
+        },
+        async sendMessage(name: string, args: shared.Intent) {
+          if (name === 'player:intent') states.push(args.playing);
+        },
+      },
+      './player-sync': { PlayerSync },
+      './seek-gesture': {},
+      './waits': { watchWaits: () => () => undefined },
+    },
+    {
+      document: { documentElement: {}, visibilityState: 'visible' },
+      window: {},
+      location: new URL(movie),
+      URL,
+      MutationObserver: class {
+        observe() {}
+      },
+    },
+  ) as typeof import('../apps/extension/src/player/watch-page');
+  const ctx = { onInvalidated() {}, addEventListener() {}, setInterval() {} };
+  runWatchPage(ctx as never, {
+    id: 'netflix',
+    video: () => current as unknown as HTMLVideoElement,
+    controls: () => ({ play() {}, pause() {}, seek() {}, setRate() {} }),
+  });
+  const line = { ...room.timeline, rate: 1 as const, pos: 0, at: Date.now() };
+  deliver({ data: { ...follow, line } });
+  t.mock.timers.tick(1_000);
+  current = visibleDecoder();
+  current.currentTime = previous.currentTime = 1;
+  previous.paused = true;
+  previous.dispatchEvent(new Event('pause'));
+  assert.deepEqual(states, []);
+  current.paused = true;
+  current.dispatchEvent(new Event('pause'));
+  assert.deepEqual(states, [false]);
 });
