@@ -1101,7 +1101,7 @@ async function leaveDuringVideoJoin(page: Page, loseReply = false): Promise<void
   if (loseReply) await page.clock.install();
   await page.goto('/join#room=' + code);
   await page.locator('#member-name').fill('Viewer');
-  await page.evaluate((loseReply) => {
+  await page.evaluate((simulateLoss) => {
     const root = document.documentElement;
     let seat: string | null = null;
     window.addEventListener('message', async (event) => {
@@ -1110,7 +1110,7 @@ async function leaveDuringVideoJoin(page: Page, loseReply = false): Promise<void
       const { command, id } = event.data;
       if (command.do === 'join') {
         root.dataset['joiningVideo'] = command.tab;
-        if (loseReply) {
+        if (simulateLoss) {
           seat = command.code;
           return;
         }
@@ -1122,7 +1122,7 @@ async function leaveDuringVideoJoin(page: Page, loseReply = false): Promise<void
       } else if (command.do === 'leave' && command.code === seat) {
         root.dataset['leftVideo'] = command.code;
         seat = null;
-      } else if (command.do === 'status' && loseReply && seat) {
+      } else if (command.do === 'status' && simulateLoss && seat) {
         return;
       }
       const status = {
