@@ -2,8 +2,8 @@
 // directory of the community server or a fallback for its /api/instance.
 import { execFileSync } from 'node:child_process';
 import { appendFileSync, copyFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs';
-import { unzipSync } from 'fflate';
 import { buildStamp } from './build-stamp.mjs';
+import { checkBrowserDownloads } from './zip-directory.mjs';
 
 // The legacy Cloudflare setup helper tracks its own historical published tag.
 const { version } = JSON.parse(
@@ -21,13 +21,7 @@ if (
   stamp.origin
 )
   throw new Error('Run pnpm build at the same revision before building the static website.');
-for (const name of ['chrome', 'firefox', 'safari']) {
-  const entries = unzipSync(readFileSync(downloads + 'watchsesh-' + name + '.zip'), {
-    filter: (entry) => entry.name === 'manifest.json',
-  });
-  if (JSON.parse(Buffer.from(entries['manifest.json']).toString()).version !== version)
-    throw new Error('Extension downloads do not match the release.');
-}
+checkBrowserDownloads(downloads, version);
 execFileSync('pnpm', ['--filter', '@watchsesh/web', 'build'], {
   stdio: 'inherit',
   env: {
