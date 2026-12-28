@@ -25,6 +25,17 @@ const staging = 'dist/official';
 const prepared = staging + '/site';
 const approved = 'apps/web/dist';
 const receipt = staging + '/release.json';
+const releasedDownloads = target + '/payload/site/downloads';
+const websiteReceipt = staging + '/website.json';
+// The website may move ahead of the released extension and server only while these are unchanged.
+const released = [
+  'apps/extension',
+  'apps/server',
+  'packages',
+  'pnpm-lock.yaml',
+  'pnpm-workspace.yaml',
+  'wrangler.jsonc',
+];
 const read = (path) => readFileSync(path, 'utf8');
 const json = (path) => JSON.parse(read(path));
 const hash = (path) => digest(readFileSync(path));
@@ -75,9 +86,7 @@ function checkDownloads(site, railwaySite, stamp) {
   }
 }
 
-export function describe() {
-  const release = releaseInfo(process.cwd());
-  assert.deepEqual(verify(context), release, 'Rebuild Railway from the exact application checkout');
+function checkOfficialHost() {
   const template = deploymentLink(origin, '/host');
   assert.ok(template, 'The official deployment link is unavailable');
   const host = read(join(prepared, 'host.html'));
@@ -90,6 +99,13 @@ export function describe() {
     script && read(join(prepared, script)).includes(new URL(template).pathname.split('/').at(-1)),
     'Wrong template in the shipped host script',
   );
+  return template;
+}
+
+export function describe() {
+  const release = releaseInfo(process.cwd());
+  assert.deepEqual(verify(context), release, 'Rebuild Railway from the exact application checkout');
+  const template = checkOfficialHost();
   checkDownloads(prepared, join(context, 'payload/site'), release.stamp);
   return {
     ...release,
@@ -194,16 +210,94 @@ function checkSite(path, expected) {
     assert.equal(hash(join(path, name)), value, 'Staged website differs: ' + name);
 }
 
+function buildEnv() {
+  const env = { ...process.env, CI: 'true' };
+  for (const key of Object.keys(env)) {
+    if (/^(?:WATCHSESH_|SITE_URL$|CF_|CLOUDFLARE_|SERVICE_ADMIN_KEY$)/i.test(key)) delete env[key];
+  }
+  return env;
+}
+
+const git = (...args) => execFileSync('git', args, { encoding: 'utf8' }).trim();
+
+function describeWebsite() {
+  const { commit } = releaseInfo(process.cwd());
+  const { edition, ...stamp } = json(join(releasedDownloads, 'build.json'));
+  assert.equal(edition, 'community');
+  assert.match(stamp.commit, /^[a-f0-9]{7,40}$/, 'Unknown released build');
+  git('merge-base', '--is-ancestor', stamp.commit, commit);
+  // The root package.json also holds maintainer commands. Only its dependencies are shipped.
+  const shipped = (revision) => {
+    const { scripts: _, ...rest } = JSON.parse(git('show', revision + ':package.json'));
+    return rest;
+  };
+  assert.deepEqual(
+    shipped(commit),
+    shipped(stamp.commit),
+    'Dependencies changed: use a full release',
+  );
+  assert.equal(
+    git('diff', '--name-only', stamp.commit, commit, '--', ...released),
+    '',
+    'The extension or server changed: use a full release',
+  );
+  checkOfficialHost();
+  for (const file of downloads)
+    assert.equal(
+      hash(join(prepared, 'downloads', file)),
+      hash(join(releasedDownloads, file)),
+      'Released download changed: ' + file,
+    );
+  assert.deepEqual(inventory(join(prepared, 'downloads')), downloads, 'Unexpected downloads');
+  return {
+    commit,
+    stamp,
+    site: Object.fromEntries(inventory(prepared).map((path) => [path, hash(join(prepared, path))])),
+  };
+}
+
+const buildWebsite = (env) => execFileSync('pnpm', ['run', 'build:web'], { stdio: 'inherit', env });
+
+/** Builds only the website, around the extension downloads that are already released. */
+export async function prepareWebsite(download = get, build = buildWebsite) {
+  const { commit } = releaseInfo(process.cwd());
+  const publicDownloads = 'apps/web/public/downloads';
+  assert.ok(
+    !existsSync(staging) && !existsSync(approved) && !existsSync(publicDownloads),
+    'Use a fresh release checkout',
+  );
+  await checkCI(commit, download);
+  const { edition: _, ...stamp } = json(join(releasedDownloads, 'build.json'));
+  assert.deepEqual(
+    JSON.parse(await download(origin + '/api/extension/build')),
+    stamp,
+    'WatchSesh.com serves another release: use a full release',
+  );
+  cpSync(releasedDownloads, publicDownloads, { recursive: true });
+  build({ ...buildEnv(), WATCHSESH_PUBLIC_SITE_URL: origin });
+  const website = describeWebsite();
+  assert.equal(website.commit, commit, 'Source changed while building');
+  writeFileSync(websiteReceipt, JSON.stringify(website, null, 2) + '\n', { flag: 'wx' });
+  cpSync(prepared, approved, { recursive: true });
+  checkSite(approved, website.site);
+  console.log('Staged website', commit, 'with the released build', website.stamp.commit);
+}
+
+export async function checkWebsite(download = get) {
+  const website = describeWebsite();
+  assert.deepEqual(website, json(websiteReceipt), 'Rebuild the changed website');
+  const files = Object.entries(website.site).filter(([path]) => !path.startsWith('_'));
+  await checkServing(origin, Object.fromEntries(files), website.stamp, download);
+  console.log('Verified live website', website.commit);
+}
+
 function prepare() {
   const source = releaseInfo(process.cwd());
   assert.ok(
     !existsSync(staging) && !existsSync(context) && !existsSync(approved),
     'Use a fresh release checkout',
   );
-  const env = { ...process.env, CI: 'true' };
-  for (const key of Object.keys(env)) {
-    if (/^(?:WATCHSESH_|SITE_URL$|CF_|CLOUDFLARE_|SERVICE_ADMIN_KEY$)/i.test(key)) delete env[key];
-  }
+  const env = buildEnv();
   const run = (...args) => execFileSync('pnpm', args, { stdio: 'inherit', env });
   mkdirSync(staging, { recursive: true });
   try {
@@ -280,11 +374,13 @@ export async function promote(mode, address, download = get) {
 if (import.meta.main) {
   const [mode, address, ...extra] = process.argv.slice(2);
   assert.ok(
-    ['prepare', 'verify', 'live'].includes(mode) &&
+    ['prepare', 'verify', 'live', 'website', 'website-live'].includes(mode) &&
       !extra.length &&
       (mode === 'verify' || address === undefined),
     'Unexpected release arguments',
   );
   if (mode === 'prepare') prepare();
+  else if (mode === 'website') await prepareWebsite();
+  else if (mode === 'website-live') await checkWebsite();
   else await promote(mode, address);
 }
