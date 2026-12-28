@@ -1076,7 +1076,12 @@ test('host-only lobby controls follow the paired video tab and handle a change o
   await expect(toggle).toBeEnabled();
 });
 
-async function leaveDuringVideoJoin(page: Page, loseReply = false): Promise<void> {
+async function leaveVideo(
+  page: Page,
+  scenario: 'pending' | 'pending-timeout' | 'pending-error' | 'connected' | 'timed-out',
+): Promise<void> {
+  const loseReply = scenario === 'pending-timeout' || scenario === 'timed-out';
+  const settled = scenario === 'connected' || scenario === 'timed-out';
   const code = 'ABC234DEFG';
   const room = openRoom(
     code,
@@ -1101,28 +1106,36 @@ async function leaveDuringVideoJoin(page: Page, loseReply = false): Promise<void
   if (loseReply) await page.clock.install();
   await page.goto('/join#room=' + code);
   await page.locator('#member-name').fill('Viewer');
-  await page.evaluate((simulateLoss) => {
+  const behavior = { loseReply, settled, bridgeError: scenario === 'pending-error' };
+  await page.evaluate((mode) => {
     const root = document.documentElement;
     let seat: string | null = null;
     window.addEventListener('message', async (event) => {
       if (event.source !== window || event.data?.source !== 'watchsesh:site') return;
       if (document.body.dataset['view'] !== 'room') return;
       const { command, id } = event.data;
+      const bridgeError = () =>
+        window.postMessage(
+          { source: 'watchsesh:extension', id, answer: { ok: false, code: 'E04' } },
+          location.origin,
+        );
       if (command.do === 'join') {
         root.dataset['joiningVideo'] = command.tab;
-        if (simulateLoss) {
-          seat = command.code;
-          return;
+        if (!mode.loseReply && !mode.settled) {
+          await new Promise<void>((resolve) => {
+            window.addEventListener('fixture:finish-join', () => resolve(), { once: true });
+          });
         }
-        const waiting = new Promise<void>((resolve) => {
-          window.addEventListener('fixture:finish-join', () => resolve(), { once: true });
-        });
-        await waiting;
         seat = command.code;
+        if (mode.loseReply) return;
+        if (mode.bridgeError) return bridgeError();
       } else if (command.do === 'leave' && command.code === seat) {
         root.dataset['leftVideo'] = command.code;
         seat = null;
-      } else if (command.do === 'status' && simulateLoss && seat) {
+      } else if (command.do === 'status' && !seat && (mode.settled || mode.bridgeError)) {
+        root.setAttribute('data-watchsesh-extension', '');
+      } else if (command.do === 'status' && seat && (mode.loseReply || mode.settled)) {
+        if (mode.settled) bridgeError();
         return;
       }
       const status = {
@@ -1138,32 +1151,54 @@ async function leaveDuringVideoJoin(page: Page, loseReply = false): Promise<void
         location.origin,
       );
     });
-  }, loseReply);
+  }, behavior);
 
   await page.locator('#submit-room').click();
   const connection = page.locator('#connect-panel');
   await expect(connection).toHaveAttribute('data-state', 'found', { timeout: 15000 });
   await page.locator('#connect-video').click();
   await expect(page.locator('html')).toHaveAttribute('data-joining-video', 'new');
-  if (loseReply) {
+  if (scenario === 'connected') await expect(connection).toHaveAttribute('data-state', 'connected');
+  if (scenario === 'timed-out') {
+    await page.clock.fastForward(15000);
+    await expect(page.locator('#notice')).toHaveAttribute('data-support-code', 'E05');
+  }
+  if (loseReply || settled) {
     await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
     await expect(connection).toHaveAttribute('data-state', 'missing');
+    await expect(page.locator('[data-control]:disabled')).toHaveCount(3);
   }
   const leave = page.locator('#leave');
   await leave.click();
-  await expect(leave).toHaveText('Leaving…');
-  if (loseReply) await page.clock.fastForward(15000);
-  else await page.evaluate(() => window.dispatchEvent(new Event('fixture:finish-join')));
+  if (!settled) {
+    await expect(leave).toHaveText('Leaving…');
+    if (loseReply) await page.clock.fastForward(15000);
+    else await page.evaluate(() => window.dispatchEvent(new Event('fixture:finish-join')));
+  }
   await expect(page.locator('html')).toHaveAttribute('data-left-video', code);
   await expect(page.locator('#room')).toBeHidden();
 }
 
 test('leaving a lobby also leaves a video that is still joining', ({ page }) => {
-  return leaveDuringVideoJoin(page);
+  return leaveVideo(page, 'pending');
 });
 
 test('leaving cleans up a lost video join reply after extension status is lost', ({ page }) => {
-  return leaveDuringVideoJoin(page, true);
+  return leaveVideo(page, 'pending-timeout');
+});
+
+test('leaving during a join releases the seat if the extension bridge loses its reply', ({
+  page,
+}) => {
+  return leaveVideo(page, 'pending-error');
+});
+
+test('leaving after a failed status check releases a connected video seat', ({ page }) => {
+  return leaveVideo(page, 'connected');
+});
+
+test('leaving after the video join already timed out still releases the seat', ({ page }) => {
+  return leaveVideo(page, 'timed-out');
 });
 
 test('a wide mobile invite leads to chat and keeps playback on desktop', async ({ page }) => {
