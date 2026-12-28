@@ -651,13 +651,14 @@ test('opening the playback session does not wait for its chat activity note', as
   const pending = deferred<void>();
   const h = joiningSession({ appendActivity: () => pending.promise });
   let joined = false;
-  const joining = h.session.join(h.room.code, async () => 7).then(() => {
+  const joining = h.session.join(h.room.code, async () => 7);
+  const completed = joining.then(() => {
     joined = true;
   });
   await flush();
   const whilePending = joined;
   pending.resolve();
-  await joining;
+  await completed;
   assert.equal(whilePending, true);
 });
 
