@@ -15,7 +15,11 @@ import {
 import { initialQuality, stepQuality } from '../apps/extension/src/call/quality';
 import { dockWidthFor } from '../apps/extension/src/overlay/netflix-layout';
 import { playbackStatus } from '../apps/extension/src/overlay/playback-status';
-import { carryOut, pickSession } from '../apps/extension/src/player/netflix-cadmium';
+import {
+  cadmiumRequests,
+  carryOut,
+  pickSession,
+} from '../apps/extension/src/player/netflix-cadmium';
 import { classifyStreamStop } from '../apps/extension/src/player/netflix-stops';
 import {
   nudgeRate,
@@ -1036,6 +1040,20 @@ test('slow admission work does not skew the first playback target or inflate net
   clock.observe(10_520, 1_000, 1_540, 10_020);
   assert.equal(clock.roundTrip, 40);
   assert.equal(clock.offset, 9_000);
+});
+
+test('Netflix page messages validate the command and numeric bounds before playback', () => {
+  const schema = cadmiumRequests();
+  const accepts = (ask: unknown, source = 'watchsesh:cadmium') =>
+    schema.safeParse({ source, ask }).success;
+  for (const action of ['play', 'pause', 'cancel']) assert.ok(accepts({ do: action }));
+  assert.ok(!accepts({ do: 'play' }, 'another-source'));
+  assert.ok(!accepts({ do: 'unknown' }));
+  assert.ok(accepts({ do: 'seek', sec: 0 }));
+  assert.ok(accepts({ do: 'seek', sec: 12.25 }));
+  for (const sec of [-1, NaN, Infinity, '3', undefined]) assert.ok(!accepts({ do: 'seek', sec }));
+  for (const rate of [0.5, 1, 2]) assert.ok(accepts({ do: 'rate', rate }));
+  for (const rate of [0.49, 2.01, NaN, '1', null]) assert.ok(!accepts({ do: 'rate', rate }));
 });
 
 function netflixSession(movieId: number, onScreen: boolean) {

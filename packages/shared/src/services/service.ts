@@ -1,5 +1,3 @@
-import { z } from 'zod';
-
 /** What WatchSesh needs to know about a streaming site. */
 export type StreamingService = {
   readonly id: ServiceId;
@@ -18,7 +16,7 @@ export type StreamingService = {
 };
 
 /** The services WatchSesh can sync, in the order they are listed. */
-export const serviceIdSchema = z.enum([
+export const SERVICE_IDS = [
   'netflix',
   'youtube',
   'disneyplus',
@@ -27,5 +25,5 @@ export const serviceIdSchema = z.enum([
   'primevideo',
   'paramountplus',
   'peacock',
-]);
-export type ServiceId = z.output<typeof serviceIdSchema>;
+] as const;
+export type ServiceId = (typeof SERVICE_IDS)[number];

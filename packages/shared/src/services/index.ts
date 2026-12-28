@@ -5,10 +5,10 @@ import { netflix } from './netflix';
 import { paramountplus } from './paramountplus';
 import { peacock } from './peacock';
 import { primevideo } from './primevideo';
-import { serviceIdSchema, type ServiceId, type StreamingService } from './service';
+import { SERVICE_IDS, type ServiceId, type StreamingService } from './service';
 import { youtube } from './youtube';
 
-export { serviceIdSchema, type ServiceId, type StreamingService };
+export type { ServiceId, StreamingService };
 
 export const SERVICES: Readonly<Record<ServiceId, StreamingService>> = {
   netflix,
@@ -22,9 +22,7 @@ export const SERVICES: Readonly<Record<ServiceId, StreamingService>> = {
 };
 
 /** Extension match patterns for every supported service. */
-export const SERVICE_PAGES: readonly string[] = serviceIdSchema.options.flatMap(
-  (id) => SERVICES[id].pages,
-);
+export const SERVICE_PAGES: readonly string[] = SERVICE_IDS.flatMap((id) => SERVICES[id].pages);
 
 export type ServicePage = { service: StreamingService; mediaId: string | null };
 
@@ -36,7 +34,7 @@ export function servicePage(href: string | null | undefined): ServicePage | null
   } catch {
     return null;
   }
-  for (const id of serviceIdSchema.options) {
+  for (const id of SERVICE_IDS) {
     const service = SERVICES[id];
     if (service.owns(url)) return { service, mediaId: service.mediaIn(url) };
   }

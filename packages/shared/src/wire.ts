@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { avatarSchema, avatarColorSchema, isPhoto, type Avatar } from './profile';
 import { ERROR_CODES, type ErrorCode } from './errors';
-import { serviceIdSchema } from './services';
+import { SERVICE_IDS } from './services/service';
 import { isSeshCode } from './sesh-code';
 import { NAME_MAX, TITLE_MAX } from './text';
 import { LONGEST_MEDIA_SEC, type Timeline } from './timeline';
@@ -12,6 +12,10 @@ import { LONGEST_MEDIA_SEC, type Timeline } from './timeline';
 // (`{ ev, ... }`) to everyone in it. Room states carry `rev`, which only goes
 // up, so a client can drop a state older than one it already has.
 // ---------------------------------------------------------------------------
+
+// Registering a content script only needs the service catalog. Keep the
+// validator here so those scripts don't have to load the wire protocol.
+export const serviceIdSchema = z.enum(SERVICE_IDS);
 
 /** Frames bigger than this are refused before they are parsed. */
 export const FRAME_LIMIT = 8_192;
