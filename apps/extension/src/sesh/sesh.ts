@@ -857,13 +857,18 @@ export class Sesh {
     if (!reply.ok) throw new WatchSeshError(reply.code);
     this.#waitVersion++; // Joining resets the wait, even on a reused link.
     if (link.open) {
+      const moved = this.#arrival;
       this.#admitted = link;
       this.#arrival = null;
-      // An accepted title already matches the tab. If a peer joined first
-      // or an older host ignored the sample, follow the room's actual title.
+      // An accepted title already matches the tab. If an older host ignored the
+      // sample, or an ad hid it, a viewer still alone has the page offer it again.
+      // If a peer joined first, follow the room's actual title.
       if (token) {
-        const { room, resumedTitle } = reply.value;
-        this.tab.rejoined(resumedTitle ? room : undefined);
+        const { room, resumedTitle, memberId } = reply.value;
+        const follow = this.#followFor(room, memberId);
+        const offer =
+          moved && follow.alone && follow.mayControl && matchesPlaybackSource(room, moved.source);
+        this.tab.rejoined(resumedTitle || offer ? room : undefined);
       }
     }
     const { memberId, photos, timing } = reply.value;

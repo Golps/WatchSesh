@@ -38,7 +38,7 @@ export type Follow = {
    * offline, or a later change has already replaced the line that carried it.
    */
   readonly declinedPressId?: string;
-  /** Only the first follow after the host adopts a solo viewer's episode. */
+  /** Only the first follow after a solo viewer who moved on rejoins. */
   readonly resumeControlSeq?: number;
   readonly source?: PlaybackSource | undefined;
   /** Add to `Date.now()` for room time. */

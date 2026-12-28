@@ -781,6 +781,26 @@ test('a solo title confirmed by a late join never replaces a newer destination',
   }
 });
 
+test('an episode waiting to be offered gives way to a guest or a lost remote', async () => {
+  for (const change of ['guest', 'control', 'left', 'none']) {
+    const h = harness();
+    await h.tab.follow(room, follow);
+    h.tab.chose(otherTitle);
+    const watch = shared.SERVICES.netflix.watchUrl(otherTitle.mediaId);
+    const url = change === 'left' ? 'https://www.netflix.com/browse' : watch;
+    h.io.get = async (id) => ({ id, url });
+    h.tab.rejoined(room);
+    h.messages.length = 0;
+    const next = { ...room, rev: room.rev + 1 };
+    const kept = change === 'none';
+    const now = { ...follow, alone: kept, mayControl: change !== 'control' };
+    await h.tab.follow(next, now);
+    const offered = h.messages.filter((m) => 'resumeControlSeq' in (m.data as Follow));
+    assert.equal(offered.length, kept ? 1 : 0, change);
+    assert.equal(h.navigations.length, kept || change === 'left' ? 0 : 1, change);
+  }
+});
+
 test('leaving an offline choice retires its correction before another visit', async () => {
   const h = harness();
   await h.tab.follow(room, follow);

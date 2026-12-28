@@ -552,6 +552,7 @@ test('the extension distinguishes choosing a different title from an old watch-t
 test('rejoining corrects interrupted choices without overriding a new live choice', async () => {
   for (const stage of ['offline', 'alone', 'older host', 'in flight', 'accepted', 'live']) {
     const moves: string[] = [];
+    let asked = 0;
     let url = '';
     let read: () => SeshState;
     const tabs = {
@@ -565,7 +566,10 @@ test('rejoining corrects interrupted choices without overriding a new live choic
       '@watchsesh/shared': shared,
       'wxt/browser': { browser: { tabs } },
       '../messaging': {
-        sendMessage: async (kind: string) => (kind === 'sync:read' ? arrival : undefined),
+        sendMessage: async (kind: string, data?: { resumeControlSeq?: number }) => {
+          if (kind === 'sync:read') return arrival;
+          if (kind === 'sync:follow' && data?.resumeControlSeq !== undefined) asked++;
+        },
       },
       './state': { readSesh: async () => read() },
     });
@@ -638,11 +642,19 @@ test('rejoining corrects interrupted choices without overriding a new live choic
     await flush();
     history.resolve();
     await flush();
-    answer.resolve({ ok: true, value: chosen });
+    // An older host ignores the title sent with the join, so the page offers it again.
+    assert.equal(asked, solo ? 1 : 0, stage);
+    const { timeline } = h.room;
+    const replay = { replaySeq: timeline.seq, replayControlSeq: 0 };
+    const offered = stage === 'older host' ? h.session.arrived({ ...arrival, ...replay }) : null;
+    await flush();
+    answer.resolve({ ok: true, value: { ...chosen, members: h.state.room!.members } });
     await pending;
-    assert.equal(link.sent.filter((frame) => frame.op === 'intent').length, offline ? 0 : 1, stage);
+    await offered;
+    const sent = !offline || stage === 'older host' ? 1 : 0;
+    assert.equal(link.sent.filter((frame) => frame.op === 'intent').length, sent, stage);
     // Watching alone, the viewer keeps the episode they moved on to.
-    const kept = ['alone', 'live', 'accepted'].includes(stage);
+    const kept = ['alone', 'older host', 'live', 'accepted'].includes(stage);
     assert.deepEqual(moves, kept ? [] : [original], stage);
     assert.equal(url, watch(h.state.room!.timeline.mediaId));
 

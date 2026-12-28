@@ -105,6 +105,11 @@ export class WatchTab {
     // A page-complete event can supersede this follow while the tab settles.
     if (mediaId === this.#choice?.mediaId || mediaId !== this.#steeredTo) this.#choice = null;
     if (openOnly && this.#choice?.status === 'interrupted') this.#choice.status = 'restore';
+    // Someone joined, or took control, before the page could offer its episode.
+    if (this.#adopting && !(follow.alone && follow.mayControl)) {
+      this.#adopting = false;
+      if (this.#choice) this.#choice.status = 'restore';
+    }
     if (this.#route?.mediaId !== mediaId) this.#route = null;
     const tabId = await this.find(room, generation);
     if (generation !== this.#generation) return;
@@ -198,8 +203,8 @@ export class WatchTab {
       if (generation !== this.#generation) return;
       if (this.#adopting) {
         this.#adopting = false;
-        if (follow.alone && follow.mayControl)
-          follow = { ...follow, resumeControlSeq: room.controlSeq ?? 0 };
+        this.#choice = null;
+        follow = { ...follow, resumeControlSeq: room.controlSeq ?? 0 };
       }
       await answer(sendMessage('sync:follow', follow, { tabId }), undefined);
     });
@@ -238,7 +243,6 @@ export class WatchTab {
       this.#generation++;
       this.#seen = { code: adopted.code, rev: adopted.rev };
       this.#steeredTo = adopted.timeline.mediaId;
-      this.#choice = null;
     } else if (this.#choice) this.#choice.status = 'interrupted';
   }
 
