@@ -106,7 +106,8 @@ export class WatchTab {
       // An invite tab can change sites while the room is admitting this viewer.
       const claimed =
         this.#claimedTab === tabId &&
-        (url === 'about:blank' || url?.startsWith(hostOrigin() + '/'));
+        // A browser may report no address for the blank tab it just opened.
+        (!url || url === 'about:blank' || url?.startsWith(hostOrigin() + '/'));
       this.#claimedTab = undefined;
       if (page?.service.id !== room.service && !claimed) {
         await this.#navigated(tabId, url ?? '');

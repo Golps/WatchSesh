@@ -266,6 +266,14 @@ test('an overlapping page load preserves the invite handoff only for its selecte
   }
 });
 
+test('a join steers its new tab even if the browser reports no address for it', async () => {
+  const h = harness('');
+  await h.tab.follow(room, follow);
+  assert.deepEqual(h.navigations, []);
+  await h.tab.follow(room, follow, true, 7);
+  assert.deepEqual(h.navigations, [movie]);
+});
+
 test('old tab events awaiting storage cannot end or mark a replacement session', async () => {
   const h = harness();
   const pending = deferred<typeof h.state>();
