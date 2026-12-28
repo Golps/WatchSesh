@@ -46,6 +46,7 @@ export class RoomClient {
   #endReason: ErrorCode | null = null;
   readonly #opening = new Set<(error?: WatchSeshError) => void>();
   #room: RoomView | null = null;
+  #chatCursor: string | null | undefined;
   #password: string | undefined;
   #unanswered: ReturnType<typeof setTimeout> | undefined;
 
@@ -75,7 +76,7 @@ export class RoomClient {
       else if (frame.ev === 'room') this.#show(frame.room);
       else if (frame.ev === 'timeline' && this.#room)
         this.#show({ ...this.#room, rev: frame.rev, timeline: frame.timeline });
-      else if (frame.ev === 'chat') callbacks.chat(frame.line);
+      else if (frame.ev === 'chat') this.#showChat(frame.line);
       else if (frame.ev === 'closed') this.#end('J08');
     });
     this.#socket.addEventListener('close', (event: CloseEvent) => {
@@ -108,6 +109,7 @@ export class RoomClient {
     this.#password = password;
     await this.#opened();
     if (!create) return this.#watch();
+    this.#chatCursor = null; // A newly created room has no earlier messages.
     this.#show(await this.#ask('create', { ...create, name: this.name }));
     this.#admitted = true;
     this.callbacks.status('live');
@@ -143,17 +145,27 @@ export class RoomClient {
 
   async #watch(): Promise<void> {
     const generation = this.#generation;
-    const room = await this.#ask('watch', {
+    const { chat, ...room } = await this.#ask('watch', {
       code: this.code,
       name: this.name,
       ...(this.#password ? { password: this.#password } : {}),
+      ...(this.#chatCursor !== undefined ? { afterChat: this.#chatCursor } : {}),
     });
     if (this.#closed || generation !== this.#generation)
       throw new WatchSeshError(this.#endReason ?? 'N02');
     this.#rewatchFailures = 0;
     this.#admitted = true;
     this.#show(room);
+    if (chat) {
+      for (const line of chat.lines) this.#showChat(line);
+      this.#chatCursor = chat.cursor;
+    }
     this.callbacks.status('live');
+  }
+
+  #showChat(line: ChatLine): void {
+    this.#chatCursor = line.id;
+    this.callbacks.chat(line);
   }
 
   #show(room: RoomView): void {
