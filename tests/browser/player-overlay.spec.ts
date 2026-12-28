@@ -554,10 +554,23 @@ for (const player of PLAYERS) {
                   });
                   return reply.res;
                 }, roomKey());
+              const restoreContent =
+                player.id === 'hulu'
+                  ? await video.evaluateHandle((element) => {
+                      const placeholder = document.createComment('content returns after the ad');
+                      element.replaceWith(placeholder);
+                      return () => placeholder.replaceWith(element);
+                    })
+                  : null;
               expect(await readPlayer(), 'the ad clock must never be a room position').toBe(null);
               await playerBox
                 .locator('[data-test-ad-break] > :last-child')
                 .evaluate((el) => el.remove());
+              if (restoreContent) {
+                await expect.poll(waitReason).toBe('buffering');
+                await restoreContent.evaluate((restore) => restore());
+                await restoreContent.dispose();
+              }
               await expect.poll(waitReason).toBe(null);
               await expect.poll(async () => (await readPlayer())?.mediaId).toBeTruthy();
               await playerBox.locator('[data-test-ad-break]').evaluate((el) => el.remove());
