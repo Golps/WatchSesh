@@ -187,6 +187,21 @@ test('a start that needs a seek waits until everyone has seeked', () => {
   );
   assert.equal(paused.cue, null);
   assert.equal(step(paused, { kind: 'tick' }, 9_000).timeline.rate, 0);
+  // Pausing and playing again on the way there still waits, up to the first deadline.
+  const press = (from: Room, playing: boolean, now: number) =>
+    step(from, { kind: 'intent', id: 'b', intent: intent({ pos: 600, playing, at: now }) }, now);
+  const again = press(press(press(room, false, 1_700), false, 1_800), true, 1_900);
+  assert.equal(again.timeline.rate, 0);
+  assert.deepEqual(again.cue?.ready, []);
+  assert.equal(nextDeadline(again), 1_000 + CUE_LIMIT.seek);
+  let there = again;
+  for (const id of ['a', 'b', 'c'])
+    there = step(there, { kind: 'ready', id, seq: again.timeline.seq }, 2_000);
+  assert.equal(there.timeline.rate, 1);
+  // Once the deadline has passed, a paused room starts right away.
+  const late = press(press(room, false, 1_700), true, 1_000 + CUE_LIMIT.seek);
+  assert.equal(late.timeline.rate, 1);
+  assert.equal(late.cue, null);
   // A viewer alone has nobody to wait for.
   const solo = step(
     playingRoom('a'),
