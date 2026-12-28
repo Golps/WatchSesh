@@ -20,6 +20,14 @@ function answer<T>(sent: Promise<T>, otherwise: T): Promise<T> {
   });
 }
 
+/** Even a null player state means the watch page answered the popup or join probe. */
+export function watchPageAnswers(tabId: number): Promise<boolean> {
+  return answer(
+    sendMessage('sync:read', undefined, { tabId }).then(() => true),
+    false,
+  );
+}
+
 /**
  * The tab a sesh plays in. It follows the tab through reloads, episode
  * changes and the browser swapping in a new tab id (Safari does this with
@@ -152,17 +160,9 @@ export class WatchTab {
     });
   }
 
-  /** Whether WatchSesh runs on the tab; a page loaded before an install or update has none. */
-  answers(tabId: number): Promise<boolean> {
-    return sendMessage('sync:read', undefined, { tabId }).then(
-      () => true,
-      () => false,
-    );
-  }
-
   /** What a tab's player shows, or null when it can't tell. */
   read(tabId: number): Promise<PlayerState | null> {
-    return sendMessage('sync:read', undefined, { tabId }).catch(() => null);
+    return answer(sendMessage('sync:read', undefined, { tabId }), null);
   }
 
   /**

@@ -34,15 +34,18 @@ export function netflixService(): PlayerService {
       setRate: (rate) => ask({ do: 'rate', rate }),
     }),
     stopped: () => stopped !== null,
-    install(ctx: ContentScriptContext) {
+    install(ctx: ContentScriptContext, following) {
+      let reported: StreamStop | null = null;
       // Netflix's error screens replace the player; a playing video means none is up.
       ctx.setInterval(() => {
         const video = netflixVideo();
         const onWatchPage = SERVICES.netflix.mediaIn(new URL(location.href)) !== null;
-        const next =
+        stopped =
           onWatchPage && (!video || video.paused) ? classifyStreamStop(readWatchPageText()) : null;
-        if (next === stopped) return;
-        stopped = next;
+        // An error can already be on screen when the room starts following this page.
+        const next = following() ? stopped : null;
+        if (next === reported) return;
+        reported = next;
         if (next) void sendMessage('player:stopped', next).catch(() => undefined);
       }, STOP_CHECK_EVERY);
     },

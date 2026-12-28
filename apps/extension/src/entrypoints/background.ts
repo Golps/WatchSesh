@@ -15,6 +15,7 @@ import { hostRevision, loadHost, removeRetiredSettings } from '../storage/host';
 import { configurePairing } from '../storage/pairing';
 import { appendActivity } from '../sesh/chat-log';
 import { Sesh } from '../sesh/sesh';
+import { watchPageAnswers } from '../sesh/watch-tab';
 import { readSesh, seshState, updateSesh, withNotice } from '../sesh/state';
 import { chatOpenItem } from '../storage/overlay';
 import { nameOrFriendly, savedName, saveName } from '../storage/settings';
@@ -150,7 +151,7 @@ function listenToPopupAndChat(sesh: Sesh): void {
       async (service) => {
         if (service !== here) return newTab();
         // A page loaded before WatchSesh was installed or updated can't sync until it reloads.
-        if (!(await sesh.tab.answers(data.tabId)))
+        if (!(await watchPageAnswers(data.tabId)))
           await browser.tabs.reload(data.tabId).catch(() => {
             throw new WatchSeshError('E04');
           });

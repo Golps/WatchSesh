@@ -9,7 +9,7 @@ import { YouTubeContentGate } from '../apps/extension/src/player/youtube-content
 import { PlayerSync } from '../apps/extension/src/player/player-sync';
 import { loadingShow } from '../apps/extension/src/player/waits';
 import { isSeekGesture } from '../apps/extension/src/player/seek-gesture';
-import type { WatchTab } from '../apps/extension/src/sesh/watch-tab';
+import type { WatchTab, watchPageAnswers } from '../apps/extension/src/sesh/watch-tab';
 
 // Execute the production module with just browser I/O replaced. Deferred browser
 // responses make the navigation/departure races deterministic without a browser.
@@ -123,7 +123,7 @@ function harness(url = movie) {
       withoutNotice: (s: typeof state, notice: string) =>
         s.notice === notice ? { ...s, notice: null } : s,
     },
-  }) as { WatchTab: typeof WatchTab };
+  }) as { WatchTab: typeof WatchTab; watchPageAnswers: typeof watchPageAnswers };
   const tab = new module.WatchTab(
     () => {
       closes++;
@@ -136,6 +136,7 @@ function harness(url = movie) {
   tab.listen();
   return {
     tab,
+    answers: module.watchPageAnswers,
     io,
     messages,
     navigations,
@@ -245,6 +246,19 @@ test('a sleeping tab cannot hold up the sesh or keep anyone from leaving it', as
     // The goodbye is there for the page when it wakes.
     assert.equal(h.messages.at(-1)?.name, 'sync:stop');
   }
+});
+
+test('a sleeping tab cannot block the join probe or a reconnect playback read', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const h = harness();
+  const awake = deferred<void>();
+  h.io.send = () => awake.promise;
+  const reading = Promise.all([h.answers(7), h.tab.read(7)]);
+  t.mock.timers.tick(3_000);
+  assert.deepEqual(await Promise.race([reading, flush()]), [false, null]);
+
+  awake.resolve();
+  assert.equal(await h.answers(7), true);
 });
 
 test('a tab that falls asleep during a sesh gets the latest timeline when it wakes', async (t) => {
@@ -441,11 +455,11 @@ test('the off-Netflix notice shows while away and goes once the tab is back', as
 
 test('a tab loaded before WatchSesh was installed or updated is told apart', async () => {
   const h = harness();
-  assert.equal(await h.tab.answers(7), true);
+  assert.equal(await h.answers(7), true);
   h.io.send = async () => {
     throw new Error('Could not establish connection. Receiving end does not exist.');
   };
-  assert.equal(await h.tab.answers(7), false);
+  assert.equal(await h.answers(7), false);
 });
 
 const youtubeRoom = shared.viewOf(
@@ -553,4 +567,90 @@ test('a rejected video navigation reports P04 and the next follow retries it', a
   h.io.navigate = async () => {};
   await h.tab.follow(room, follow);
   assert.deepEqual(h.navigations, [movie]);
+});
+
+test('a different service in the watch tab cannot report a title or hold the room for ads', () => {
+  const video = Object.assign(new EventTarget(), { readyState: 4, currentTime: 0, paused: true });
+  const messages: string[] = [];
+  let deliver!: (message: { data: Follow }) => void;
+  let waits!: { ad(): boolean };
+  let ad = false;
+  const page = loadSource(
+    '../apps/extension/src/player/watch-page.ts',
+    {
+      'wxt/browser': {
+        browser: { runtime: { connect: () => ({ onDisconnect: { addListener() {} } }) } },
+      },
+      '@watchsesh/shared': shared,
+      '../utils/media-title': { showTitle: () => 'Another video' },
+      '../messaging': {
+        onMessage(name: string, fn: typeof deliver) {
+          if (name === 'sync:follow') deliver = fn;
+        },
+        sendMessage: async (name: string) => messages.push(name),
+      },
+      './player-sync': { PlayerSync },
+      './seek-gesture': { isSeekGesture },
+      './waits': { watchWaits: (options: typeof waits) => (waits = options) },
+    },
+    {
+      document: { documentElement: {} },
+      window: {},
+      location: { href: 'https://www.youtube.com/watch?v=abcdefghijk' },
+      URL,
+      MutationObserver: class {
+        observe() {}
+      },
+    },
+  ) as { runWatchPage(ctx: unknown, service: unknown): void };
+  page.runWatchPage(
+    { onInvalidated() {}, addEventListener() {}, setInterval() {} },
+    { id: 'youtube', video: () => video, ad: () => ad, controls: () => ({}) },
+  );
+  deliver({ data: { ...youtubeFollow, service: 'primevideo' } });
+  ad = true;
+  assert.equal(waits.ad(), false);
+  assert.deepEqual(messages, ['page:loaded']);
+
+  ad = false;
+  deliver({ data: { ...youtubeFollow, service: 'youtube' } });
+  assert.deepEqual(messages, ['page:loaded', 'player:arrived']);
+  ad = true;
+  assert.equal(waits.ad(), true);
+});
+
+test('Netflix reports an existing stop once the tab follows a Netflix room', () => {
+  let check!: () => void;
+  let following = false;
+  let reason: shared.StreamStop | null = 'screens';
+  const messages: string[] = [];
+  const { netflixService } = loadSource(
+    '../apps/extension/src/player/netflix.ts',
+    {
+      '@watchsesh/shared': shared,
+      '../messaging': {
+        sendMessage: async (name: string, stop: string) => messages.push(`${name} ${stop}`),
+      },
+      './netflix-cadmium': {},
+      './netflix-stops': { readWatchPageText: () => '', classifyStreamStop: () => reason },
+    },
+    { URL, location: { href: movie }, document: { querySelector: () => null } },
+  ) as typeof import('../apps/extension/src/player/netflix');
+  const page = netflixService();
+  const ctx = { setInterval: (fn: () => void) => (check = fn) };
+  page.install!(ctx as never, () => following);
+  check();
+  assert.equal(page.stopped!(), true);
+  assert.deepEqual(messages, []);
+  following = true;
+  check();
+  check();
+  assert.deepEqual(messages, ['player:stopped screens']);
+  reason = null;
+  check();
+  assert.equal(page.stopped!(), false);
+  following = false;
+  reason = 'idle';
+  check();
+  assert.deepEqual(messages, ['player:stopped screens']);
 });

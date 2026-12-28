@@ -60,27 +60,35 @@ export function guestGuide({ mobile, check, join, panel }: Guide) {
   function clearPassword() {
     password.value = '';
     concealPassword(password);
+  }
+
+  function hidePassword() {
+    clearPassword();
     password.required = false;
     get('invite-password-field').hidden = true;
   }
 
-  function explain(title: string, detail: string, action?: string) {
+  function showMessage() {
     guide.hidden = intro.hidden = true;
     get('install-resume').hidden = true;
     message.hidden = false;
+    (password.required ? password : get('invite-heading')).focus({ preventScroll: true });
+  }
+
+  function explain(title: string, detail: string, action?: string) {
     get('invite-heading').textContent = title;
     get('invite-detail').textContent = detail;
     retry.hidden = !action;
     submit.textContent = action ?? '';
-    clearPassword();
-    get('invite-heading').focus({ preventScroll: true });
+    hidePassword();
+    showMessage();
   }
 
   function refresh() {
     current = location.href;
     state = 'waiting';
     const invite = invitation();
-    clearPassword();
+    hidePassword();
     delete get('install').dataset['found'];
     message.hidden = true;
     get('show-desktop').hidden = true;
@@ -137,8 +145,9 @@ export function guestGuide({ mobile, check, join, panel }: Guide) {
       if (changed && !invite)
         intro.textContent =
           'Install WatchSesh on your computer, then open the full invite link your friend sent you. No account needed.';
-      if (state !== 'waiting' || install.dataset['panel'] === 'install-join') {
-        state = 'waiting';
+      if (!message.hidden || install.dataset['panel'] === 'install-join') {
+        // A missed status check must not rearm automatic joining after Leave.
+        // Keep the current prompt for recovery, but discard any typed password.
         clearPassword();
         message.hidden = true;
         intro.hidden = guide.hidden = false;
@@ -159,8 +168,9 @@ export function guestGuide({ mobile, check, join, panel }: Guide) {
       if (changed) panel('install-join');
       return;
     }
-    if (state === 'joined' && extension.code !== invite.code) leftRoom();
     if (state === 'waiting') void enter(extension);
+    else if (state === 'joined' && extension.code !== invite.code) leftRoom();
+    else if (message.hidden) showMessage();
   }
 
   function leftRoom() {
@@ -174,13 +184,14 @@ export function guestGuide({ mobile, check, join, panel }: Guide) {
     const requested = current;
     const secret = password.value;
     const returning = state === 'joined';
-    state = 'prompt';
-    busy = true;
-    explain('Opening your room…', 'WatchSesh is connecting to your host.');
+    busy = submit.disabled = true;
+    clearPassword();
     let extension = connected;
     try {
       extension ??= (await check()) ?? undefined;
       if (requested !== location.href || !extension) return;
+      state = 'prompt';
+      explain('Opening your room…', 'WatchSesh is connecting to your host.');
       if (returning && !extension.code) return leftRoom();
       if (extension.code && extension.code !== invite.code) throw new WatchSeshError('J03');
       await join(invite.code, secret || undefined);
@@ -233,7 +244,7 @@ export function guestGuide({ mobile, check, join, panel }: Guide) {
           explain('Couldn’t join the room', detail, 'Try again');
       }
     } finally {
-      busy = false;
+      busy = submit.disabled = false;
       if (requested !== location.href) {
         if (current === location.href) void check();
       } else if (!extension) update(null);

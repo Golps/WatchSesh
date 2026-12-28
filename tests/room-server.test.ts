@@ -361,6 +361,39 @@ test('a viewer whose connection died quietly stops delaying every skip', async (
   assert.equal(room().timeline.rate, 1);
 });
 
+test('a busy room hands off host controls after the host goes silent', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: 1_000_000 });
+  const { server, host, peer, room, press } = await playbackRoom();
+  await send(server, host, 'control', { control: 'host' });
+  host.answeredAt = Date.now();
+  // Chat keeps the room awake, with no close event or playback alarm.
+  for (let elapsed = 0; elapsed < SILENT_AFTER + DROP_OUT_AFTER; elapsed += 5_000) {
+    t.mock.timers.tick(5_000);
+    peer.answeredAt = Date.now();
+    await send(server, peer, 'chat', { text: 'Hi' });
+    if (Date.now() - host.answeredAt <= SILENT_AFTER) assert.equal(host.closed, null);
+  }
+  assert.equal(host.closed, 'No answer');
+  assert.equal(peer.closed, null);
+  assert.equal((await press(peer, false))?.['code'], 'J12');
+  t.mock.timers.tick(DROP_OUT_AFTER);
+  assert.equal((await press(peer, false))?.['ok'], true);
+  assert.equal(room().members[0]?.dropped, true);
+});
+
+test('a frame from a waking player counts even before their next keep-alive', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: 1_000_000 });
+  const { server, host, peer } = await playbackRoom();
+  host.answeredAt = Date.now();
+  t.mock.timers.tick(SILENT_AFTER + 1);
+  assert.equal((await send(server, host, 'chat', { text: 'Back' }))?.['ok'], true);
+  t.mock.timers.tick(DROP_OUT_AFTER);
+  await send(server, peer, 'time');
+  await server.onStart();
+  assert.equal(host.closed, null);
+  assert.equal(peer.closed, null, 'a client that sends no keep-alives stays connected');
+});
+
 test('a client that never sends keep-alives is not taken for a dead one', async (t) => {
   t.mock.timers.enable({ apis: ['Date'], now: 1_000_000 });
   const { server, socket, stored } = await roomWith({ now: allowed });

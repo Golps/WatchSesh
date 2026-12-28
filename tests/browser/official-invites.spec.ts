@@ -61,6 +61,10 @@ async function bridge(page: Page, replies: string[] = [], seated: string | null 
           return;
         const { command, id } = event.data;
         let error: string | undefined;
+        if (command.do === 'status' && root.dataset['missStatus']) {
+          delete root.dataset['missStatus'];
+          error = 'E04';
+        }
         if (command.do === 'join') {
           const password =
             command.password === 'movie' ? 'correct' : command.password ? 'wrong' : 'none';
@@ -89,6 +93,15 @@ async function bridge(page: Page, replies: string[] = [], seated: string | null 
     },
     { replies, seated },
   );
+}
+
+async function reconnect(page: Page) {
+  await page.evaluate(() => {
+    document.documentElement.dataset['missStatus'] = 'once';
+    document.dispatchEvent(new Event('visibilitychange'));
+  });
+  await expect(page.locator('#install-intro')).toContainText('isn’t connected');
+  await page.locator('#check-host').click();
 }
 
 test('official entry offers hosting and download, with no standalone guest form', async ({
@@ -266,12 +279,30 @@ test('an open or stale invite cannot evict someone or silently rejoin after Leav
   await leave();
   await page.getByRole('button', { name: 'Return to video' }).click();
   await expect(page.locator('#invite-heading')).toContainText('left this room');
+  await reconnect(page);
+  await expect(page.getByRole('button', { name: 'Join again' })).toBeVisible();
   await expect(page.locator('html')).toHaveAttribute('data-joins', 'ABC234DEFG/here/-/none');
   await page.getByRole('button', { name: 'Join again' }).click();
   await expect(page.locator('html')).toHaveAttribute(
     'data-joins',
     'ABC234DEFG/here/-/none ABC234DEFG/here/-/none',
   );
+});
+
+test('a status failure while returning to the video cannot rejoin a vacated seat', async ({
+  page,
+}) => {
+  await page.goto(invite);
+  await bridge(page, [], 'ABC234DEFG');
+  await expect(page.locator('#invite-heading')).toHaveText('You’re in this room');
+  await page.evaluate(() => {
+    document.documentElement.dataset['seat'] = '';
+    document.documentElement.dataset['missStatus'] = 'once';
+  });
+  await page.getByRole('button', { name: 'Return to video' }).click();
+  await page.locator('#check-host').click();
+  await expect(page.getByRole('button', { name: 'Join again' })).toBeVisible();
+  await expect(page.locator('html')).toHaveAttribute('data-joins', 'ABC234DEFG/here/-/none');
 });
 
 test('a delayed password request cannot replace a newer invite or carry over to it', async ({
@@ -329,6 +360,10 @@ test('a protected room requests only its password and clears each attempt', asyn
   const password = page.getByLabel('Room password', { exact: true });
   await expect(password).toBeFocused();
   await expect(page.locator('#member-name')).toBeHidden();
+  await password.fill('unfinished');
+  await reconnect(page);
+  await expect(password).toBeFocused();
+  await expect(password).toHaveValue('');
   await password.fill('test');
   await password.press('Enter');
   await expect(page.locator('#invite-detail')).toContainText('didn’t work');

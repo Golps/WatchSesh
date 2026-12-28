@@ -376,6 +376,7 @@ export class Sesh {
       current.room?.rev !== room.rev ||
       Date.now() - unsent.at > PRESS_KEPT_FOR ||
       !state ||
+      state.service !== room.service ||
       state.mediaId !== line.mediaId ||
       state.playing !== unsent.playing ||
       state.playing === (line.rate === 1) ||
@@ -413,6 +414,7 @@ export class Sesh {
     if (
       !room ||
       !membership ||
+      state.service !== room.service ||
       state.mediaId === room.timeline.mediaId ||
       (state.source && !matchesPlaybackSource(room, state.source)) ||
       !this.tab.chose(state)
@@ -805,6 +807,7 @@ export class Sesh {
     // tab has seen it. Its player must not keep waiting for that one.
     const passed = answered && line.seq >= answered.seq && line.pressId !== answered.pressId;
     return {
+      service: room.service,
       line,
       ...(passed && { declinedPressId: answered.pressId }),
       source: playbackSource(room),

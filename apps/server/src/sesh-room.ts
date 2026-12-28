@@ -14,6 +14,7 @@ import { PRIVATE_POLICY, type ServicePolicy } from '@watchsesh/shared';
 import { protectSession, matchesPassword, type PasswordVerifier } from './session-password';
 import {
   CLOSE_OUTDATED,
+  DROP_OUT_AFTER,
   FRAME_LIMIT,
   KEEPALIVE,
   LIFETIME,
@@ -127,6 +128,7 @@ export class SeshRoom extends Server<Env> {
   // The alarm this object last set (null: none). Unknown after a wake from
   // hibernation. Every setAlarm is a billed storage write, so unchanged ones are skipped.
   #alarmAt: number | null | undefined = undefined;
+  #checkPlayersAt = 0;
   // What the call budget last allowed, and until when that answer may be reused.
   #allowance: CallAllowance = 'video';
   #allowanceUntil = 0;
@@ -191,6 +193,7 @@ export class SeshRoom extends Server<Env> {
     const room = this.#room;
     if (!room) return;
     const now = Date.now();
+    this.#checkPlayersAt = now + DROP_OUT_AFTER;
     const here = new Set<string>();
     for (const socket of this.getConnections<Seat>()) {
       const id = socket.state?.memberId;
@@ -216,7 +219,11 @@ export class SeshRoom extends Server<Env> {
    */
   #wentSilent(socket: Connection<Seat>, now: number): boolean {
     const answered = this.ctx.getWebSocketAutoResponseTimestamp(socket);
-    return answered !== null && now - answered.getTime() > SILENT_AFTER;
+    if (answered === null) return false;
+    // A waking player may send a command before the next ping. The current
+    // burst began with a frame, so it also proves the socket was alive.
+    const heard = Math.max(answered.getTime(), socket.state?.burstStart ?? 0);
+    return now - heard > SILENT_AFTER;
   }
 
   /**
@@ -417,6 +424,9 @@ export class SeshRoom extends Server<Env> {
     receivedAt: number,
   ): Promise<Answer> {
     const seat = connection.state ?? newSeat(now);
+    // Chat can keep a room awake for hours between alarms. Check players on
+    // existing traffic, leaving a final departure to settle all losses together.
+    if (request.op !== 'leave' && now >= this.#checkPlayersAt) await this.#missVanished();
     await this.#tickIfDue(now, request.op === 'leave' ? seat.memberId : null);
     const room = this.#room;
     const me = seat.memberId && room ? member(room, seat.memberId) : undefined;

@@ -12,7 +12,7 @@ const initial = shared.openRoom(
   'ABCD2345EF',
   {
     service: 'netflix',
-    mediaId: '81234567',
+    mediaId: '81234567890', // Also a valid YouTube ID.
     title: '',
     pos: 0,
     playing: false,
@@ -34,6 +34,7 @@ type Scenario =
   | 'offline'
   | 'opening'
   | 'changed'
+  | 'other-service'
   | 'replace'
   | 'remote'
   | 'reopen'
@@ -173,6 +174,7 @@ async function reconnect(when: Scenario, advance: () => void = () => {}, drop?: 
     reset() {}
     async read() {
       const page = {
+        service: when === 'other-service' ? 'youtube' : room.service,
         mediaId: room.timeline.mediaId,
         playing: sync ? !video.paused : playing,
         pos: 0,
@@ -353,6 +355,7 @@ test('a press during token admission waits for the room before it is sent', asyn
 test('rejoin checks the offline press before applying a corrective pause', async () => {
   assert.deepEqual(await reconnect('offline'), ['join', 'rejoin', 'play']);
   assert.deepEqual(await reconnect('changed'), ['join', 'rejoin']);
+  assert.deepEqual(await reconnect('other-service'), ['join', 'rejoin']);
 });
 
 test('a delayed player read respects a new website pause or a tab replacement', async () => {
