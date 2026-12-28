@@ -435,7 +435,7 @@ export class SeshRoom extends Server<Env> {
     switch (request.op) {
       case 'create':
         return this.#create(connection, seat, request.args, now);
-      case 'watch':
+      case 'watch': {
         if (!room || request.args.code !== room.code) return refuse('J01');
         if (seat.memberId) return refuse('S03');
         if (this.#password && !(await this.#unlock(connection, request.args.password)))
@@ -448,7 +448,19 @@ export class SeshRoom extends Server<Env> {
           ...connection.state!,
           lobbyName: cleanName(request.args.name),
         });
-        return done(this.#view(room, this.#rev, now));
+        const { afterChat } = request.args;
+        // Send the newest cursor even on initial admission. A reconnect can
+        // then ask for only unseen retained messages, without replaying chat on
+        // every join. If a cursor has aged out, all retained lines are newer.
+        const index = this.#chat.findIndex((line) => line.id === afterChat);
+        return done({
+          ...this.#view(room, this.#rev, now),
+          chat: {
+            cursor: this.#chat.at(-1)?.id ?? null,
+            lines: afterChat === undefined ? [] : this.#chat.slice(index + 1),
+          },
+        });
+      }
       case 'join':
         return this.#join(connection, seat, request.args, now, receivedAt);
       case 'time':

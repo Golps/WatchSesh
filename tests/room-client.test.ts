@@ -60,13 +60,14 @@ function setup(t: test.TestContext) {
   );
   const statuses: string[] = [];
   const ended: string[] = [];
+  const chat: string[] = [];
   const client = new Client('QA234DEFGH', 'Viewer', {
     room() {},
-    chat() {},
+    chat: (line) => chat.push(line.text),
     status: (status) => statuses.push(status),
     ended: (code) => ended.push(code),
   });
-  return { client, socket: sockets[0]!, statuses, ended };
+  return { client, socket: sockets[0]!, statuses, ended, chat };
 }
 
 for (const code of ['J18', 'J19'] as const) {
@@ -108,6 +109,60 @@ async function watching(t: test.TestContext) {
   await starting;
   return started;
 }
+
+const line = (text: string) => ({ id: text, text, at: 1, name: 'Sam', from: 'sam' });
+
+function watchCursor(frame: string | undefined) {
+  assert.ok(frame);
+  return (JSON.parse(frame) as { args: { afterChat?: string | null } }).args.afterChat;
+}
+
+test('a reconnect fills the lobby chat gap and advances the cursor', async (t) => {
+  const { socket, chat, statuses } = await watching(t);
+  const send = t.mock.method(socket, 'send');
+  socket.hear(JSON.stringify({ ev: 'chat', line: line('live') }));
+  socket.drop();
+  socket.open();
+  const cursor = watchCursor(send.mock.calls.at(-1)?.arguments[0]);
+  socket.reply({
+    ok: true,
+    value: {
+      ...success.value,
+      chat: { cursor: 'missed 2', lines: [line('missed 1'), line('missed 2')] },
+    },
+  });
+  await flush();
+  assert.deepEqual(chat, ['live', 'missed 1', 'missed 2']);
+  assert.equal(cursor, 'live');
+  assert.equal(statuses.at(-1), 'live');
+
+  socket.drop();
+  socket.open();
+  assert.equal(watchCursor(send.mock.calls.at(-1)?.arguments[0]), 'missed 2');
+  socket.reply({ ok: true, value: { ...success.value, chat: { cursor: 'missed 2', lines: [] } } });
+  await flush();
+  assert.deepEqual(chat, ['live', 'missed 1', 'missed 2']);
+});
+
+test('initial admission saves the chat cursor without showing old messages', async (t) => {
+  const { client, socket, chat } = setup(t);
+  const send = t.mock.method(socket, 'send');
+  const started = client.start();
+  socket.open();
+  await flush();
+  assert.equal(watchCursor(send.mock.calls.at(-1)?.arguments[0]), undefined);
+  socket.reply({
+    ok: true,
+    value: { ...success.value, chat: { cursor: 'before joining', lines: [] } },
+  });
+  await started;
+  assert.deepEqual(chat, []);
+  socket.drop();
+  socket.open();
+  assert.equal(watchCursor(send.mock.calls.at(-1)?.arguments[0]), 'before joining');
+  socket.reply(success); // An older room can still admit the page.
+  await flush();
+});
 
 test('a second drop during a lobby rejoin recovers but a refusal still ends it', async (t) => {
   const { socket, statuses, ended } = await watching(t);
