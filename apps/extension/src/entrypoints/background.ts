@@ -301,9 +301,16 @@ async function joinFromWebsite(
     if (saved !== null && saved !== siteTabId) {
       const tab = await browser.tabs.get(saved).catch(() => null);
       guard();
-      if (room && servicePage(tab?.url)?.service.id === room.service) {
-        await bringForward(saved);
-        return;
+      const page = servicePage(tab?.pendingUrl || tab?.url);
+      if (room && page?.service.id === room.service) {
+        const onShow = page.mediaId === room.timeline.mediaId;
+        // Let an in-flight navigation to another title finish in its own tab.
+        if (onShow || !tab?.pendingUrl) {
+          await bringForward(saved);
+          guard();
+          if (!onShow) await sesh.backToShow();
+          return;
+        }
       }
     }
     const tabId = command.tab === 'here' ? siteTabId : await newTab();
@@ -339,7 +346,7 @@ async function joinFromWebsite(
       const openerId = ownerTab?.openerTabId;
       if (openerId !== undefined) {
         const opener = await browser.tabs.get(openerId).catch(() => null);
-        const page = servicePage(opener?.url);
+        const page = servicePage(opener?.pendingUrl || opener?.url);
         if (page?.service.id === service && page.mediaId === mediaId) {
           try {
             await bringForward(openerId);
