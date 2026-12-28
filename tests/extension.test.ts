@@ -1545,6 +1545,42 @@ test('a scrub keeps an explicit local pause that has not reached the room yet', 
   assert.deepEqual(player.taken(), [{ kind: 'intent', pos: 20, playing: false, rolling: false }]);
 });
 
+function playerField(field: string) {
+  return {
+    closest: (selector: string) =>
+      selector === '#movie_player' || selector.split(',').includes(field) ? ({} as Element) : null,
+  };
+}
+
+test('keyboard changes in a player menu cannot claim an in-flight correction', (t) => {
+  for (const field of [
+    'select',
+    '[role="menu"]',
+    '[role="listbox"]',
+    '[role="combobox"]',
+    '[role="textbox"]',
+    '[contenteditable=""]',
+    '[contenteditable="plaintext-only"]',
+  ]) {
+    const player = fakePlayer(t, {}, -2);
+    player.follow(line({ pos: 40 }));
+    assert.deepEqual(player.taken(), [{ kind: 'seek', sec: 40 }]);
+    if (isSeekGesture('youtube', playerField(field), 'ArrowRight')) player.sync.userSeeking();
+    player.sync.noticed('seeked');
+    assert.deepEqual(player.intents, [], field);
+    player.sync.stop();
+  }
+  assert.ok(isSeekGesture('youtube', playerField('.ytp-progress-bar'), 'ArrowRight'));
+});
+
+test('keyboard changes in a subtitle selector do not delay the host pause', (t) => {
+  const guest = fakePlayer(t, { currentTime: 10, paused: false });
+  guest.follow(line({ pos: 10, rate: 1 }), { mayControl: false });
+  if (isSeekGesture('youtube', playerField('select'), 'ArrowLeft')) guest.sync.userSeeking();
+  guest.follow(line({ seq: 2, pos: 10 }), { mayControl: false });
+  assert.equal(guest.video.paused, true);
+});
+
 test('Netflix native seeks remain authoritative during an automatic catch-up', (t) => {
   const controls = [
     '[data-uia="timeline"]',
