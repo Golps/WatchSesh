@@ -487,7 +487,7 @@ test('the extension distinguishes choosing a different title from an old watch-t
 });
 
 test('rejoining corrects interrupted choices without overriding a new live choice', async () => {
-  for (const stage of ['offline', 'in flight', 'accepted', 'live']) {
+  for (const stage of ['offline', 'alone', 'in flight', 'accepted', 'live']) {
     const moves: string[] = [];
     let url = '';
     let read: () => SeshState;
@@ -524,18 +524,21 @@ test('rejoining corrects interrupted choices without overriding a new live choic
       playing: true,
       source: shared.playbackSource(h.room),
     };
+    const peer = { ...h.room.members[0]!, id: 'peer', name: 'Peer' };
+    const group = { ...h.room, members: [...h.room.members, peer] };
     const chosen = {
-      ...h.room,
+      ...(stage === 'alone' ? h.room : group),
       rev: h.room.rev + 1,
       timeline: { ...h.room.timeline, mediaId: arrival.mediaId },
     };
     const prior = deferred<unknown>();
     h.io.send = (op) => {
       if (op === 'intent') return prior.promise;
-      if (op !== 'join' || stage !== 'accepted') return null;
+      if (op !== 'join' || stage === 'alone') return null;
+      const room = stage === 'accepted' ? chosen : group;
       return Promise.resolve({
         ok: true,
-        value: { ...h.state.membership, room: chosen, photos: {}, chat: [] },
+        value: { ...h.state.membership, room, photos: {}, chat: [] },
       });
     };
     url = watch(arrival.mediaId);
@@ -546,7 +549,8 @@ test('rejoining corrects interrupted choices without overriding a new live choic
     prior.resolve({ ok: false, code: 'N02' });
     await lost;
     await flush();
-    if (stage === 'offline') await h.session.arrived(arrival);
+    const offline = stage === 'offline' || stage === 'alone';
+    if (offline) await h.session.arrived(arrival);
     rejoining = true;
     link.open = true;
     link.events.opened();
@@ -564,8 +568,11 @@ test('rejoining corrects interrupted choices without overriding a new live choic
     assert.equal(
       link.sent.filter((frame) => frame.op === 'intent').length,
       stage === 'offline' ? 0 : 1,
+      stage,
     );
-    assert.deepEqual(moves, stage === 'live' || stage === 'accepted' ? [] : [original]);
+    // Watching alone, the viewer keeps the episode they moved on to.
+    const kept = ['alone', 'live', 'accepted'].includes(stage);
+    assert.deepEqual(moves, kept ? [] : [original], stage);
     assert.equal(url, watch(h.state.room!.timeline.mediaId));
   }
 });

@@ -103,6 +103,9 @@ function rejoinOffer(room: RoomView | null, why: Rejoin['why']): Rejoin | null {
   };
 }
 
+const watchingAlone = (room: RoomView): boolean =>
+  room.members.filter((each) => !each.dropped).length <= 1;
+
 /**
  * This browser's membership in a sesh, from joining to leaving: one room
  * link, rejoined after every drop with the member's token, and one watch tab
@@ -797,7 +800,9 @@ export class Sesh {
     this.#waitVersion++; // Joining resets the wait, even on a reused link.
     if (link.open) this.#admitted = link;
     const { memberId, photos, timing } = reply.value;
-    if (token && this.#admitted === link) this.tab.rejoined();
+    // Someone watching alone keeps the title they moved on to. Only bring the
+    // tab back when others are still watching the room's title.
+    if (token && this.#admitted === link && !watchingAlone(reply.value.room)) this.tab.rejoined();
     // Older servers still answer a dedicated time request during a rolling update.
     if (timing) {
       link.clock.reset();
@@ -944,7 +949,7 @@ export class Sesh {
       source: playbackSource(room),
       offset: this.#link?.clock.offset ?? 0,
       mayControl: room.control === 'everyone' || room.hostId === me,
-      alone: room.members.filter((each) => !each.dropped).length <= 1,
+      alone: watchingAlone(room),
     };
   }
 
