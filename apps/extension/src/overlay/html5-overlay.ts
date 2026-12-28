@@ -23,8 +23,12 @@ export function html5ControlSlot(spec: PlayerSpec): PlayerControlSlot | null {
   const root = playerRoot(spec);
   if (!root) return null;
   for (const selector of spec.references) {
-    const reference = queryDeep(root, selector);
-    if (!reference || isChatButton(reference) || !reference.getClientRects().length) continue;
+    const reference = queryDeep(
+      root,
+      selector,
+      (button) => !isChatButton(button) && button.getClientRects().length > 0,
+    );
+    if (!reference) continue;
     // Players often wrap each button; the wrappers are what sit side by side in the row.
     let before: Element = reference;
     while (

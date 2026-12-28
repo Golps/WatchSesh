@@ -1,12 +1,15 @@
 import assert from 'node:assert/strict';
 import test, { type TestContext } from 'node:test';
 import * as shared from '../packages/shared/src/index';
-import type { Follow } from '../apps/extension/src/messaging';
+import type { Follow, PlayerWait } from '../apps/extension/src/messaging';
 import { PlayerSync } from '../apps/extension/src/player/player-sync';
 import { loadingShow, watchWaits } from '../apps/extension/src/player/waits';
 import { deferred, flush, loadRuntime } from './helpers/runtime';
 
-function session(t: TestContext, deliver: (wait: shared.Wait | null) => Promise<void>) {
+function session(
+  t: TestContext,
+  deliver: (wait: shared.Wait | null, mediaId: string | null) => Promise<void>,
+) {
   t.mock.timers.enable({ apis: ['Date', 'setInterval'], now: 10_000 });
   let ad = true;
   let follow!: (message: { data: Follow }) => void;
@@ -52,9 +55,10 @@ function session(t: TestContext, deliver: (wait: shared.Wait | null) => Promise<
         onMessage(name: string, callback: typeof follow) {
           if (name === 'sync:follow') follow = callback;
         },
-        async sendMessage(name: string, wait: shared.Wait | null) {
+        async sendMessage(name: string, data: PlayerWait) {
           if (name !== 'player:wait') return;
-          await deliver(wait);
+          const { wait, mediaId } = data;
+          await deliver(wait, mediaId);
           room = shared.step(room, { kind: 'wait', id: 'guest', wait }, Date.now());
         },
       },
@@ -86,6 +90,9 @@ function session(t: TestContext, deliver: (wait: shared.Wait | null) => Promise<
     browseAway() {
       ad = false;
       globals.location.href = 'https://www.youtube.com/';
+    },
+    changeTitle(mediaId: string) {
+      globals.location.searchParams.set('v', mediaId);
     },
     async advance(ms: number) {
       t.mock.timers.tick(ms);
@@ -136,4 +143,19 @@ test('rejecting a superseded wait never resends that wait', async (t) => {
   await h.advance(2_000);
   assert.deepEqual(writes, ['ad', null]);
   assert.equal(h.room.members[1]!.wait, null);
+});
+
+test('a continuous ad is reported with the new SPA title', async (t) => {
+  const waits: Array<[shared.Wait | null, string | null]> = [];
+  const h = session(t, async (wait, mediaId) => {
+    waits.push([wait, mediaId]);
+  });
+  await h.advance(250);
+  h.changeTitle('dQw4w9WgXcQ');
+  await h.advance(250);
+  await h.advance(250);
+  assert.deepEqual(waits, [
+    ['ad', 'aqz-KE-bpKQ'],
+    ['ad', 'dQw4w9WgXcQ'],
+  ]);
 });

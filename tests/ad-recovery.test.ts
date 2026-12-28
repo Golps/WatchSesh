@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test, { type TestContext } from 'node:test';
 import * as shared from '../packages/shared/src/index';
-import type { Follow } from '../apps/extension/src/messaging';
+import type { Follow, PlayerWait } from '../apps/extension/src/messaging';
 import { html5Service } from '../apps/extension/src/player/html5-player';
 import { PlayerSync } from '../apps/extension/src/player/player-sync';
 import { PLAYERS } from '../apps/extension/src/player/players';
@@ -135,8 +135,9 @@ function fixture(t: TestContext, service: keyof typeof hrefs, playingBeforeAd: b
       '../utils/media-title': { showTitle: () => 'Movie' },
       '../messaging': {
         onMessage: (name: string, fn: Handler) => callbacks.set(name, fn),
-        async sendMessage(name: string, wait: shared.Wait | null) {
+        async sendMessage(name: string, data: PlayerWait) {
           if (name !== 'player:wait') return;
+          const { wait } = data;
           room = shared.step(room, { kind: 'wait', id: 'guest', wait }, Date.now());
           deliver();
         },

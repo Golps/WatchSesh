@@ -108,12 +108,14 @@ export function watchWaits(deps: {
   ad: () => boolean;
   loading?: () => boolean;
   seeking?: () => boolean;
+  media?: () => string | null;
   report: (wait: Wait | null) => void | Promise<void>;
 }): () => void {
   let state = notWaiting;
   // Nothing reported yet: the first reading is always told. A page that
   // reloads mid-ad would otherwise leave the room waiting for an ad that is over.
   let reported: Wait | null | undefined;
+  let reportedMedia: string | null | undefined;
   let reportVersion = 0;
   let retryAt: number | undefined;
   let holds: number[] = [];
@@ -137,8 +139,11 @@ export function watchWaits(deps: {
       if (holds.length >= HOLD_LIMIT.count) wait = null;
       else holds.push(now);
     }
-    if (wait !== reported) {
+    // A continuous ad can span an in-page title change. Report it for the new title too.
+    const media = deps.media?.();
+    if (wait !== reported || media !== reportedMedia) {
       reported = wait;
+      reportedMedia = media;
       const version = ++reportVersion;
       retryAt = undefined;
       void Promise.resolve(deps.report(wait)).catch(() => {
