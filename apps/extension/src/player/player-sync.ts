@@ -373,13 +373,9 @@ export class PlayerSync {
   userPause(): void {
     const follow = this.#follow;
     const now = Date.now();
-    if (
-      !follow?.mayControl ||
-      this.#unavailable ||
-      this.#viewerSeekUntil > now ||
-      this.hidden()
-    )
+    if (!follow?.mayControl || this.#unavailable || this.#viewerSeekUntil > now || this.hidden()) {
       return;
+    }
     const video = this.video();
     if (!video) return;
     if (this.#seekingSince !== null || video.seeking) {
