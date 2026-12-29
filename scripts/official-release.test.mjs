@@ -143,7 +143,9 @@ test('a mismatched public template, source, runtime or archive cannot stage the 
     const ref = api + 'git/ref/heads/main',
       published = api + 'contents/deploy/railway?ref=' + sha;
     const source =
-      'source:$R[22]={repo:"Golps/WatchSesh",branch:"main",rootDirectory:"/deploy/railway/dist"}';
+      'source:$R[22]={repo:null,image:"ghcr.io/golps/watchsesh:stable",branch:null,autoUpdates:$R[23]={type:"patch",schedule:$R[24]=[' +
+      Array.from({ length: 7 }, (_, d) => `$R[${25 + d}]={day:${d},endHour:14,startHour:10}`) +
+      ']},rootDirectory:null}';
     const page = '<title>Deploy WatchSesh</title>code:"' + code + '",' + source;
     const good = {
       ...ci(app.commit),
@@ -172,9 +174,11 @@ test('a mismatched public template, source, runtime or archive cannot stage the 
       assert.equal(existsSync(output), false);
     };
     for (const wrong of [
-      page.replace('branch:"main"', 'branch:"railway-1.7.1-c85c951"'),
-      page.replace('Golps/', 'other/'),
-      page.replace('/deploy/railway/dist', '/'),
+      page.replace(':stable', ':1.7.7'),
+      page.replace('ghcr.io/golps/', 'ghcr.io/other/'),
+      page.replace('type:"patch"', 'type:"disabled"'),
+      page.replace('{day:6,endHour:14,startHour:10}', '{day:6,endHour:6,startHour:2}'),
+      page.replace('rootDirectory:null', 'rootDirectory:"/"'),
       page.replace(code, 'other'),
       page + source,
       '<title>Sign in</title>',

@@ -21,6 +21,7 @@ const origin = 'https://watchsesh.com';
 const repo = 'Golps/WatchSesh';
 const branch = 'main';
 const target = 'deploy/railway/dist';
+const image = 'ghcr.io/golps/watchsesh:stable';
 const context = 'dist/railway';
 const staging = 'dist/official';
 const prepared = staging + '/site';
@@ -127,15 +128,17 @@ function checkTemplate(html, { template }) {
   );
   const codes = Array.from(html.matchAll(/\bcode:"([^"]*)"/g), (match) => match[1]);
   assert.deepEqual(codes, [new URL(template).pathname.split('/').at(-1)], 'Wrong Railway template');
-  assert.equal(html.match(/\bsource:\$R\[/g)?.length, 1, 'Ambiguous Railway source');
-  const sources = Array.from(
-    html.matchAll(/\bsource:\$R\[\d+\]=\{([^{}]*)\}/g),
-    (match) => match[1],
-  );
-  assert.deepEqual(
-    sources,
-    ['repo:"' + repo + '",branch:"' + branch + '",rootDirectory:"/' + target + '"'],
-    'Railway must point to the published directory on main',
+  // The page numbers its objects as $R[1]={...}. The numbers carry no meaning.
+  const page = html.replaceAll(/\$R\[\d+\]=/g, '');
+  assert.equal(page.match(/\bsource:\{/g)?.length, 1, 'Ambiguous Railway source');
+  // Every day from 10:00 to 14:00 UTC, when few groups in the Americas or Europe watch.
+  const hours = Array.from({ length: 7 }, (_, day) => `{day:${day},endHour:14,startHour:10}`);
+  assert.ok(
+    page.includes(
+      `source:{repo:null,image:"${image}",branch:null,` +
+        `autoUpdates:{type:"patch",schedule:[${hours}]},rootDirectory:null}`,
+    ),
+    'Railway must install the stable image with automatic updates',
   );
 }
 
