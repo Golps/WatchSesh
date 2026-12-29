@@ -124,6 +124,35 @@ test('pause and resume control the film and pending chat replies together', asyn
   await expectChatOnly(page);
 });
 
+test('asking a friend to pause, rewind or play moves the movie', async ({ page }) => {
+  await page.goto('/#inside');
+  const film = page.locator('.demo-show');
+  await film.scrollIntoViewIfNeeded();
+  const position = () => film.evaluate((v: HTMLVideoElement) => v.currentTime);
+  const paused = () => film.evaluate((v: HTMLVideoElement) => v.paused);
+  await expect.poll(position, { timeout: 20_000 }).toBeGreaterThan(1);
+  const panel = page.frameLocator('.demo-chat');
+  const chat = panel.locator('.messages');
+  const input = panel.getByRole('textbox', { name: 'Message', exact: true });
+  const send = async (text: string) => {
+    await input.fill(text);
+    await input.press('Enter');
+  };
+  await send('hey can u pause it for a sec?');
+  await expect(chat).toContainText(/(Alex|Emma|Ravi) paused at 0:0/);
+  await expect.poll(paused).toBe(true);
+  await send('start it over');
+  await expect(chat).toContainText(/(Alex|Emma|Ravi) went back to 0:00/);
+  await expect.poll(paused).toBe(false);
+  await send('this looks like a mid movie');
+  await expect(chat).toContainText(/Mid\?!|Mid with a rope|Harsh but fair|Okay, critic/);
+  // Two requests in a row are both carried out.
+  await send('pause');
+  await send('ok unpause');
+  await expect(chat).toContainText(/(Alex|Emma|Ravi) pressed play/);
+  await expect.poll(paused).toBe(false);
+});
+
 test('overlapping interruptions respect the last deliberate movie pause', async ({ page }) => {
   const interrupt = await withInterruptions(page);
   await page.clock.install();
@@ -550,6 +579,72 @@ test('any friend’s remote pauses, moves and resumes every screen', async ({ pa
   for (const button of await wall.locator('.screen-toggle').all())
     expect((await button.boundingBox())!.width).toBeGreaterThanOrEqual(44);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(321);
+});
+
+test('all four screens and their heading fit in one window', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.goto('/');
+  await page.evaluate(() => document.fonts.ready);
+  for (const [width, height, hero] of [
+    // Laptops and desktops: the section starts before the first scroll.
+    [1280, 640, 1],
+    [1440, 730, 0.9],
+    [1470, 800, 0.9],
+    [1920, 950, 0.9],
+    [2560, 1300, 0.9],
+    // Tablets both ways up.
+    [1024, 698, 0.9],
+    [820, 1106, 1],
+    // A folding phone, open and closed, then ordinary phones.
+    [951, 585, 1],
+    [669, 867, 1.1],
+    [594, 368, 1.2],
+    [382, 580, 1.3],
+    [390, 664, 1.2],
+    [844, 390, 1.2],
+  ] as const) {
+    await page.setViewportSize({ width, height });
+    const layout = await page.evaluate(() => {
+      // WatchSesh.com has no invite form here. Other hosts show it above this section.
+      document.querySelector<HTMLElement>('.hero-cta')?.style.setProperty('display', 'none');
+      const [band, title, wall] = ['#together', '#together-title', '.wall'].map((selector) =>
+        document.querySelector(selector)!.getBoundingClientRect(),
+      );
+      const header = document.querySelector('.site-header')!;
+      const covered = getComputedStyle(header).position === 'sticky' ? header.clientHeight : 0;
+      const tags = [...document.querySelectorAll('.screen-tag')].map((tag) =>
+        tag.getBoundingClientRect(),
+      );
+      const cases = [...document.querySelectorAll('.screen-case')].map((part) =>
+        part.getBoundingClientRect(),
+      );
+      const stands = [...document.querySelectorAll('.screen-stand')].map((part) =>
+        part.getBoundingClientRect(),
+      );
+      return {
+        start: (band!.top + scrollY) / innerHeight,
+        height: wall!.bottom - title!.top,
+        room: innerHeight - covered,
+        overflow: document.documentElement.scrollWidth - innerWidth,
+        // Same width, same columns, same top and bottom lines.
+        crooked: Math.max(
+          ...cases.map((part) => Math.abs(part.width - cases[0]!.width)),
+          ...[0, 1].map((column) => Math.abs(cases[column]!.left - cases[column + 2]!.left)),
+          ...[0, 2].map((row) => Math.abs(cases[row]!.top - cases[row + 1]!.top)),
+          ...[0, 2].map((row) => Math.abs(stands[row]!.bottom - stands[row + 1]!.bottom)),
+        ),
+        apart: tags[0]!.right <= tags[1]!.left && tags[2]!.right <= tags[3]!.left,
+        inside: tags.every((tag) => tag.left >= 0 && tag.right <= innerWidth),
+      };
+    });
+    const size = `${width}x${height}`;
+    expect(layout.start, size).toBeLessThan(hero);
+    expect(layout.height, size).toBeLessThanOrEqual(layout.room);
+    expect(layout.overflow, size).toBeLessThanOrEqual(0);
+    expect(layout.crooked, size).toBeLessThan(1);
+    expect(layout.apart, size).toBe(true);
+    expect(layout.inside, size).toBe(true);
+  }
 });
 
 test('the service card shows one service’s fine print at a time', async ({ page }) => {
