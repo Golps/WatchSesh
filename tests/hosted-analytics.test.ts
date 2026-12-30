@@ -57,7 +57,7 @@ const report = (
     env as never,
     '192.0.2.1',
   );
-const OPT_OUTS = [{ DNT: '1' }, { 'Sec-GPC': '1' }, { 'X-WatchSesh-Opt-Out': '1' }];
+const DO_NOT_TRACK = { DNT: '1' };
 
 test('a page report stores the event name and nothing about the visitor', async () => {
   const { env, points, limited } = hosted();
@@ -70,10 +70,9 @@ test('a page report stores the event name and nothing about the visitor', async 
   assert.deepEqual(new Set(limited), new Set(['analytics:192.0.2.1']));
 });
 
-test('opted-out reports are accepted but never counted', async () => {
+test('Do Not Track reports are accepted but never counted', async () => {
   const { env, points, limited } = hosted();
-  for (const headers of OPT_OUTS)
-    assert.equal((await report(env, 'demo-chat', headers))?.status, 204);
+  assert.equal((await report(env, 'demo-chat', DO_NOT_TRACK))?.status, 204);
   assert.deepEqual([points, limited], [[], []]);
 });
 
@@ -124,7 +123,7 @@ test('room lengths fall into four broad ranges', () => {
   );
 });
 
-test('a new room may be counted only on WatchSesh.com for a host who has not opted out', async () => {
+test('a new room may be counted only on WatchSesh.com for a host without Do Not Track', async () => {
   const issued: unknown[] = [];
   const { accessEndpoint } = loadRuntime<typeof import('../apps/server/src/access-http')>(
     new URL('../apps/server/src/access-http.ts', import.meta.url),
@@ -154,7 +153,7 @@ test('a new room may be counted only on WatchSesh.com for a host who has not opt
   };
   const { env } = hosted();
   assert.equal(await create(env), true);
-  for (const headers of OPT_OUTS) assert.equal(await create(env, headers), false);
+  assert.equal(await create(env, DO_NOT_TRACK), false);
   assert.equal(await create({}), false);
   assert.equal(await create(env, {}, 'https://site.up.railway.app'), false);
 });
@@ -196,7 +195,7 @@ test('a counted room stores its creation and one broad range, with no room detai
   assert.deepEqual(points, [point('room-created'), point('room-closed', 'over-6h')]);
 });
 
-test('an opted-out host leaves no trace of the room', async (t) => {
+test('a host with Do Not Track leaves no trace of the room', async (t) => {
   const { env, points } = hosted();
   await liveRoom(t, env, null);
   assert.deepEqual(points, []);
@@ -240,7 +239,7 @@ function page(t: TestContext, build: boolean, origin: string, browser: object, f
 }
 
 test('a page reports each event once, without credentials or details', (t) => {
-  const { countOnce, optOutHeaders, requests } = page(t, true, SITE, {});
+  const { countOnce, requests } = page(t, true, SITE, {});
   for (const event of ['demo-chat', 'demo-chat', 'room-joined', 'demo-chat'] as const)
     countOnce(event);
   assert.deepEqual(
@@ -251,17 +250,14 @@ test('a page reports each event once, without credentials or details', (t) => {
     assert.equal(init.credentials, 'omit');
     assert.equal(init.body, undefined);
   }
-  assert.deepEqual(optOutHeaders(), {});
 });
 
-for (const browser of [{ globalPrivacyControl: true }, { doNotTrack: '1' }, { doNotTrack: 'yes' }])
-  test('a page sends nothing with ' + JSON.stringify(browser), (t) => {
-    const { countOnce, optOutHeaders, requests } = page(t, true, SITE, browser);
-    countOnce('demo-chat');
-    countOnce('room-joined');
-    assert.deepEqual(requests, []);
-    assert.deepEqual(optOutHeaders(), { 'X-WatchSesh-Opt-Out': '1' });
-  });
+test('a page sends nothing with Do Not Track', (t) => {
+  const { countOnce, requests } = page(t, true, SITE, { doNotTrack: '1' });
+  countOnce('demo-chat');
+  countOnce('room-joined');
+  assert.deepEqual(requests, []);
+});
 
 test('other builds and other addresses send nothing, and a blocked request is harmless', (t) => {
   for (const [build, origin] of [
@@ -303,7 +299,7 @@ test('only a counting WatchSesh.com build shows the disclosure', async () => {
   };
   const on = await build(SITE, '', false, '', true);
   assert.match(on, /Counts on WatchSesh\.com/);
-  assert.match(on, /Global Privacy Control or Do Not Track/);
+  assert.match(on, /can’t read anything in your extension/);
   assert.match(on, /for three months/);
   assert.doesNotMatch(on, /sends no visitor analytics/);
   for (const off of [
@@ -312,7 +308,7 @@ test('only a counting WatchSesh.com build shows the disclosure', async () => {
     await build('', '', false, 'a1b2c3d'),
     await build(SITE, '', true),
   ]) {
-    assert.doesNotMatch(off, /Counts on WatchSesh\.com|Analytics Engine/);
+    assert.doesNotMatch(off, /Counts on WatchSesh\.com|Do Not Track/);
     assert.match(off, /sends no visitor analytics/);
   }
   for (const built of [on, await build(SITE)]) assert.doesNotMatch(built, /data-(no-)?analytics/);

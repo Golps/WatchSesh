@@ -1,4 +1,3 @@
-import { optOutHeaders } from './hosted-analytics';
 import { readBeforeJoin, readSeshCode, servicePolicySchema } from '@watchsesh/shared';
 
 export type IssueRoom = () => Promise<{ code: string; proof: string }>;
@@ -59,7 +58,6 @@ export function initOwner(start: (issueRoom: IssueRoom) => void, startOnUnlock: 
             headers: {
               Authorization: 'Bearer ' + key,
               'Content-Type': 'application/json',
-              ...optOutHeaders(),
             },
             body: JSON.stringify(body),
           });

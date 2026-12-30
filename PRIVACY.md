@@ -36,9 +36,11 @@ The published software sends no visitor analytics or playback diagnostics to the
 
 ## Counts on WatchSesh.com
 
-This section is about the official WatchSesh.com site only. Its [privacy page](https://watchsesh.com/privacy) shows the same section whenever counting is on. The published source has it switched off. Sites that other people host, on Railway, Cloudflare or anywhere else, and the extension send no counts.
+This section is about the official WatchSesh.com site only. Its [privacy page](https://watchsesh.com/privacy) shows the same section whenever counting is on. The published source has it switched off.
 
-WatchSesh.com keeps anonymous counts of a few things to learn what gets used:
+**We can’t read anything in your extension.** It sends us no counts, and it shares your room only with the site that hosts it. If that is WatchSesh.com, our server handles your chat and playback to run the room, as described above. None of it goes into these counts. Sites that other people host, on Railway, Cloudflare or anywhere else, send us no counts either.
+
+On WatchSesh.com itself, we keep anonymous counts to learn what gets used:
 
 | Event           | Counted when                                                                                                  |
 | --------------- | ------------------------------------------------------------------------------------------------------------- |
@@ -50,6 +52,6 @@ WatchSesh.com keeps anonymous counts of a few things to learn what gets used:
 
 Each count holds the name of the event, the time and, for a closed room, that range. It holds no IP address, room code, invite link, name, chat, movie title, streaming service or ID for you, your browser or the room. Counting uses no cookies or browser storage. To limit abuse, Cloudflare’s rate limiter checks your IP address when a page sends a count. The address is not saved with the count.
 
-**Opting out.** Turn on Global Privacy Control or Do Not Track in your browser and reload the site. WatchSesh.com then doesn’t count your demo use, your joins or the rooms you create. A room’s creation and length follow the choice of the person who creates it, so a guest’s opt-out doesn’t remove them. Those counts say nothing about guests. The extension’s own connection can’t show the server these browser settings, so a join is counted only by a WatchSesh.com page that can read them. Joins started anywhere else aren’t counted.
+**Do Not Track.** If your browser has Do Not Track on, WatchSesh.com doesn’t count your demo use, your joins or the rooms you create. There is nothing to set on the site. A guest’s Do Not Track doesn’t remove the count of a room someone else created. The extension’s own connection doesn’t carry this browser setting, so only a WatchSesh.com page counts a join. Joins started anywhere else aren’t counted.
 
-**Retention.** Cloudflare Workers Analytics Engine [stores each count for three months](https://developers.cloudflare.com/analytics/analytics-engine/limits/#data-retention). Nothing in a count says whose it was, so nobody can look up or delete yours.
+**Retention.** Cloudflare stores each count for three months. Nothing in a count says whose it was, so nobody can look up or delete yours.

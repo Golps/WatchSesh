@@ -10,8 +10,6 @@ export interface AnalyticsEnv {
 }
 
 const PATH = '/api/analytics/';
-/** Set by the page when the browser shows an opt-out to scripts but not in its headers. */
-const OPT_OUT_HEADER = 'X-WatchSesh-Opt-Out';
 /** What a page may report. Room events come from the server itself. */
 const PAGE_EVENTS = ['demo-controls', 'demo-chat', 'room-joined'] as const;
 type RoomEvent = 'room-created' | 'room-closed';
@@ -30,16 +28,12 @@ export function analyticsOn(env: AnalyticsEnv): boolean {
   return !!env.HOSTED_ANALYTICS && !!env.PRODUCT_ANALYTICS;
 }
 
-function optedOut(headers: Headers): boolean {
-  return ['Sec-GPC', 'DNT', OPT_OUT_HEADER].some((name) => headers.get(name) === '1');
-}
-
-/** Whether what this request does may be counted: on this site, by this visitor. */
+/** Whether what this request does may be counted: on this site, without Do Not Track. */
 export function mayCount(request: Request, env: AnalyticsEnv): boolean {
   return (
     analyticsOn(env) &&
     new URL(request.url).hostname === env.HOSTED_ANALYTICS &&
-    !optedOut(request.headers)
+    request.headers.get('DNT') !== '1'
   );
 }
 
