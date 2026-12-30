@@ -172,12 +172,15 @@ export function seoPlugin(
   repository = '',
   staticSite = false,
   railwayRevision = '',
+  analytics = false,
 ): Plugin {
   if (
     railwayRevision &&
     (staticSite || origin || !/^(?:local|[0-9a-f]{7,40})$/.test(railwayRevision))
   )
     throw new Error('Railway needs a portable server build and its Git revision.');
+  if (analytics && (staticSite || railwayRevision || origin !== 'https://watchsesh.com'))
+    throw new Error('Only WatchSesh.com may count product use.');
   const indexable = process.env.WATCHSESH_INDEXABLE !== 'false';
   return {
     name: 'watchsesh-seo',
@@ -191,6 +194,12 @@ export function seoPlugin(
           (provider === 'railway') === !!railwayRevision
             ? '<' + tag + '>' + body + '</' + tag + '>'
             : '',
+      );
+      // Describe the counting on WatchSesh.com only in a build that does it.
+      html = html.replace(
+        /<(h2|p|ul)\s+data-(analytics|no-analytics)(?:="")?\s*>([\s\S]*?)<\/\1\s*>/g,
+        (_, tag, kind, body) =>
+          (kind === 'analytics') === analytics ? '<' + tag + '>' + body + '</' + tag + '>' : '',
       );
       if (railwayRevision) {
         html = html

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import ts from 'typescript';
-import { officialConfig } from './upload-site.mjs';
+import { analyticsSwitch, officialConfig } from './upload-site.mjs';
 
 const { config: community } = ts.parseConfigFileTextToJson(
   'wrangler.jsonc',
@@ -66,4 +66,39 @@ test('uploads stop when the live Worker differs from the release', () => {
   assert.throws(without('durable_object_namespace'), /Durable Objects changed/);
   assert.throws(without('ratelimit'), /Rate limits/);
   assert.throws(without('secret_text'), /missing SERVICE_ADMIN_KEY/);
+});
+
+test('product counts follow the release switch, whatever the live Worker has', () => {
+  const counting = live();
+  counting.bindings.push(
+    { type: 'plain_text', name: 'HOSTED_ANALYTICS', text: 'watchsesh.com' },
+    { type: 'analytics_engine', name: 'PRODUCT_ANALYTICS', dataset: 'watchsesh_product' },
+  );
+  for (const settings of [live(), counting]) {
+    const off = officialConfig(community, settings);
+    assert.doesNotMatch(JSON.stringify(off), /analytics/i);
+    const on = officialConfig(community, settings, true);
+    assert.deepEqual(on.vars, {
+      WATCHSESH_EDITION: 'community',
+      HOSTED_ANALYTICS: 'watchsesh.com',
+    });
+    assert.deepEqual(on.analytics_engine_datasets, [
+      { binding: 'PRODUCT_ANALYTICS', dataset: 'watchsesh_product' },
+    ]);
+    for (const config of [off, on]) assert.deepEqual(config.observability, { enabled: false });
+  }
+  assert.throws(
+    change((s) => s.bindings.push({ type: 'analytics_engine', name: 'OTHER' })),
+    /unknown dataset/,
+  );
+});
+
+test('an upload stops when the privacy page and the analytics switch disagree', () => {
+  const told = '<h2>Counts on WatchSesh.com</h2>';
+  assert.equal(analyticsSwitch('{ "enabled": true }', told), true);
+  assert.equal(analyticsSwitch('{ "enabled": false }', ''), false);
+  assert.equal(analyticsSwitch(null, ''), false);
+  assert.throws(() => analyticsSwitch('{ "enabled": true }', ''), /privacy page/);
+  assert.throws(() => analyticsSwitch('{ "enabled": false }', told), /privacy page/);
+  assert.throws(() => analyticsSwitch(null, told), /privacy page/);
 });

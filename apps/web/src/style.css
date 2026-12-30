@@ -3045,8 +3045,17 @@ body:is([data-view='install'], [data-view='setup'][data-setup-mode='join'], [dat
   font-size: 17px;
   line-height: 1.6;
 }
-.privacy-body p + p {
+.privacy-body p + p,
+.privacy-body ul + p {
   margin-top: 12px;
+}
+.privacy-body ul {
+  margin: 8px 0 0;
+  padding-left: 24px;
+  color: var(--muted);
+  font-size: 17px;
+  line-height: 1.6;
+  list-style: disc;
 }
 
 @media (max-width: 480px) {

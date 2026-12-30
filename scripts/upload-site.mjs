@@ -12,8 +12,19 @@ const names = (list = []) => list.map(({ name }) => name).toSorted();
 const classes = (list) => list.map(({ name, class_name }) => name + ':' + class_name).toSorted();
 const limitKey = ({ name, simple: { limit, period } }) => [name, limit, period].join(':');
 
-/** Combines the public configuration with what the live Worker uses. Stops at any difference. */
-export function officialConfig(community, { bindings, compatibility_date, migration_tag }) {
+// Counting use of WatchSesh.com. Self-hosted configurations never contain either of these.
+const flag = 'HOSTED_ANALYTICS';
+const dataset = { binding: 'PRODUCT_ANALYTICS', dataset: 'watchsesh_product' };
+
+/**
+ * Combines the public configuration with what the live Worker uses. Stops at any difference.
+ * Product counts follow the release's switch, whatever the live Worker has.
+ */
+export function officialConfig(
+  community,
+  { bindings, compatibility_date, migration_tag },
+  analytics = false,
+) {
   const kinds = Map.groupBy(bindings, ({ type }) => type);
   const take = (type) => {
     const found = kinds.get(type) ?? [];
@@ -22,7 +33,9 @@ export function officialConfig(community, { bindings, compatibility_date, migrat
   };
   const limits = take('ratelimit');
   const objects = take('durable_object_namespace');
-  const vars = take('plain_text');
+  const vars = take('plain_text').filter(({ name }) => name !== flag);
+  for (const live of take('analytics_engine'))
+    assert.equal(live.name, dataset.binding, 'The live Worker has an unknown dataset');
   const secrets = names(take('secret_text'));
   assert.deepEqual(names(take('assets')), [community.assets.binding], 'Website files changed');
   assert.deepEqual([...kinds.keys()], [], 'The live Worker has bindings this tool does not know');
@@ -45,11 +58,26 @@ export function officialConfig(community, { bindings, compatibility_date, migrat
     ...shared,
     name: worker,
     workers_dev: false,
-    vars: Object.fromEntries(vars.map(({ name, text }) => [name, text])),
+    vars: {
+      ...Object.fromEntries(vars.map(({ name, text }) => [name, text])),
+      ...(analytics && { [flag]: 'watchsesh.com' }),
+    },
+    ...(analytics && { analytics_engine_datasets: [dataset] }),
     ratelimits: limits.map(({ name, namespace_id, simple }) => ({ name, namespace_id, simple })),
     // The classes match, so naming the applied migration makes Wrangler apply none.
     migrations: [{ tag: migration_tag }],
   };
+}
+
+/** Counts are on only when the release's own switch is, and its privacy page says so. */
+export function analyticsSwitch(settings, privacy) {
+  const enabled = settings !== null && JSON.parse(settings).enabled === true;
+  assert.equal(
+    privacy.includes('Counts on WatchSesh.com'),
+    enabled,
+    'The privacy page does not match the analytics switch',
+  );
+  return enabled;
 }
 
 async function liveSettings() {
@@ -82,7 +110,12 @@ if (import.meta.main) {
     readFileSync('wrangler.jsonc', 'utf8'),
   );
   assert.ok(!error, 'Unreadable wrangler.jsonc');
-  const config = officialConfig(community, await liveSettings());
+  const settings = 'scripts/hosted-analytics.json';
+  const analytics = analyticsSwitch(
+    existsSync(settings) ? readFileSync(settings, 'utf8') : null,
+    readFileSync('apps/web/dist/privacy.html', 'utf8'),
+  );
+  const config = officialConfig(community, await liveSettings(), analytics);
   writeFileSync('wrangler.official.json', JSON.stringify(config));
   const { version } = JSON.parse(readFileSync('apps/extension/package.json', 'utf8'));
   const commit = execFileSync('git', ['rev-parse', '--short=7', 'HEAD'], { encoding: 'utf8' });

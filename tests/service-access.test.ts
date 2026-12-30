@@ -156,3 +156,17 @@ test('the owner key length limits match the setup instructions', async () => {
     assert.equal(await adminMatches(key, key), length >= 32 && length <= 256);
   }
 });
+
+test('a grant remembers whether its room may be counted, and by default it may not', async () => {
+  const host = instance();
+  for (const [mark, answer] of [
+    [undefined, null],
+    [false, null],
+    [true, 'counted'],
+  ] as const) {
+    const grant = await host.issueRoomGrant(mark);
+    assert.ok('code' in grant);
+    assert.equal(await host.consumeRoomGrant(grant.code, grant.proof), answer);
+    assert.equal(await host.consumeRoomGrant(grant.code, grant.proof), 'J18');
+  }
+});

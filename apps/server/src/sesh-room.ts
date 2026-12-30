@@ -7,6 +7,7 @@ import {
   clearRoomKeepingRetirements,
 } from './call-retirement';
 import { Server, type Connection } from 'partyserver';
+import { analyticsOn, count, openForBucket } from './analytics';
 import { CallLiveness } from './call-liveness';
 import { sha256 } from './hash';
 import { ACCESS_CHANGED_PATH, accessControl, type AccessEnv } from './service-access';
@@ -90,6 +91,8 @@ const RECENT_CHAT = 'chat';
 const RECENT_CHAT_KEPT = 50;
 // When each call page last said it is still in the call (call-liveness.ts).
 const CALL_SEEN = 'call-seen';
+// Set on a room WatchSesh.com may count when it closes (analytics.ts).
+const COUNTED = 'counted';
 // How long a room trusts the call budget's last answer.
 const ALLOWANCE_TRUSTED_FOR = 60_000;
 // How long the last answer stands while the call budget can't be reached: long
@@ -646,9 +649,15 @@ export class SeshRoom extends Server<Env> {
     if (this.#room) return refuse('J10');
     if (!SERVICES[args.service].validMedia(args.mediaId)) return refuse('S03');
     const denied = await accessControl(this.env).consumeRoomGrant(this.name, args.proof);
-    if (denied) return refuse(denied);
+    const counted = denied === 'counted';
+    if (denied && !counted) return refuse(denied);
     const room = openRoom(this.name, { ...args, title: args.title ?? '' }, now);
-    await this.#store(room, args.password ? await protectSession(args.password) : null);
+    await this.#store(
+      room,
+      args.password ? await protectSession(args.password) : null,
+      counted ? { [COUNTED]: true } : {},
+    );
+    if (counted) count(this.env, 'room-created');
     await this.#planAlarm();
     await this.#checkAccess(true);
     connection.setState({ ...seat, lobbyName: cleanName(args.name) });
@@ -825,9 +834,12 @@ export class SeshRoom extends Server<Env> {
     const room = this.#room;
     if (room) await this.#reportCallUsage(room, Date.now());
     const retireAt = await nextRetirement(this.ctx.storage);
+    const counted =
+      analyticsOn(this.env) && (await this.ctx.storage.get(COUNTED).catch(() => undefined));
     // A failed durable deletion must leave the room available for a retry.
     // This also forgets which call sessions belonged to whom (call.ts).
     await clearRoomKeepingRetirements(this.ctx.storage);
+    if (room && counted) count(this.env, 'room-closed', openForBucket(Date.now() - room.createdAt));
     this.#room = null;
     this.#password = null;
     this.#callSince = null;

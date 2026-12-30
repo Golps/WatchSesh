@@ -31,6 +31,12 @@ function secondControl(command?: unknown) {
   });
 }
 
+// A self-hosted server has no analytics route at all.
+for (const site of [origin, other])
+  assert.equal(
+    (await fetch(new URL('/api/analytics/demo-chat', site), { method: 'POST' })).status,
+    404,
+  );
 const anonymous = await api('/api/instance');
 assert.deepEqual(await anonymous.json(), {
   app: 'WatchSesh',

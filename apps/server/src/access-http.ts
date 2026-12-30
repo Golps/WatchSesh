@@ -1,5 +1,6 @@
 import { communityAdminSchema, ERRORS, type ServicePolicy } from '@watchsesh/shared';
 import { accessControl, adminMatches, type AccessEnv } from './service-access';
+import { mayCount } from './analytics';
 import { communityCallsConfigured } from './community';
 
 const noStore = { 'Cache-Control': 'no-store' };
@@ -95,7 +96,7 @@ export async function accessEndpoint(request: Request, env: AccessEnv): Promise<
     return new Response('Invalid owner request', { status: 400, headers: noStore });
   const command = parsed.data;
   if (command.do === 'createRoom') {
-    const grant = await control.issueRoomGrant();
+    const grant = await control.issueRoomGrant(mayCount(request, env));
     if ('error' in grant) {
       if (grant.error === 'J19') return accessDenied();
       return Response.json(

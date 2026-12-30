@@ -32,7 +32,7 @@ export class FakeSocket {
 
 /** A real SeshRoom over in-memory storage, with a control plane the test scripts. */
 export async function roomWith(
-  inspect: { now: Inspect },
+  inspect: { now: Inspect; grant?: string | null },
   stored = new Map<string, unknown>(),
   env: Record<string, unknown> = {},
 ) {
@@ -82,7 +82,10 @@ export async function roomWith(
       './call': { CALL_PATH: 'call' },
       './service-access': {
         ACCESS_CHANGED_PATH: 'access-changed',
-        accessControl: () => ({ inspect: () => inspect.now() }),
+        accessControl: () => ({
+          inspect: () => inspect.now(),
+          consumeRoomGrant: async () => inspect.grant ?? null,
+        }),
       },
     },
   );
