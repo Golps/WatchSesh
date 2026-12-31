@@ -9,6 +9,7 @@
   import VolumeSlider from '../components/VolumeSlider.svelte';
   import LeaveDialog from '../components/LeaveDialog.svelte';
   import { hostOrigin } from '../storage/host';
+  import { fullRoomNotice } from '../utils/session-notices';
   import { noticeSounds } from '../storage/settings';
   import { theme, toggleTheme } from '../styles/theme.svelte';
   import { onBackdrop, openModal } from '../utils/dialog';
@@ -135,7 +136,7 @@
       {#if room && !reconnecting}
         <p class="capacity" role="status">
           {#if members.length >= playerLimit}
-            All {playerLimit} spots are taken. The link still opens the website chat.
+            {fullRoomNotice(hostOrigin(), playerLimit)}
           {:else}
             {members.length} of {playerLimit} viewing spots taken
           {/if}

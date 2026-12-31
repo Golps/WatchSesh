@@ -3,6 +3,14 @@ export type SessionPeople = {
   members: readonly string[];
 };
 
+/** The hosted site requires the extension. Independent sites also have a web lobby. */
+export function fullRoomNotice(origin: string, limit: number): string {
+  const full = `All ${limit} spots are taken.`;
+  return origin === 'https://watchsesh.com'
+    ? full + ' Friends can join when a spot opens.'
+    : full + ' The link still opens the website chat.';
+}
+
 /** Only changes to the people watching this room trigger a sound. */
 export function sessionNotice(
   before: SessionPeople | null,
