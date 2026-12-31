@@ -128,6 +128,7 @@ function joiningSession(
       if (this.open) this.events.opened();
       return io.opened();
     }
+    keepAlive() {}
     async syncClock() {}
     async send(op: string, args?: unknown) {
       this.sent.push({ op, args });
@@ -224,6 +225,130 @@ function joiningSession(
     },
   };
 }
+
+test('heartbeats share a stalled wake without delaying Leave behind another access check', async () => {
+  const started = deferred<void>();
+  const release = deferred<void>();
+  let checks = 0;
+  const h = joiningSession(
+    {},
+    {
+      '../utils/service-access': {
+        requireServiceAccess: async () => {
+          checks++;
+          started.resolve();
+          await release.promise;
+          throw new shared.WatchSeshError('N01');
+        },
+      },
+    },
+  );
+  h.restore({ code: h.room.code, memberId: 'viewer', token: 'old' }, 7);
+  const waking = h.session.resume();
+  await started.promise;
+  const pulses = Array.from({ length: 5 }, () => h.session.pulse());
+  const leaving = h.session.leave();
+  const afterLeave = h.session.resume();
+  release.resolve();
+  await Promise.all([waking, ...pulses].map((p) => assert.rejects(p, { code: 'N01' })));
+  await leaving;
+  await afterLeave;
+  assert.equal(checks, 1);
+  assert.equal(h.state.membership, null);
+  assert.equal(h.links.length, 0);
+});
+
+test('an old access check cannot end or connect the seat on a different host', async () => {
+  for (const refused of [true, false]) {
+    const started = deferred<void>();
+    const release = deferred<void>();
+    let revision = 0;
+    const h = joiningSession(
+      {},
+      {
+        '../storage/host': { hostRevision: () => revision },
+        '../utils/service-access': {
+          requireServiceAccess: async () => {
+            if (revision !== 0) return;
+            started.resolve();
+            await release.promise;
+            if (refused) throw new shared.WatchSeshError('J19');
+          },
+        },
+      },
+    );
+    h.restore({ code: h.room.code, memberId: 'viewer', token: 'old' }, 7);
+    const waking = h.session.resume();
+    await started.promise;
+    revision++;
+    const current = { code: 'AB234DEFGH', memberId: 'viewer', token: 'replacement' };
+    h.restore(current, 8);
+    const now = h.session.resume();
+    release.resolve();
+    await assert.rejects(waking, { code: 'E01' });
+    await now;
+    assert.equal(h.state.membership, current);
+    assert.deepEqual(
+      h.links.map((link) => link.code),
+      [current.code],
+    );
+  }
+});
+
+for (const code of ['J18', 'J19'] as const) {
+  test(`a confirmed ${code} ends the saved seat and permits a later fresh join`, async () => {
+    let checks = 0;
+    const h = joiningSession(
+      {},
+      {
+        '../utils/service-access': {
+          requireServiceAccess: async () => {
+            if (++checks === 1) throw new shared.WatchSeshError(code);
+          },
+        },
+      },
+    );
+    const seat = { code: h.room.code, memberId: 'viewer', token: 'old' };
+    h.restore(seat, 7);
+    await assert.rejects(h.session.restoredSeat(seat), { code });
+    assert.equal(h.state.membership, null);
+    assert.equal(h.state.ended, code);
+    assert.equal(h.state.link, 'off');
+    await h.session.pulse();
+    await h.session.pulse();
+    assert.equal(checks, 1);
+    assert.equal(h.links.length, 0);
+    await h.session.join(h.room.code, async () => 8);
+    assert.equal(h.state.link, 'live');
+    assert.equal(h.state.tabId, 8);
+  });
+}
+
+test('a gateway 503 during wake preserves the seat for the next heartbeat', async (t) => {
+  let checks = 0;
+  t.mock.method(globalThis, 'fetch', async () =>
+    ++checks === 1
+      ? new Response('<html>Service unavailable</html>', { status: 503 })
+      : Response.json({ mode: 'private', callsEnabled: true, allowed: true }),
+  );
+  const h = joiningSession(
+    {},
+    {
+      '../utils/service-access': loadRuntime(
+        new URL('../apps/extension/src/utils/service-access.ts', import.meta.url),
+        { '@watchsesh/shared': shared },
+      ),
+    },
+  );
+  const seat = { code: h.room.code, memberId: 'viewer', token: 'old' };
+  h.restore(seat, 7);
+  await assert.rejects(h.session.resume(), { code: 'S02' });
+  assert.equal(h.state.membership, seat);
+  assert.equal(h.state.link, 'reconnecting');
+  await h.session.pulse();
+  assert.equal(checks, 2);
+  assert.equal(h.links.length, 1);
+});
 
 for (const code of ['S02', 'N02', 'N05', 'J09'] as const) {
   test(`the player retries an ad clear only for a transient failure (${code})`, async (t) => {

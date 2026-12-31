@@ -126,6 +126,7 @@ export class Sesh {
   // A reopened socket has no seat until its token has been accepted again.
   #admitted: RoomLink | null = null;
   #queue: Promise<unknown> = Promise.resolve();
+  #resuming: { tail: Promise<unknown>; revision: number; result: Promise<void> } | null = null;
   #lobby: LobbyQueue = { tail: null };
   // Undefined means no wait has been loaded or reported yet. Null means clear.
   #wait: Wait | null | undefined;
@@ -161,7 +162,12 @@ export class Sesh {
 
   /** Picks up a sesh the service worker was in before it was suspended. */
   resume(): Promise<void> {
-    return this.#run(async () => {
+    // The alarm, the watch tab and the background timer can all wake at once.
+    // Share only adjacent attempts: an intervening Leave or Join must run first.
+    const revision = hostRevision();
+    if (this.#resuming?.tail === this.#queue && this.#resuming.revision === revision)
+      return this.#resuming.result;
+    const result: Promise<void> = this.#run(async () => {
       const { membership, room } = await readSesh();
       if (membership && !this.#link) {
         this.#controlSeq = room?.controlSeq ?? 0;
@@ -172,10 +178,23 @@ export class Sesh {
           if (this.#wait === undefined) this.#wait = saved;
         }
         await updateSesh((state) => ({ ...state, link: 'reconnecting' }));
-        await requireServiceAccess(true);
+        try {
+          await requireServiceAccess('resume');
+        } catch (error) {
+          if (revision !== hostRevision()) throw new WatchSeshError('E01');
+          // Match socket refusals. Offline and gateway failures keep the saved seat.
+          if (error instanceof WatchSeshError && (error.code === 'J18' || error.code === 'J19'))
+            await this.#end(error.code);
+          throw error;
+        }
+        if (revision !== hostRevision()) throw new WatchSeshError('E01');
         this.#link = this.#connect(membership.code, true);
       }
+    }).finally(() => {
+      if (this.#resuming?.result === result) this.#resuming = null;
     });
+    this.#resuming = { tail: this.#queue, revision, result };
+    return result;
   }
 
   /** A stored seat is only a claim until the room accepts it on this socket. */
@@ -221,7 +240,7 @@ export class Sesh {
       if ((await readSesh()).membership) throw new WatchSeshError('J03');
       // The access check explains a refusal the socket can't; it runs while the
       // socket connects rather than before it, since the room checks access too.
-      const access = requireServiceAccess(true);
+      const access = requireServiceAccess('join');
       access.catch(() => undefined);
       this.tab.reset();
       await updateSesh((state) => ({ ...state, tabId: null, notice: null }));
