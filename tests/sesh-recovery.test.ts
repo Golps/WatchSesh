@@ -840,6 +840,35 @@ test('an offline goodbye can outlast the normal idle timer without polling after
   assert.equal(h.state.membership, null);
 });
 
+test('an offline goodbye cannot rejoin the old host with a different host’s profile', async () => {
+  let revision = 0;
+  const h = joiningSession(
+    {},
+    {
+      '../storage/host': { hostRevision: () => revision },
+      '../storage/settings': {
+        savedName: { getValue: async () => (revision ? 'Second site' : 'First site') },
+        savedAvatar: { getValue: async () => null },
+        savedAvatarColor: { getValue: async () => null },
+        rememberWait: noop,
+      },
+    },
+  );
+  await h.session.join(h.room.code, async () => 7);
+  const link = h.links[0]!;
+  link.open = false;
+  const reconnect = deferred<shared.Outcome<null>>();
+  h.io.opened = () => reconnect.promise;
+  await h.session.leave();
+  const sent = link.sent.length;
+  revision++;
+  link.open = true;
+  reconnect.resolve({ ok: true, value: null });
+  await flush();
+  assert.deepEqual(link.sent.slice(sent), []);
+  assert.equal(link.closed, true);
+});
+
 test('a pending goodbye stops if the same seat has been reclaimed', async () => {
   const h = joiningSession();
   await h.session.join(h.room.code, async () => 7);

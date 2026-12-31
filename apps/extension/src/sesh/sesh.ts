@@ -290,6 +290,8 @@ export class Sesh {
       const until = Date.now() + RECONNECT_GRACE;
       while (!link.open && Date.now() < until) {
         const opened = await link.opened();
+        // Leaving unlocks pairing. Never rejoin the old site with the next site's profile.
+        if (revision !== hostRevision()) return;
         // Only an open timeout may recover. A terminal close resolves immediately;
         // retrying it would monopolize the event loop until the grace period ends.
         if (!opened.ok && opened.code !== 'N01') return;
@@ -299,14 +301,14 @@ export class Sesh {
         const current = (await readSesh().catch(() => null))?.membership;
         if (
           this.#link &&
-          revision === hostRevision() &&
           current?.code === membership.code &&
           current.memberId === membership.memberId
         )
           return;
       }
-      if (link.open) {
+      if (link.open && revision === hostRevision()) {
         const name = (await savedName.getValue()) ?? '';
+        if (revision !== hostRevision()) return;
         const back = await link.send('join', {
           code: membership.code,
           name,
