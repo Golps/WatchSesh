@@ -1080,7 +1080,7 @@
   background: var(--hover-fill);
 }
 .faq details[open]:not([data-expanded='false']) summary {
-  background: var(--tomato);
+  background: var(--tomato-deep);
   color: var(--on-tomato);
 }
 .faq-answer {

@@ -2629,6 +2629,11 @@ body:is([data-view='install'], [data-view='setup'][data-setup-mode='join'], [dat
     gap: 16px;
     font-size: 14px;
   }
+  .site-nav a {
+    white-space: normal;
+    text-align: center;
+    text-wrap: balance;
+  }
   .hero-cta {
     grid-template-columns: 76px minmax(0, 1fr);
     gap: 12px 20px;

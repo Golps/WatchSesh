@@ -34,6 +34,7 @@ import {
   guestGuide,
   guestSetupPath,
   hasRoom,
+  invitation,
 } from './guest-invite';
 
 initFaq(document.getElementById('faq'));
@@ -123,6 +124,7 @@ const input = (id: string) => element<HTMLInputElement>(id);
 let view: View = 'home';
 let mode: Mode = 'create';
 let issueRoom: IssueRoom | undefined;
+let lockOwner: (() => void) | undefined;
 let selectedVideo: { url: string; pos: number; playing: boolean } | undefined;
 // A narrow desktop window can still install the extension.
 const mobile =
@@ -213,11 +215,29 @@ const viewFocus: Record<View, string> = {
   host: 'host-title',
 };
 function show(next: View, focus = true): void {
+  // In-page navigation away from the dashboard doesn't trigger pagehide.
+  if (lockOwner && (next === 'room' || next === 'home' || (next === 'setup' && mode === 'join'))) {
+    lockOwner();
+    lockOwner = undefined;
+    issueRoom = undefined;
+    selectedVideo = undefined;
+    input('video-url').value = '';
+  }
+  if (next === 'room' || next === 'home') {
+    input('sesh-password').value = '';
+    concealPassword(input('sesh-password'));
+    input('invite-code').value = '';
+    if (!extensionGuests) input('hero-join-code').value = '';
+    chatOffer = null;
+  }
   if (view === 'room' && next !== 'room') {
     element<HTMLDialogElement>('manual-invite').close();
     input('manual-invite-link').value = '';
+    input('invite-link').value = '';
     input('chat-input').value = '';
-    element('messages').replaceChildren();
+    element('watch-link').removeAttribute('href');
+    for (const id of ['room-code', 'room-title', 'playback-status', 'members', 'messages'])
+      element(id).replaceChildren();
   }
   view = next;
   for (const id of [
@@ -723,8 +743,16 @@ function showEnded(code: ErrorCode): void {
 
 /* ---------- Enter / leave ---------- */
 
-async function enterRoom(code: string, name: string, create?: NewSesh): Promise<void> {
-  const requested = location.href;
+async function enterRoom(
+  code: string,
+  name: string,
+  create?: NewSesh,
+  password?: string,
+): Promise<void> {
+  // Admission callbacks can run before start() resolves. Never paint an old
+  // invite's title, members or chat into a tab that has already moved on.
+  let requested = create ? null : location.href;
+  const superseded = () => requested !== null && requested !== location.href;
   client?.close();
   snapshot = null;
   videoRoomToLeave = null;
@@ -736,8 +764,12 @@ async function enterRoom(code: string, name: string, create?: NewSesh): Promise<
   element('messages-empty').hidden = false;
   setConnection('connecting');
   const candidate = new RoomClient(code, name, {
-    room: renderRoom,
-    chat: addChat,
+    room: (room) => {
+      if (!superseded()) renderRoom(room);
+    },
+    chat: (line) => {
+      if (!superseded()) addChat(line);
+    },
     status: setConnection,
     ended: (reason) => {
       client = null;
@@ -747,19 +779,20 @@ async function enterRoom(code: string, name: string, create?: NewSesh): Promise<
   });
   client = candidate;
   try {
-    await candidate.start(create, input('sesh-password').value || undefined);
+    await candidate.start(create, password);
   } catch (error) {
     candidate.close();
     if (client === candidate) client = null;
     throw error;
   }
-  if (!create && requested !== location.href) {
+  if (superseded()) {
     candidate.close();
     client = null;
     snapshot = null;
     followCurrentInvite();
     return;
   }
+  requested = null;
   history.replaceState(null, '', `/join#room=${code}`);
   element('invite-panel').hidden = !create;
   show('room');
@@ -830,7 +863,7 @@ function setupPath(): string {
   if (view === 'install') {
     if (hostSetup()) return '/install#host';
     if (extensionGuests) return guestSetupPath();
-    const room = plainRoomCode(new URLSearchParams(location.hash.slice(1)).get('room') ?? '');
+    const room = invitation()?.code;
     return room ? '/install#room=' + room : '/install';
   }
   if (view === 'owner' || (view === 'setup' && mode === 'create')) return '/install#host';
@@ -1041,8 +1074,7 @@ function initInstallGuide(): void {
     element('install-status').textContent = '';
     element('setup-copy-result').textContent = '';
     if (guest) return guest.refresh();
-    const raw = new URLSearchParams(location.hash.slice(1)).get('room') ?? '';
-    const room = plainRoomCode(raw);
+    const room = invitation()?.code;
     titleStart.textContent = host ? 'Set up your first ' : guestTitle;
     title.querySelector('span')!.textContent = host ? 'room.' : 'watch.';
     document.title = host
@@ -1241,6 +1273,7 @@ element<HTMLFormElement>('room-form').addEventListener('submit', async (event) =
     if (media) {
       submit.textContent = 'Creating your room…';
       if (!issueRoom) return location.assign('/owner');
+      const hostOnly = input('host-only').checked;
       let grant: Awaited<ReturnType<IssueRoom>>;
       try {
         grant = await issueRoom();
@@ -1264,7 +1297,7 @@ element<HTMLFormElement>('room-form').addEventListener('submit', async (event) =
         title: '',
         pos: selected?.pos ?? 0,
         playing: selected?.playing ?? false,
-        control: input('host-only').checked ? 'host' : 'everyone',
+        control: hostOnly ? 'host' : 'everyone',
         proof: grant.proof,
         ...(password ? { password } : {}),
       });
@@ -1274,10 +1307,18 @@ element<HTMLFormElement>('room-form').addEventListener('submit', async (event) =
     // A code that didn't work has to be editable again.
     element('join-fields').hidden = mode === 'create';
     setFormError('');
-    if (toUserError(error, 'S01').code === 'J15') {
+    const reason = toUserError(error, 'S01').code;
+    if (reason === 'J15') {
       element('password-field').hidden = false;
+      input('sesh-password').value = '';
+      concealPassword(input('sesh-password'));
       input('sesh-password').focus();
-    } else submit.focus();
+    } else if (mode === 'join' && (reason === 'J01' || reason === 'J08')) {
+      input('invite-code').focus();
+    } else {
+      submit.disabled = false;
+      submit.focus();
+    }
     showError(element('form-error'), error, 'S01');
   } finally {
     submit.disabled = false;
@@ -1322,17 +1363,7 @@ async function connectVideo(): Promise<void> {
   try {
     const code = snapshot.code;
     const alreadyJoined = extension?.code === code;
-    const typedName = input('member-name').value.trim();
-    const answer = extensionCommand(
-      {
-        do: 'join',
-        code,
-        ...(input('sesh-password').value ? { password: input('sesh-password').value } : {}),
-        ...(typedName ? { name: typedName } : {}),
-        tab: 'new',
-      },
-      15000,
-    );
+    const answer = extensionCommand(joining.videoJoin(), 15000);
     connectingVideo = { code, roomControls: extension?.roomControls === true, answer };
     const result = await answer;
     if (!result.ok) throw new WatchSeshError(result.code);
@@ -1546,27 +1577,25 @@ function filterErrorCodesFromHash(): void {
 const expiredInvite =
   'This site no longer hosts rooms. Ask your friend for a new invite link from their own site.';
 function openInviteFromHash(): boolean {
+  if (!hasRoom()) return false;
   if (extensionGuests) {
-    if (!hasRoom()) return false;
     // An old root invitation pasted into an open home tab needs the same
     // install entry point as a fresh navigation. Reload without losing its hash.
     location.reload();
     return true;
   }
-  const room =
-    new URLSearchParams(location.hash.slice(1)).get('room') ??
-    new URL(location.href).searchParams.get('room');
-  if (!room) return false;
   if (__STATIC_SITE__) {
     history.replaceState(null, '', '/join');
     openSetup('join');
     setFormError(expiredInvite);
     return true;
   }
-  try {
-    void openInvite(roomCode(room.trim()));
-  } catch (error) {
-    notify(error instanceof Error ? error.message : 'Invalid invite.');
+  const invite = invitation();
+  if (invite) void openInvite(invite.code);
+  else {
+    // A malformed replacement must never submit the previous room or its password.
+    openSetup('join');
+    setFormError('Ask your host to send the full invite link again.', input('invite-code'));
   }
   return true;
 }
@@ -1602,7 +1631,7 @@ async function joinRoom(
   try {
     if (name && chatOffer && !chatOnly && !viaExtension) throw new WatchSeshError('E05');
     if (viaExtension) await joinInThisTab(code, name, password);
-    else if (name) await enterRoom(code, name);
+    else if (name) await enterRoom(code, name, undefined, password);
     else {
       openSetup('join', code);
       element('join-fields').hidden = true;
@@ -1645,14 +1674,18 @@ async function joinInThisTab(code: string, name?: string, password?: string): Pr
     notify('You’re already in this sesh. It’s playing in your connected video tab.');
   }
 }
-window.addEventListener('hashchange', () => {
+window.addEventListener('hashchange', (event) => {
   if (view === 'errors') return filterErrorCodesFromHash();
   if (guest && view === 'install' && location.pathname === '/' && !hasRoom()) {
     location.reload();
     return;
   }
   if (view === 'room' || view === 'loading' || view === 'install' || view === 'owner') return;
+  if (reviewInvite.open) reviewInvite.close();
   if (openInviteFromHash()) return;
+  // Removing the invitation entirely must also clear a hidden code and password.
+  if (view === 'setup' && mode === 'join' && hasRoom(new URL(event.oldURL, location.href)))
+    followCurrentInvite();
   const target = location.hash.slice(1);
   if (!['how', 'together', 'inside', 'faq', 'services'].includes(target)) return;
   if (view !== 'home') show('home', false);
@@ -1750,12 +1783,18 @@ if (/^\/host\/?$/.test(location.pathname)) {
     }
     history.replaceState(null, '', '/owner');
   }
-  void import('./owner').then(({ initOwner }) =>
-    initOwner((issue) => {
-      issueRoom = issue;
-      openSetup('create');
-      if (selectedVideo) input('video-url').value = selectedVideo.url;
-    }, !!selectedVideo),
+  void import('./owner').then(
+    ({ initOwner }) => {
+      lockOwner = initOwner((issue) => {
+        issueRoom = issue;
+        openSetup('create');
+        if (selectedVideo) input('video-url').value = selectedVideo.url;
+      }, !!selectedVideo);
+    },
+    () => {
+      element('owner-status').textContent =
+        'The dashboard couldn’t load. Check your connection and refresh to try again.';
+    },
   );
 } else if (location.pathname === '/errors' || location.pathname === '/errors/') {
   renderErrorCodes();

@@ -4,8 +4,24 @@ export type IssueRoom = () => Promise<{ code: string; proof: string }>;
 
 const byId = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 
+/** Only this server's update endpoint may receive the dashboard key. */
+export async function ownerUpdateAvailable(key: string): Promise<boolean> {
+  const response = await fetch('/api/admin/update', {
+    mode: 'same-origin',
+    redirect: 'error',
+    credentials: 'omit',
+    cache: 'no-store',
+    signal: AbortSignal.timeout(15000),
+    headers: { Authorization: 'Bearer ' + key },
+  });
+  return response.ok && (await response.json())?.available === true;
+}
+
 /** Credentials live only in this page, and requests cannot follow a redirect. */
-export function initOwner(start: (issueRoom: IssueRoom) => void, startOnUnlock: boolean): void {
+export function initOwner(
+  start: (issueRoom: IssueRoom) => void,
+  startOnUnlock: boolean,
+): () => void {
   const keyInput = byId<HTMLInputElement>('owner-key');
   const auth = byId<HTMLFormElement>('owner-auth');
   const create = byId<HTMLButtonElement>('owner-create');
@@ -84,14 +100,7 @@ export function initOwner(start: (issueRoom: IssueRoom) => void, startOnUnlock: 
   }
   /** A Railway site can fall behind WatchSesh.com. A failed check stays silent. */
   async function checkUpdate(current: () => boolean) {
-    const response = await fetch('/api/admin/update', {
-      credentials: 'omit',
-      cache: 'no-store',
-      signal: AbortSignal.timeout(15000),
-      headers: { Authorization: 'Bearer ' + key },
-    });
-    const { available } = await response.json();
-    if (!current() || available !== true || byId('owner-update')) return;
+    if (!(await ownerUpdateAvailable(key)) || !current() || byId('owner-update')) return;
     const notice = document.createElement('section');
     notice.id = 'owner-update';
     notice.className = 'card';
@@ -142,7 +151,7 @@ export function initOwner(start: (issueRoom: IssueRoom) => void, startOnUnlock: 
       controls.hidden = false;
       if (__RAILWAY__) void checkUpdate(current).catch(() => {});
       if (startOnUnlock && !create.disabled) start(issueRoom);
-      else create.focus();
+      else (create.disabled ? byId('lock-owner') : create).focus();
     });
   });
   byId('lock-owner').addEventListener('click', () => {
@@ -153,4 +162,5 @@ export function initOwner(start: (issueRoom: IssueRoom) => void, startOnUnlock: 
   // Enable the server-rendered form only after its native submit is intercepted.
   keyInput.disabled = false;
   auth.querySelector('button')!.disabled = false;
+  return lock;
 }

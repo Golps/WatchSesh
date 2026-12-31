@@ -5,16 +5,16 @@ import { addReveal, concealPassword } from './reveal';
 // running the very same community build keeps its website lobby.
 export const extensionGuests = !__STATIC_SITE__ && location.origin === 'https://watchsesh.com';
 
-export function hasRoom(): boolean {
+export function hasRoom(url: Pick<Location, 'hash' | 'search'> = location): boolean {
   return (
-    new URLSearchParams(location.hash.slice(1)).has('room') ||
-    new URLSearchParams(location.search).has('room')
+    new URLSearchParams(url.hash.slice(1)).has('room') ||
+    new URLSearchParams(url.search).has('room')
   );
 }
 
 // Never carry unrelated parameters, a foreign URL, or a password into setup.
 // Preserve an existing fragment verbatim, including on older root invitations.
-function invitation() {
+export function invitation() {
   const hash = new URLSearchParams(location.hash.slice(1));
   const codes = [...hash.getAll('room'), ...new URLSearchParams(location.search).getAll('room')];
   const raw = codes[0];
