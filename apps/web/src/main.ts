@@ -534,28 +534,11 @@ function renderRoom(next: RoomView): void {
     members.append(item);
   }
 
-  const holding = holdingPlayers(next);
   const waiting = next.members.length === 0 || next.timeline.hold;
   const playing = !waiting && next.timeline.rate === 1;
   const dial = element('playback-dial');
   dial.className = `dial ${waiting ? 'is-waiting' : playing ? 'is-playing' : 'is-paused'}`;
   element('playback-label').textContent = waiting ? 'Waiting' : playing ? 'Playing' : 'Paused';
-  // A running snapshot alone cannot distinguish a press from an automatic restart.
-  const who = playing ? null : memberName(next.timeline.by, next);
-  const status = element('playback-status');
-  if (!next.members.length)
-    status.textContent = chatOnly
-      ? 'The movie hasn’t started yet.'
-      : `Nobody is watching on ${SERVICES[next.service].name} yet. Connect your video to start.`;
-  else if (holding.length > 2)
-    status.textContent = `Waiting for ${holding.length} people to catch up.`;
-  else if (holding.length)
-    status.textContent = `Waiting for ${holding.map(describeWait).join(' and ')}.`;
-  else if (waiting) status.textContent = 'Syncing playback…';
-  else if (chatOnly) {
-    status.textContent = who ? `Paused by ${who}.` : SERVICES[next.service].name;
-  } else if (who) status.textContent = `Paused by ${who}. Watch in your video tab.`;
-  else status.textContent = 'Watch in your video tab.';
   const toggle = document.querySelector<HTMLButtonElement>('[data-control="toggle"]')!;
   const canPause = togglePress(next) === 'pause';
   toggle.classList.toggle('is-playing', canPause);
@@ -631,41 +614,72 @@ function updateComposer(): void {
   input('chat-input').disabled = offline;
   element('chat-form').querySelector('button')!.disabled = offline || !!sendingChat;
 }
+function playbackDetail(room: RoomView, connected: boolean): string {
+  const service = SERVICES[room.service].name;
+  if (!room.members.length)
+    return mobile && !extension
+      ? 'The movie hasn’t started yet.'
+      : `Nobody is watching on ${service} yet. Connect your video to start.`;
+  const holding = holdingPlayers(room);
+  if (holding.length > 2) return `Waiting for ${holding.length} people to catch up.`;
+  if (holding.length) return `Waiting for ${holding.map(describeWait).join(' and ')}.`;
+  if (room.timeline.hold) return 'Syncing playback…';
+  // A running snapshot alone cannot distinguish a press from an automatic restart.
+  const who = room.timeline.rate === 1 ? null : memberName(room.timeline.by, room);
+  if (!connected) return who ? `Paused by ${who}.` : service;
+  return who ? `Paused by ${who}. Watch in your video tab.` : 'Watch in your video tab.';
+}
 function updateExtensionUI(): void {
   const service = snapshot ? SERVICES[snapshot.service].name : 'video';
-  const connected = !!snapshot && extension?.code === snapshot.code && extension.link === 'live';
+  const sameRoom = !!snapshot && extension?.code === snapshot.code;
+  const otherRoom = !!snapshot && !!extension?.code && !sameRoom;
+  const connected = sameRoom && extension?.link === 'live';
+  const reconnecting = sameRoom && extension?.link === 'reconnecting';
+  if (snapshot) {
+    const status = element('playback-status');
+    const text = playbackDetail(snapshot, connected);
+    // Polling the extension must not repeatedly announce an unchanged status.
+    if (status.textContent !== text) status.textContent = text;
+  }
   const panel = element('connect-panel');
   panel.dataset['state'] = connected ? 'connected' : extension ? 'found' : 'missing';
-  element('extension-heading').textContent = connected
-    ? `Your ${service} tab is connected`
-    : extension?.link === 'reconnecting'
-      ? `Reconnecting your ${service} tab…`
-      : extension
-        ? `Extension found — connect ${service}`
-        : extensionChecked
-          ? 'You’re in the lobby'
-          : 'Checking for the extension…';
+  const heading = element('extension-heading');
   const detail = element('extension-detail');
-  if (connected && extension?.notice) showError(detail, extension.notice, 'S01');
-  else
-    detail.textContent = connected
-      ? 'If playback doesn’t start, press play once in your video tab. Room control settings apply to everyone.'
-      : extension?.link === 'reconnecting'
-        ? 'Your player is reconnecting. Controls return when it’s connected.'
-        : extension
-          ? `Open ${service} from here to connect this browser to the room.`
-          : 'Chat works here. To sync your video, open WatchSesh in your desktop browser toolbar and connect to this server. If you need the extension, get it below.';
-  element('connect-video').textContent = connected
-    ? `Return to ${service} ↗`
-    : extension
-      ? `Open ${service} & connect ↗`
-      : 'Get the extension ↗';
+  const connect = element('connect-video');
+  connect.hidden = otherRoom;
   const hostOnly = snapshot?.control === 'host';
   const hint = element('controls-hint');
-  if (mobile && !extension) {
-    element('extension-heading').textContent = 'You’re in the chat';
+  if (connected) {
+    heading.textContent = `Your ${service} tab is connected`;
+    if (extension?.notice) showError(detail, extension.notice, 'S01');
+    else
+      detail.textContent =
+        'If playback doesn’t start, press play once in your video tab. Room control settings apply to everyone.';
+    connect.textContent = `Return to ${service} ↗`;
+  } else if (extension) {
+    if (reconnecting) {
+      heading.textContent = `Reconnecting your ${service} tab…`;
+      detail.textContent = 'Your player is reconnecting. Controls return when it’s connected.';
+    } else if (otherRoom) {
+      heading.textContent = 'Your extension is in another room';
+      detail.textContent =
+        'You can chat here. To watch here too, leave the other room in the extension first.';
+    } else {
+      heading.textContent = `Extension found — connect ${service}`;
+      detail.textContent = `Open ${service} from here to connect this browser to the room.`;
+    }
+    connect.textContent = `Open ${service} & connect ↗`;
+  } else if (mobile) {
+    heading.textContent = 'You’re in the chat';
     detail.textContent = 'To watch in sync, open this invite on a computer with WatchSesh.';
-    element('connect-video').textContent = 'Desktop setup ↗';
+    connect.textContent = 'Desktop setup ↗';
+  } else {
+    heading.textContent = extensionChecked ? 'You’re in the lobby' : 'Checking for the extension…';
+    detail.textContent =
+      'Chat works here. To sync your video, open WatchSesh in your desktop browser toolbar and connect to this server. If you need the extension, get it below.';
+    connect.textContent = 'Get the extension ↗';
+  }
+  if (mobile && !extension) {
     hint.textContent = 'Playback controls are available on a connected computer.';
   } else if (!connected) hint.textContent = 'Controls work once your video tab is connected.';
   else if (!extension?.roomControls)
@@ -1680,7 +1694,18 @@ window.addEventListener('hashchange', (event) => {
     location.reload();
     return;
   }
-  if (view === 'room' || view === 'loading' || view === 'install' || view === 'owner') return;
+  if (view === 'room') {
+    // The open chat and its draft still belong to this room, even after an
+    // invitation for another room is pasted into the same tab.
+    if (snapshot && hasRoom() && location.href !== inviteUrl(snapshot.code)) {
+      const same = invitation()?.code === snapshot.code;
+      history.replaceState(null, '', inviteUrl(snapshot.code));
+      if (!same)
+        notify('You’re still in the same chat. Leave this room before opening another invite.');
+    }
+    return;
+  }
+  if (view === 'loading' || view === 'install' || view === 'owner') return;
   if (reviewInvite.open) reviewInvite.close();
   if (openInviteFromHash()) return;
   // Removing the invitation entirely must also clear a hidden code and password.

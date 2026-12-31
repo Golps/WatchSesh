@@ -300,6 +300,14 @@ test('an owner creates a room and a guest joins with its code and chats', async 
     await expect(page.getByText('One message', { exact: true })).toHaveCount(1);
     await expect(friend.locator('.chat-note')).toContainText('last 50 messages');
     await friend.locator('#chat-input').fill('Private draft');
+    // Opening a second invitation in this tab must not relabel the active chat.
+    await friend.evaluate((current) => {
+      location.hash = 'room=' + (current === 'ABC234DEFG' ? 'ABC234DEFH' : 'ABC234DEFG');
+    }, code);
+    await expect(friend.locator('#notice')).toContainText('Leave this room');
+    expect(friend.url() === invite.href).toBe(true);
+    await expect(friend.locator('#chat-input')).toHaveValue('Private draft');
+    await expect(friend.locator('#messages')).toContainText('Next draft');
     await friend.locator('#leave').click();
     await expect(friend.locator('#chat-input')).toHaveValue('');
     await expect(friend.locator('#messages')).toBeEmpty();
@@ -1173,12 +1181,14 @@ test('host-only lobby controls follow the paired video tab and handle a change o
       if (document.body.dataset['view'] !== 'room') return;
       const { command, id } = event.data;
       const code = new URLSearchParams(location.hash.slice(1)).get('room');
+      const role = data['role'];
       const status = {
-        code,
+        code: role === 'elsewhere' ? 'ABC234DEFH' : code,
         version: 'test',
-        link: 'live',
+        link: role === 'elsewhere' || role === 'reconnecting' ? 'reconnecting' : 'live',
         roomControls: true,
-        ...(data['role'] !== 'legacy' && { isHost: data['role'] === 'host' }),
+        ...(role !== 'legacy' && { isHost: role === 'host' }),
+        ...(role === 'free' && { code: null, link: 'off' }),
       };
       if (command.do === 'remote') data['role'] = 'guest';
       const answer = command.do === 'remote' ? { ok: false, code: 'J12' } : { ok: true, status };
@@ -1205,6 +1215,18 @@ test('host-only lobby controls follow the paired video tab and handle a change o
   // Older paired extensions still support room-scoped commands.
   await refresh('legacy');
   await expect(toggle).toBeEnabled();
+  await expect(page.locator('#playback-status')).toContainText('your video tab');
+  await refresh('reconnecting');
+  await expect(page.locator('#extension-heading')).toContainText('Reconnecting your YouTube tab');
+  await expect(page.locator('#playback-status')).not.toContainText('your video tab');
+  await refresh('elsewhere');
+  await expect(page.locator('#extension-heading')).toContainText('in another room');
+  await expect(page.locator('#extension-detail')).toContainText('leave the other room');
+  await expect(page.locator('#connect-video')).toBeHidden();
+  await refresh('free');
+  await expect(page.locator('#connect-video')).toBeVisible();
+  await expect(page.locator('#connect-video')).toBeEnabled();
+  await expect(page.locator('#connect-video')).toContainText('Open YouTube & connect');
 });
 
 async function leaveVideo(
@@ -1473,5 +1495,5 @@ test('the lobby distinguishes automatic restarts from play presses', async ({ pa
   publish(viewOf(room, 3, at + 2));
   await expect(page.locator('#messages')).toContainText('Playback resumed');
   await expect(page.locator('#messages')).not.toContainText('Sam pressed play');
-  await expect(status).toHaveText('Watch in your video tab.');
+  await expect(status).toHaveText('YouTube');
 });
