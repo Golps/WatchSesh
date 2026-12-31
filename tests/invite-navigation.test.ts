@@ -65,7 +65,7 @@ type Tab = {
 };
 type TabUpdate = { active?: boolean; url?: string };
 type SiteMessage = { data: SiteCommand; sender: { id: string; url: string; tab: { id: number } } };
-type PopupMessage = { data: { code: string; tabId: number } };
+type PopupMessage = { data: { origin: string; code: string; tabId: number; password?: string } };
 type TabControl = new (
   onClose: () => void,
   onLoad: () => Promise<void>,
@@ -116,12 +116,15 @@ function harness(
   const focused: number[] = [];
   const reloaded: number[] = [];
   const navigated: [number, string][] = [];
+  let revision = 0;
+  let switchOnRead = false;
   const browser = {
     tabs: {
       onRemoved: { addListener: noop },
       onReplaced: { addListener: noop },
       onUpdated: { addListener: noop },
       async get(id: number) {
+        if (switchOnRead) revision++;
         const tab = tabs.get(id);
         return tab && { ...tab };
       },
@@ -193,7 +196,7 @@ function harness(
       },
     },
     '../storage/host': {
-      hostRevision: () => 0,
+      hostRevision: () => revision,
       loadHost: async () => ({ origin: new URL(siteUrl).origin }),
       onHostChange: noop,
     },
@@ -208,7 +211,11 @@ function harness(
   return {
     focused,
     reloaded,
-    popup: () => popup({ data: { code, tabId: watchTab } }),
+    popup: (origin = new URL(siteUrl).origin) =>
+      popup({ data: { origin, code, tabId: watchTab, password: 'fixture' } }),
+    switchDuringTabRead() {
+      switchOnRead = true;
+    },
     navigated,
     get tabId() {
       return state.tabId;
@@ -222,6 +229,19 @@ function harness(
     },
   };
 }
+
+test('a popup from a previous pairing cannot join on the new site', async (t) => {
+  const h = harness(t, { url: movie }, false);
+  await assert.rejects(h.popup('https://other.test'), { code: 'E01' });
+  assert.equal(h.tabId, null);
+});
+
+test('changing pairing while reading the active tab cancels the popup join', async (t) => {
+  const h = harness(t, { url: movie }, false);
+  h.switchDuringTabRead();
+  await assert.rejects(h.popup(), { code: 'E01' });
+  assert.equal(h.tabId, null);
+});
 
 for (const service of Object.keys(destinations) as ServiceId[]) {
   const destination = destinations[service];

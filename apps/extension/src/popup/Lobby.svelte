@@ -32,6 +32,7 @@
 
   type Props = { tab: ActiveTab; name: string | null; rejoin: Rejoin | null; onSwitchHost: (link: string) => void };
   const { tab, name: saved, rejoin, onSwitchHost }: Props = $props();
+  const origin = hostOrigin();
 
   let password = $state('');
   let invite = $state('');
@@ -53,7 +54,7 @@
   onMount(() => { if (!rejoinButton) inviteField?.focus(); });
 
   const parsedLink = $derived(pairingUrl(invite, __PAIR_LOOPBACK__));
-  const otherHost = $derived(parsedLink && parsedLink.origin !== hostOrigin());
+  const otherHost = $derived(parsedLink && parsedLink.origin !== origin);
   const code = $derived(otherHost || (/[/:?#]/.test(invite) && !parsedLink) ? null : readSeshCode(invite));
   const problem = $derived(
     !tried || otherHost ? null
@@ -85,14 +86,14 @@
     tried = true;
     if (!code || !name.trim() || busy) return;
     void act('join', () =>
-      sendMessage('popup:join', { code, tabId: tab.id, ...(password ? { password } : {}), ...newName }),
+      sendMessage('popup:join', { origin, code, tabId: tab.id, ...(password ? { password } : {}), ...newName }),
     );
   }
 
   function editInvite(event: Event & { currentTarget: HTMLInputElement }): void {
     const input = event.currentTarget.value;
     const url = pairingUrl(input, __PAIR_LOOPBACK__);
-    invite = url?.origin === hostOrigin() ? readSeshCode(input) ?? input : input;
+    invite = url?.origin === origin ? readSeshCode(input) ?? input : input;
     password = '';
     failed = null;
     tried = false;
@@ -130,7 +131,7 @@
         class="button raised tomato"
         bind:this={rejoinButton}
         disabled={busy !== null}
-        onclick={() => act('rejoin', () => sendMessage('popup:join', { code: rejoin.code, tabId: tab.id }))}
+        onclick={() => act('rejoin', () => sendMessage('popup:join', { origin, code: rejoin.code, tabId: tab.id }))}
       >
         {#if busy === 'rejoin'}
           <LoaderCircle class="spin" size={16} strokeWidth={2} aria-hidden="true" /> Rejoining…

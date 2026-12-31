@@ -268,28 +268,31 @@ test('installed extension preserves join errors across the background boundary',
   try {
     const page = await context.newPage();
     await page.goto(`chrome-extension://${id}/popup.html`);
-    const result = await page.evaluate(async () => {
-      const api = (
-        globalThis as unknown as {
-          chrome: {
-            storage: { local: { set(data: Record<string, unknown>): Promise<void> } };
-            tabs: { query(data: Record<string, unknown>): Promise<{ id: number }[]> };
-            runtime: {
-              sendMessage(
-                data: unknown,
-              ): Promise<{ err?: { code?: string; message?: string }; res?: unknown }>;
+    const join = (origin: string) =>
+      page.evaluate(async (origin) => {
+        const api = (
+          globalThis as unknown as {
+            chrome: {
+              storage: { local: { set(data: Record<string, unknown>): Promise<void> } };
+              tabs: { query(data: Record<string, unknown>): Promise<{ id: number }[]> };
+              runtime: {
+                sendMessage(
+                  data: unknown,
+                ): Promise<{ err?: { code?: string; message?: string }; res?: unknown }>;
+              };
             };
-          };
-        }
-      ).chrome;
-      const tabs = await api.tabs.query({ active: true });
-      return api.runtime.sendMessage({
-        id: 1,
-        type: 'popup:join',
-        timestamp: Date.now(),
-        data: { code: 'QA234DEFGH', name: 'Test viewer', tabId: tabs[0]!.id },
-      });
-    });
+          }
+        ).chrome;
+        const tabs = await api.tabs.query({ active: true });
+        return api.runtime.sendMessage({
+          id: 1,
+          type: 'popup:join',
+          timestamp: Date.now(),
+          data: { origin, code: 'QA234DEFGH', name: 'Test viewer', tabId: tabs[0]!.id },
+        });
+      }, origin);
+    expect((await join('https://other.test')).err).toMatchObject({ code: 'E01' });
+    const result = await join(fixtureOrigin());
     expect(
       result.err,
       'A nonexistent room must return a catalogued error, never an uncaught exception',
@@ -484,7 +487,7 @@ test('three installed viewers create, join, seek and recover from an ad', async 
     const hostAd = viewers[0]!.video.locator('#movie_player');
     await hostAd.evaluate((el) => el.classList.add('ad-showing'));
     await expect.poll(async () => (await room(0))?.members[0]?.wait).toBe('ad');
-    await send(1, 'popup:join', { code, name: 'Viewer 2' });
+    await send(1, 'popup:join', { origin: fixtureOrigin(), code, name: 'Viewer 2' });
     await expect.poll(async () => (await room(1))?.timeline.hold).toBe(true);
     await expect
       .poll(() => viewers[1]!.video.locator('video').evaluate((v: HTMLVideoElement) => v.paused))
@@ -725,7 +728,7 @@ test('three installed viewers create, join, seek and recover from an ad', async 
     await expect.poll(async () => (await room(0))?.timeline.hold, { timeout: 15000 }).toBe(true);
     // A guest rejoining over the delayed connection must inherit this hold.
     // Their arrival cannot release the other viewer's outstanding media request.
-    await send(2, 'popup:join', { code, name: 'Viewer 3' });
+    await send(2, 'popup:join', { origin: fixtureOrigin(), code, name: 'Viewer 3' });
     await expect.poll(async () => (await room(0))?.members.length).toBe(3);
     await expect.poll(async () => (await room(2))?.timeline.hold).toBe(true);
     await expect
