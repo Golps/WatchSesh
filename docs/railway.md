@@ -106,7 +106,7 @@ New installations and sites with automatic updates follow the `stable` tag. Afte
 
 ## Anonymous counts on WatchSesh.com
 
-`scripts/hosted-analytics.json` holds the only switch for the [counts described in PRIVACY.md](../PRIVACY.md#counts-on-watchseshcom), and it is off. It affects only the official website build and upload. The public `wrangler.jsonc`, the Cloudflare helper and the Railway build have no setting for it.
+`scripts/hosted-analytics.json` holds the only switch for the [counts described in PRIVACY.md](../PRIVACY.md#counts-on-watchseshcom). It affects only the official website build and upload. The public `wrangler.jsonc`, the Cloudflare helper and the Railway build have no setting for it.
 
 - **Turn on:** review the disclosure and the tests, set `enabled` to `true` on main, and release that commit as usual. The upload then adds the `HOSTED_ANALYTICS` variable and the `PRODUCT_ANALYTICS` dataset to the new version, and the website build adds its privacy section. The upload stops if the privacy page and the switch disagree. The server code must already be released.
 - **Turn off:** set `enabled` to `false` and release again, or return to the previous version. Stored counts expire after three months.

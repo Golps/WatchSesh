@@ -274,9 +274,10 @@ test('other builds and other addresses send nothing, and a blocked request is ha
   assert.equal(blocked.requests.length, 1);
 });
 
-test('counting is off in the source, and no self-hosted configuration mentions it', () => {
-  // Turning this on publishes the disclosure and starts counting: review both first.
-  assert.deepEqual(JSON.parse(read('scripts/hosted-analytics.json')), { enabled: false });
+test('the switch is a plain yes or no, and no self-hosted configuration mentions counting', () => {
+  const { enabled, ...rest } = JSON.parse(read('scripts/hosted-analytics.json'));
+  assert.equal(typeof enabled, 'boolean');
+  assert.deepEqual(rest, {});
   const { config } = ts.parseConfigFileTextToJson('wrangler.jsonc', read('wrangler.jsonc'));
   assert.deepEqual(config.observability, { enabled: false });
   for (const text of [

@@ -36,7 +36,7 @@ The published software sends no visitor analytics or playback diagnostics to the
 
 ## Counts on WatchSesh.com
 
-This section is about the official WatchSesh.com site only. Its [privacy page](https://watchsesh.com/privacy) shows the same section whenever counting is on. The published source has it switched off.
+This section is about the official WatchSesh.com site only. Its [privacy page](https://watchsesh.com/privacy) shows the same section whenever counting is on. A separate switch limits it to the official build.
 
 **We can’t read anything in your extension.** It sends us no counts, and it shares your room only with the site that hosts it. If that is WatchSesh.com, our server handles your chat and playback to run the room, as described above. None of it goes into these counts. Sites that other people host, on Railway, Cloudflare or anywhere else, send us no counts either.
 
