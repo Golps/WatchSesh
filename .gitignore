@@ -45,4 +45,5 @@ apps/web/public/downloads/
 
 # Local service controls and credentials
 /.private/
+/wrangler.official.json
 **/.dev.vars*
