@@ -48,6 +48,25 @@ const box = async (target: Locator): Promise<Box> => {
   return found!;
 };
 
+async function expectDockedChat(page: Page) {
+  const viewport = page.viewportSize()!;
+  // Fullscreen can already be off while the parent is still moving the iframe.
+  // A stable button inside the frame need not be stable on the watch page yet.
+  await expect
+    .poll(() =>
+      page.locator(CHAT_FRAME).evaluate((frame) => {
+        const { top, right, height } = frame.getBoundingClientRect();
+        return [
+          Math.round(top),
+          Math.round(right),
+          Math.round(height),
+          frame.getAnimations().length,
+        ];
+      }),
+    )
+    .toEqual([0, viewport.width, viewport.height, 0]);
+}
+
 const overlaps = (a: Box, b: Box): boolean =>
   a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
 
@@ -428,15 +447,8 @@ for (const player of PLAYERS) {
               timeout: 40_000,
             });
             await expect(chatButton(page, player, /Watch together|Show chat/)).toHaveCount(0);
-            const frame = page.locator(CHAT_FRAME);
-            const viewport = page.viewportSize()!;
-            await expect
-              .poll(async () => {
-                const panel = await box(frame);
-                return [Math.round(panel.x + panel.width), Math.round(panel.height)];
-              })
-              .toEqual([viewport.width, viewport.height]);
-            const panel = await box(frame);
+            await expectDockedChat(page);
+            const panel = await box(page.locator(CHAT_FRAME));
             expect(overlaps(panel, await box(playerBox)), 'the chat covers the player').toBe(false);
             expect(overlaps(panel, await box(controls)), 'the chat covers the controls').toBe(
               false,
@@ -701,7 +713,9 @@ for (const player of PLAYERS) {
             });
           }
           await test.step('hidden, the chat comes back through the same button', async () => {
+            await expectDockedChat(page);
             await page.frameLocator(CHAT_FRAME).getByRole('button', { name: 'Hide chat' }).click();
+            await expect(page.locator(CHAT_FRAME)).toHaveCSS('pointer-events', 'none');
             await behavesLikeANativeButton(page, player, /^Show chat/);
           });
 
