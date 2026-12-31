@@ -349,6 +349,9 @@ export function createPlayerChatButton(slot: () => PlayerControlSlot | null) {
       visibility?.refresh();
       return true;
     },
+    get button() {
+      return button;
+    },
     /** Changes whenever the button would need placing again. */
     layoutKey(): string {
       visibility?.refresh();

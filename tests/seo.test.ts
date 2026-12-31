@@ -144,10 +144,10 @@ test('the public hosting page never links to a speculative template or offers br
     if (source) assert.ok(result.includes('href="' + source + '"'));
     assert.match(page, /id="guest-join"[^>]*href="\/join"/);
     assert.match(page, /id="guest-install"[^>]*href="\/install"/);
-    assert.match(
-      page,
-      /id="host-description">You’ll need a Railway account for this preview\.<\/p>/,
-    );
+    assert.match(page, /id="host-description">[^<]*Railway account[^<]*reuse[^<]*Free plan limits/);
+    const help = page.match(/id="owner-key-help">([\s\S]*?)<\/p>/)?.[1] ?? '';
+    assert.match(help, /dashboard password/);
+    assert.doesNotMatch(help, /Railway|SERVICE_ADMIN_KEY/);
     assert.match(page, /On Cloudflare, the key/);
     assert.doesNotMatch(page, /older-versions\.txt|errors-older|older extensions/i);
     assert.doesNotMatch(
@@ -186,6 +186,10 @@ test('the built Railway variant is a host, with both entry points and no provisi
   const built = await transform(markup, { path: '/index.html', filename: 'index.html' });
   assert.ok(typeof built === 'string');
   assert.match(built, /This site runs in its host’s Railway account/);
+  const help = built.match(/id="owner-key-help">([\s\S]*?)<\/p>/)?.[1] ?? '';
+  assert.match(help, /SERVICE_ADMIN_KEY/);
+  assert.match(help, /WatchSesh → Variables on Railway/);
+  assert.doesNotMatch(help, /dashboard password/);
   assert.match(built, /Demo messages stay in this tab/);
   assert.doesNotMatch(
     built,

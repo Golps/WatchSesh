@@ -12,6 +12,9 @@ export function createYouTubePageAction(owner: () => Element | null) {
   };
   return {
     dispose: remove,
+    get button() {
+      return button;
+    },
     layoutKey: () => (button?.isConnected ? 'attached' : 'missing'),
     render(layout: ChatLayout, next: PageActionState) {
       state = next;

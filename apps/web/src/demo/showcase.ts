@@ -56,6 +56,7 @@ export async function startShowcase(
   let lineId = 0;
   let started = false;
   let frozen = false;
+  let pauseVersion = 0;
   let left = false;
   let visible = false;
   let running = false;
@@ -412,6 +413,7 @@ export async function startShowcase(
     }
   }
   function pauseDemo(paused: boolean): void {
+    if (paused) ++pauseVersion;
     frozen = paused;
     find('.demo-motion span').textContent = paused ? 'Resume demo' : 'Pause demo';
     motion.classList.toggle('is-frozen', paused);
@@ -428,6 +430,7 @@ export async function startShowcase(
     left = false;
     restart.disabled = true;
     pauseDemo(true);
+    const restartPause = pauseVersion;
     try {
       await reset();
       if (started && !closed) await playback.seek(0);
@@ -439,7 +442,8 @@ export async function startShowcase(
       place();
       align();
       paintClock();
-      pauseDemo(false);
+      // A newer pause, including reduced motion enabled during the seek, wins.
+      if (pauseVersion === restartPause) pauseDemo(false);
     } catch {
       unavailable();
     } finally {
@@ -576,7 +580,10 @@ export async function startShowcase(
     observer.observe(stage);
   });
   calm.addEventListener('change', () => {
-    if (!closed && calm.matches && started && tap.hidden) pauseDemo(true);
+    if (closed || !calm.matches || !tap.hidden) return;
+    // While the film downloads, keep chat usable and require a gesture to start.
+    if (started) pauseDemo(true);
+    else needsTap();
   });
   if (calm.matches) {
     restart.hidden = false;

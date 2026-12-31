@@ -16,15 +16,15 @@ export type ChatLayout =
   // chat button in the player takes over.
   | { kind: 'panel'; closing: boolean; minWidth?: number }
   // Chat is hidden: the page shows the chat button in the player's controls.
-  | { kind: 'launcher'; unread?: number }
+  | { kind: 'launcher'; unread?: number; restoreFocus?: boolean }
   | { kind: 'toast'; width: number; height: number }
   // Off the watch page in a sesh: a way back to the show, placed by the page itself.
   | { kind: 'away'; width: number; height: number; unread?: number }
   // The browser won't start the video until the viewer clicks it: a hint over
   // the video that lets clicks through to it.
-  | { kind: 'hint'; width: number; height: number }
+  | { kind: 'hint'; width: number; height: number; restoreFocus?: boolean }
   // Not in a sesh: the page shows the chat button that starts one.
-  | { kind: 'start' };
+  | { kind: 'start'; restoreFocus?: boolean };
 
 export interface PagePlacement {
   /** This tab is the one the sesh plays in; the chat shows only there. */

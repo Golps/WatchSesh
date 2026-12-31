@@ -229,6 +229,17 @@
   // The panel stays on screen while it closes, so the watch page can fade
   // the frame out before the chat button in the player takes over.
   let panelShown = $state(false);
+  // Return keyboard focus once, when the launcher replaces the closing panel.
+  let keyboardClose = false;
+  function closePanel(event: MouseEvent): void {
+    keyboardClose = event.detail === 0;
+    if (session) setOpen(false);
+    else {
+      focusComposer = false;
+      startPhase = 'idle';
+      startError = null;
+    }
+  }
   // Likewise the toast stays measured until it has faded away.
   let toastShown = $state(false);
   $effect(() => {
@@ -245,16 +256,18 @@
   });
 
   $effect(() => {
-    if (session && panelShown) postLayout({ kind: 'panel', closing: !open });
-    else if (session && away)
+    if (session && panelShown) return postLayout({ kind: 'panel', closing: !open });
+    const restoreFocus = keyboardClose;
+    keyboardClose = false;
+    if (session && away)
       postLayout({ kind: 'away', unread, width: compactWidth, height: compactHeight });
     else if (session && playRefused)
-      postLayout({ kind: 'hint', width: compactWidth, height: compactHeight });
-    else if (session) postLayout({ kind: 'launcher', unread });
+      postLayout({ kind: 'hint', width: compactWidth, height: compactHeight, restoreFocus });
+    else if (session) postLayout({ kind: 'launcher', unread, restoreFocus });
     else if (toastShown) postLayout({ kind: 'toast', width: compactWidth, height: compactHeight });
     else if (showStart) {
       if (startPhase !== 'idle') postLayout({ kind: 'panel', closing: false, minWidth: 332 });
-      else postLayout({ kind: 'start' });
+      else postLayout({ kind: 'start', restoreFocus });
     } else postLayout({ kind: 'hidden' });
   });
 
@@ -457,7 +470,7 @@
         onkeydown={(event) => { if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') { event.preventDefault(); postGesture({ kind: 'resize', dx: event.key === 'ArrowLeft' ? -20 : 20, dy: 0, done: true }); } }}></button>
       <SessionHeader {room} me={session.memberId} code={session.code} {reconnecting}
         chatPing={soundPreferences.current.chat} {movieVolume} onvolume={changeMovieVolume}
-        onpeople={() => peopleOpen = true} onprofile={openProfile} onhide={() => setOpen(false)} />
+        onpeople={() => peopleOpen = true} onprofile={openProfile} onhide={closePanel} />
 
       {#if viewingProfile}<ProfileCard onremove={!reconnecting && viewedMember && room?.hostId === session?.memberId && viewedMember.id !== session?.memberId ? () => sendMessage('sesh:remove', { memberId: viewedMember!.id }) : undefined} name={viewedMember?.name ?? viewingProfile.name} avatar={viewedMember?.avatar ?? null} color={viewedMember?.avatarColor ?? null} status={!viewedMember ? viewingProfile.id === null ? 'Profile unavailable' : 'Left the sesh' : viewedMember.dropped ? 'Away from the sesh' : 'Watching with you'} host={!!viewedMember && viewedMember.id === room?.hostId} onclose={() => viewingProfile = null} />{/if}
       {#if peopleOpen}<PeopleList {members} playerLimit={room?.playerLimit} me={session?.memberId} hostId={room?.hostId} onclose={() => peopleOpen = false} onopen={(id, name) => { peopleOpen = false; openProfile(id, name); }} />{/if}
@@ -587,7 +600,7 @@
           <button class="icon quiet theme-toggle" type="button" aria-label={theme.dark ? 'Switch to light mode' : 'Switch to dark mode'} aria-pressed={theme.dark} onclick={toggleTheme}>
             {#if theme.dark}<Moon size={16} fill="currentColor" aria-hidden="true" />{:else}<Sun size={16} aria-hidden="true" />{/if}
           </button>
-          <button class="icon quiet" type="button" aria-label="Close setup" disabled={startPhase === 'opening'} onclick={() => { startPhase = 'idle'; startError = null; }}><X size={16} aria-hidden="true" /></button>
+          <button class="icon quiet" type="button" aria-label="Close setup" disabled={startPhase === 'opening'} onclick={closePanel}><X size={16} aria-hidden="true" /></button>
         </div>
       </header>
       <div class="setup-content">

@@ -28,7 +28,7 @@
     onvolume: (level: number) => void;
     onpeople: () => void;
     onprofile: (id: string) => void;
-    onhide: () => void;
+    onhide: (event: MouseEvent) => void;
   } = $props();
 
   const members = $derived(room?.members ?? []);

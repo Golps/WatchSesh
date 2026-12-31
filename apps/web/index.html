@@ -835,10 +835,9 @@
                     <svg viewBox="0 0 24 24" aria-hidden="true">
                       <use href="#fact-wait" />
                     </svg>
-                    <h4>The sesh waits for ads</h4>
+                    <h4>Ad-free plans work best</h4>
                     <p>
-                      If someone gets an ad, the sesh waits. Ad-free plans stay in sync most
-                      tightly.
+                      WatchSesh can miss ads. When it spots one, the sesh waits up to two minutes.
                     </p>
                   </li>
                 </ul>
@@ -873,10 +872,9 @@
                     <svg viewBox="0 0 24 24" aria-hidden="true">
                       <use href="#fact-wait" />
                     </svg>
-                    <h4>The sesh waits for ads</h4>
+                    <h4>Ad-free plans work best</h4>
                     <p>
-                      If someone gets an ad, the sesh waits. Ad-free plans stay in sync most
-                      tightly.
+                      WatchSesh can miss ads. When it spots one, the sesh waits up to two minutes.
                     </p>
                   </li>
                 </ul>
@@ -911,10 +909,9 @@
                     <svg viewBox="0 0 24 24" aria-hidden="true">
                       <use href="#fact-wait" />
                     </svg>
-                    <h4>The sesh waits for ads</h4>
+                    <h4>Ad-free plans work best</h4>
                     <p>
-                      If someone gets an ad, the sesh waits. Ad-free plans stay in sync most
-                      tightly.
+                      WatchSesh can miss ads. When it spots one, the sesh waits up to two minutes.
                     </p>
                   </li>
                 </ul>
@@ -949,10 +946,9 @@
                     <svg viewBox="0 0 24 24" aria-hidden="true">
                       <use href="#fact-wait" />
                     </svg>
-                    <h4>The sesh waits for ads</h4>
+                    <h4>Ad-free plans work best</h4>
                     <p>
-                      If someone gets an ad, the sesh waits. Ad-free plans stay in sync most
-                      tightly.
+                      WatchSesh can miss ads. When it spots one, the sesh waits up to two minutes.
                     </p>
                   </li>
                 </ul>
@@ -987,10 +983,9 @@
                     <svg viewBox="0 0 24 24" aria-hidden="true">
                       <use href="#fact-wait" />
                     </svg>
-                    <h4>The sesh waits for ads</h4>
+                    <h4>Ad-free plans work best</h4>
                     <p>
-                      If someone gets an ad, the sesh waits. Ad-free plans stay in sync most
-                      tightly.
+                      WatchSesh can miss ads. When it spots one, the sesh waits up to two minutes.
                     </p>
                   </li>
                 </ul>
@@ -1025,10 +1020,9 @@
                     <svg viewBox="0 0 24 24" aria-hidden="true">
                       <use href="#fact-wait" />
                     </svg>
-                    <h4>The sesh waits for ads</h4>
+                    <h4>Ad-free plans work best</h4>
                     <p>
-                      If someone gets an ad, the sesh waits. Ad-free plans stay in sync most
-                      tightly.
+                      WatchSesh can miss ads. When it spots one, the sesh waits up to two minutes.
                     </p>
                   </li>
                 </ul>
@@ -1176,7 +1170,10 @@
           <h1 id="host-title" tabindex="-1">Host or <span>join?</span></h1>
           <article class="host-start" aria-labelledby="host-start-title">
             <h2 id="host-start-title">Host a movie night</h2>
-            <p id="host-description">You’ll need a Railway account for this preview.</p>
+            <p id="host-description">
+              Use a Railway account to set up a site you can reuse. Free plan limits apply. Install
+              WatchSesh on a computer to watch in sync.
+            </p>
             <div class="host-actions">
               <a id="start-host" class="button button-accent" href="#direct-guide"
                 >How hosting works</a
@@ -1296,7 +1293,8 @@
               </li>
               <li>
                 <strong>Trial.</strong> When your 30-day trial or its $5 ends, switch to Free and
-                redeploy the same service. Keep your volume, address and key.
+                redeploy the same service. Keep your address and key. Railway deletes Trial volumes
+                30 days after credits expire. Check the retention rules before then.
               </li>
             </ul>
             <a
@@ -1345,8 +1343,11 @@
             required
           />
           <p class="help" id="owner-key-help">
-            Enter the dashboard password you saved during setup. This form sends it only to this
-            site.
+            <span data-standard>Enter the dashboard password you saved during setup.</span
+            ><span data-railway
+              >Use <code>SERVICE_ADMIN_KEY</code> from WatchSesh → Variables on Railway.</span
+            >
+            This form sends it only to this site.
             <a href="/privacy">How your key is handled</a>
           </p>
           <button class="button button-accent" type="submit" disabled>Unlock</button>
@@ -1623,10 +1624,7 @@
                   </svg>
                 </button>
               </div>
-              <p>
-                Connect your video first to take the host controls. Then share this link with your
-                friends.
-              </p>
+              <p id="invite-guidance"></p>
               <p id="invite-password-note" class="help" hidden>
                 Send the room password separately. Keep your dashboard password private.
               </p>
@@ -2461,7 +2459,10 @@
       aria-describedby="manual-invite-help"
     >
       <h2 id="manual-invite-title">Copy your invite</h2>
-      <p id="manual-invite-help">Copy the selected link and share it only with people you trust.</p>
+      <p id="manual-invite-help">
+        Copy the selected link and share it only with people you trust.
+        <span id="manual-invite-password" hidden>Send the room password separately.</span>
+      </p>
       <label class="sr-only" for="manual-invite-link">Room invite link</label>
       <input id="manual-invite-link" class="input mono" readonly />
       <form method="dialog">

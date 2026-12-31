@@ -162,9 +162,11 @@ test('the official host guide opens by keyboard and uses only the reviewed Railw
   await expect(deploy).toHaveAttribute('target', '_blank');
   await expect(page.locator('.guest-start')).not.toContainText(/Railway|Cloudflare/);
   await expect(page.locator('#guest-join')).toHaveAttribute('href', '/install');
-  await expect(page.locator('#host-description')).toHaveText(
-    'You’ll need a Railway account for this preview.',
-  );
+  const description = page.locator('#host-description');
+  await expect(description).toContainText('Railway account');
+  await expect(description).toContainText(/reuse/i);
+  await expect(description).toContainText('Free plan limits');
+  await expect(description).toContainText(/computer/i);
   await expect(page.locator('#host')).not.toContainText('$5', { useInnerText: true });
   await expect(page.locator('#host')).not.toContainText(/Cloudflare|AI agent|install a token/);
   await expect(
@@ -218,6 +220,9 @@ test('the official host guide opens by keyboard and uses only the reviewed Railw
       /monthly (?:watch time|movie hours)|hours? estimate/i,
     );
     await expect(guide).toContainText('30-day trial');
+    await expect(guide.locator('#direct-limits')).toContainText(
+      'Railway deletes Trial volumes 30 days after credits expire.',
+    );
     await expect(guide).toContainText('Services pause');
     await expect(guide.getByRole('link')).toHaveAttribute(
       'href',

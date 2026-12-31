@@ -122,7 +122,10 @@ export function youtubeOverlay(): OverlayAdapter {
     },
     // YouTube's controls are usable before the video starts.
     controlsReady: available,
-    pageAction: (layout, state) => pageAction.render(layout, state),
+    pageAction(layout, state) {
+      pageAction.render(layout, state);
+      return pageAction.button;
+    },
     deferDockResize: true,
     obscured: youtubeObscured,
     observeObstructions(refresh) {
@@ -132,7 +135,8 @@ export function youtubeOverlay(): OverlayAdapter {
           records.some(
             (record) =>
               record.target instanceof Element &&
-              (record.target.closest('ytd-popup-container, dialog, [aria-modal="true"]') ||
+              (record.attributeName === 'aria-modal' ||
+                record.target.closest('ytd-popup-container, dialog, [aria-modal="true"]') ||
                 Array.from(record.addedNodes).some(
                   (node) =>
                     node instanceof Element &&
@@ -146,7 +150,16 @@ export function youtubeOverlay(): OverlayAdapter {
         subtree: true,
         childList: true,
         attributes: true,
-        attributeFilter: ['style', 'class', 'hidden', 'aria-hidden', 'open', 'opened', 'modal'],
+        attributeFilter: [
+          'style',
+          'class',
+          'hidden',
+          'aria-hidden',
+          'aria-modal',
+          'open',
+          'opened',
+          'modal',
+        ],
       });
       return () => observer.disconnect();
     },
