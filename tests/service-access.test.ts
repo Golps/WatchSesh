@@ -99,8 +99,27 @@ test('admitting current rooms does not read the legacy room registry', async (t)
   assert.equal((await host.admits(grant.code)).known, true);
   assert.equal(reads.includes('rooms'), false);
 
+  // The saved migration time covers legacy rooms without rereading the registry.
   assert.equal((await host.admits('QA234DEFGH')).known, true);
-  assert.equal(reads.includes('rooms'), true);
+  assert.equal(reads.includes('rooms'), false);
+});
+
+test('a policy inspection near the end of a room never extends its lifetime', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
+  const host = instance();
+  const grant = await host.issueRoomGrant();
+  assert.ok('proof' in grant && grant.proof);
+  await host.consumeRoomGrant(grant.code, grant.proof);
+  t.mock.timers.tick(shared.LIFETIME - 1);
+  await host.inspect(grant.code);
+  assert.equal((await host.admits(grant.code)).known, true);
+  t.mock.timers.tick(1);
+  assert.equal((await host.admits(grant.code)).known, false);
+  // Consuming another grant prunes the expired opening record.
+  const next = await host.issueRoomGrant();
+  assert.ok('proof' in next && next.proof);
+  await host.consumeRoomGrant(next.code, next.proof);
+  assert.equal((await host.admits(grant.code)).known, false);
 });
 
 test('rooms opened before an update stay reachable for as long as they can last', async (t) => {
