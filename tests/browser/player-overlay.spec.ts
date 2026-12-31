@@ -268,6 +268,72 @@ test('each supported streaming service has an installed-player fixture', () => {
   expect(PLAYERS.map((player) => player.id).toSorted()).toEqual(Object.keys(SERVICES).toSorted());
 });
 
+test('YouTube returns keyboard focus on close and protects a draft behind a site dialog', async () => {
+  test.setTimeout(90_000);
+  const player = PLAYERS.find((entry) => entry.id === 'youtube')!;
+  await withExtension(async (context) => {
+    await servePlayer(context, player);
+    const page = await context.newPage();
+    await page.goto(player.watchUrl);
+    const frame = page.locator(CHAT_FRAME);
+    const chat = page.frameLocator(CHAT_FRAME);
+    const start = chatButton(page, player, 'Watch together');
+    await start.press('Space');
+    const close = chat.getByRole('button', { name: 'Close setup' });
+    await close.press('Enter');
+    await expect(start).toBeFocused();
+    const pageAction = page.locator('#watchsesh-reopen-chat');
+    await pageAction.press('Space');
+    const row = page.locator('.ytp-right-controls');
+    await row.evaluate((el) => {
+      el.style.display = 'none';
+    });
+    await close.press('Enter');
+    await expect(pageAction).toBeFocused();
+    await row.evaluate((el) => el.style.removeProperty('display'));
+    await page.keyboard.press('Space');
+    await page.locator('video').evaluate((video: HTMLVideoElement) => video.play());
+    await hostCurrentVideo(page, 'Fixture viewer');
+    await page.bringToFront();
+    const message = chat.getByRole('textbox', { name: 'Message' });
+    await message.fill('draft', { timeout: 40_000 });
+
+    // A site dialog can become visible before it moves focus into its controls.
+    const modal = await page.evaluateHandle(() => {
+      const dialog = document.createElement('div');
+      dialog.setAttribute('aria-modal', 'true');
+      dialog.innerHTML = '<button>Continue</button>';
+      document.body.append(dialog);
+      return dialog;
+    });
+    await expect(frame).toHaveCSS('opacity', '0');
+    await page.keyboard.type('abc');
+    await expect(message).toHaveValue('draft');
+    const siteButton = page.getByRole('button', { name: 'Continue' });
+    await siteButton.focus();
+    await modal.evaluate((dialog) => dialog.removeAttribute('aria-modal'));
+    await expect(frame).toHaveCSS('pointer-events', 'auto');
+    await expect(siteButton).toBeFocused();
+    await modal.evaluate((dialog) => dialog.remove());
+
+    await page.locator(player.player).evaluate((element) => element.requestFullscreen());
+    await chat.getByRole('button', { name: 'Hide chat' }).press('Enter');
+    const launcher = chatButton(page, player, /^Show chat/);
+    await expect(launcher).toBeFocused();
+    // Another render can happen while the chat frame is still opening.
+    await launcher.evaluate((button) => {
+      button.addEventListener(
+        'click',
+        () => document.querySelector('video')!.dispatchEvent(new Event('playing')),
+        { once: true },
+      );
+    });
+    await page.keyboard.press('Space');
+    await expect(message).toBeFocused();
+    await expect(message).toHaveValue('draft');
+  });
+});
+
 test('YouTube registered tooltips keep chat and native controls awake equally', async () => {
   const player = PLAYERS.find((entry) => entry.id === 'youtube')!;
   await withExtension(async (context) => {

@@ -89,7 +89,10 @@ export function mountChatOverlay(
       : {}),
   });
 
-  const open = (start: boolean): void => {
+  let openedFromPage = false;
+  const open = (start: boolean, fromPage = false): void => {
+    if (adapter.obscured?.()) return;
+    openedFromPage = fromPage;
     frame.focus({ preventScroll: true });
     postPlacement(frame, {
       ...placement(),
@@ -98,17 +101,47 @@ export function mountChatOverlay(
   };
 
   /** The chat button in the player, and any page action, for the current layout. */
-  const showControls = (view: ChatButtonView | null): void => {
+  const showControls = (view: ChatButtonView | null, restoreFocus = false): void => {
     const ready = adapter.controlsReady?.() ?? hasPlayed();
     chatButton.render(view, ready, () => open(view?.kind === 'start'));
-    adapter.pageAction?.(view ?? { kind: 'hidden' }, {
+    const pageButton = adapter.pageAction?.(view ?? { kind: 'hidden' }, {
       ready,
-      open: () => open(view?.kind === 'start'),
+      open: () => open(view?.kind === 'start', true),
     });
+    if (!restoreFocus || document.activeElement !== frame || !document.hasFocus()) return;
+    // Both launchers are rebuilt on close. Prefer the opener unless the page
+    // moved, hid its controls or entered fullscreen while the panel was open.
+    const buttons = [chatButton.button, pageButton];
+    if (openedFromPage) buttons.reverse();
+    for (const button of buttons) {
+      if (
+        !button?.isConnected ||
+        button.checkVisibility?.({ checkOpacity: true, checkVisibilityCSS: true }) === false
+      )
+        continue;
+      const box = button.getBoundingClientRect();
+      if (
+        !box.width ||
+        !box.height ||
+        box.bottom <= 0 ||
+        box.top >= innerHeight ||
+        box.right <= 0 ||
+        box.left >= innerWidth
+      )
+        continue;
+      button.focus({ preventScroll: true });
+      if (document.activeElement !== frame) break;
+    }
   };
 
-  const render = (): void => {
-    if (adapter.obscured?.()) {
+  const render = (restoreFocus = false): void => {
+    // Pointer-events alone lets a hidden chat draft keep receiving keystrokes.
+    // A launcher still needs to focus the frame while its open message is in flight.
+    const obscured = adapter.obscured?.() ?? false;
+    frame.inert = obscured || layout.kind === 'hidden';
+    frame.tabIndex =
+      layout.kind === 'panel' || layout.kind === 'away' || layout.kind === 'toast' ? 0 : -1;
+    if (obscured) {
       adapter.undock();
       showControls(null);
       frame.style.cssText = toCss({ ...FRAME_BASE, ...PARKED });
@@ -135,7 +168,7 @@ export function mountChatOverlay(
     // so clicking it starts the video the way the browser requires.
     if (layout.kind === 'hint') {
       // An autoplay hint must not remove the user's way back into chat.
-      showControls({ kind: 'launcher', unread: 0 });
+      showControls({ kind: 'launcher', unread: 0 }, restoreFocus);
       const box = adapter.video()?.getBoundingClientRect();
       const centerX = box && box.width > 0 ? box.left + box.width / 2 : innerWidth / 2;
       const centerY = box && box.height > 0 ? box.top + box.height / 2 : innerHeight / 2;
@@ -173,6 +206,7 @@ export function mountChatOverlay(
               unread: layout.unread ?? 0,
             }
           : null,
+      restoreFocus,
     );
     frame.style.cssText = toCss({
       ...FRAME_BASE,
@@ -304,7 +338,11 @@ export function mountChatOverlay(
     if (!next) return;
     const previous = layout;
     layout = next;
-    render();
+    const closed =
+      previous.kind === 'panel' &&
+      (next.kind === 'launcher' || next.kind === 'start' || next.kind === 'hint');
+    render(closed && next.restoreFocus === true);
+    if (closed && document.activeElement === frame) frame.blur();
     animatePanel(previous);
   });
   ctx.addEventListener(window, 'resize', (event) => {
