@@ -7,6 +7,7 @@ import {
   readGesture,
   readLayout,
 } from '../../../extension/src/overlay/frame-messages';
+import { countOnce } from '../hosted-analytics';
 import { loadFilm } from '../film';
 import { installHost } from './host';
 import { DemoPlayback } from './playback';
@@ -89,12 +90,14 @@ export async function startShowcase(
   const playback = new DemoPlayback(video, 0, unavailable, needsTap);
   const { paintClock, setPlayback, stopDragging } = movieControls(video, {
     toggle() {
+      countOnce('demo-controls');
       ++presses;
       void command({ playing: !desiredPlay });
       if (active.size) describe();
       else note.textContent = '';
     },
     seek(seconds) {
+      countOnce('demo-controls');
       ++presses;
       void command({ playing: desiredPlay, to: seconds });
     },
@@ -147,6 +150,7 @@ export async function startShowcase(
     ));
   async function handleMessage(type: string, data: unknown): Promise<string | void> {
     if (type === 'sesh:chat') {
+      countOnce('demo-chat');
       const { text, replyTo } = data as { text: string; replyTo?: string };
       const entry =
         replyTo && (await chatLog.chatLog.getValue()).entries.find((e) => e.id === replyTo);

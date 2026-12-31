@@ -107,7 +107,9 @@ function checkSite({ stamp, version }) {
   assert.match(privacy, /This site runs in its host’s Railway account/);
   assert.match(privacy, /Demo messages stay in this tab/);
   assert.doesNotMatch(privacy, /owner-calls|older-versions\.txt|voice and video|join voice/i);
-  assert.doesNotMatch(privacy, /Cloudflare|data-standard|data-railway/);
+  assert.doesNotMatch(privacy, /Cloudflare|data-standard|data-railway|data-(?:no-)?analytics/);
+  for (const path of files.filter((name) => /\.(?:html|js)$/.test(name)))
+    assert.ok(!text(join(site, path)).includes('/api/analytics/'), 'Analytics in ' + path);
   assert.ok(
     text(join(site, 'install.html')).includes('data-first-room="1"'),
     'Missing host install route',

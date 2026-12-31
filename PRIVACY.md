@@ -32,4 +32,26 @@ The extension and demo use text chat. Demo messages stay in this tab and are nev
 
 A new room waits up to 30 minutes for its first player. Once the last player leaves, the room closes after two minutes unless someone rejoins. Connected players can keep a room open for up to 12 hours from creation.
 
-The published software sends no visitor analytics or playback diagnostics to the maintainers. Your host’s provider processes network requests and may retain request logs and usage metrics. Optional Cloudflare Worker logs are off in the supplied configuration. A Railway site’s own log records server faults without room codes, links, IP addresses, or keys. Hosts control their own logging settings.
+The published software sends no visitor analytics or playback diagnostics to the maintainers. WatchSesh.com itself can keep [anonymous counts](#counts-on-watchseshcom). Your host’s provider processes network requests and may retain request logs and usage metrics. Optional Cloudflare Worker logs are off in the supplied configuration. A Railway site’s own log records server faults without room codes, links, IP addresses, or keys. Hosts control their own logging settings.
+
+## Counts on WatchSesh.com
+
+This section is about the official WatchSesh.com site only. Its [privacy page](https://watchsesh.com/privacy) shows the same section whenever counting is on. A separate switch limits it to the official build.
+
+**We can’t read anything in your extension.** It sends us no counts, and it shares your room only with the site that hosts it. If that is WatchSesh.com, our server handles your chat and playback to run the room, as described above. None of it goes into these counts. Sites that other people host, on Railway, Cloudflare or anywhere else, send us no counts either.
+
+On WatchSesh.com itself, we keep anonymous counts to learn what gets used:
+
+| Event           | Counted when                                                                                                  |
+| --------------- | ------------------------------------------------------------------------------------------------------------- |
+| `demo-controls` | Someone uses the movie controls in the homepage demo. At most once per page load.                             |
+| `demo-chat`     | Someone sends a message in the demo chat, never what it says. At most once per page load.                     |
+| `room-created`  | A room is created on WatchSesh.com.                                                                           |
+| `room-joined`   | The extension joins a room from a WatchSesh.com page. Reconnecting doesn’t count. At most once per page load. |
+| `room-closed`   | A room closes, with how long it was open: `under-1h`, `1h-3h`, `3h-6h` or `over-6h`.                          |
+
+Each count holds the name of the event, the time and, for a closed room, that range. It holds no IP address, room code, invite link, name, chat, movie title, streaming service or ID for you, your browser or the room. Counting uses no cookies or browser storage. To limit abuse, Cloudflare’s rate limiter checks your IP address when a page sends a count. The address is not saved with the count.
+
+**Do Not Track.** If your browser has Do Not Track on, WatchSesh.com doesn’t count your demo use, your joins or the rooms you create. There is nothing to set on the site. A guest’s Do Not Track doesn’t remove the count of a room someone else created. The extension’s own connection doesn’t carry this browser setting, so only a WatchSesh.com page counts a join. Joins started anywhere else aren’t counted.
+
+**Retention.** Cloudflare stores each count for three months. Nothing in a count says whose it was, so nobody can look up or delete yours.

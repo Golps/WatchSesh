@@ -3,6 +3,7 @@ import { BUILD_PATH, buildStampSchema, describeError, ERRORS, isSeshCode } from 
 import { CALL_PATH, callError } from './call';
 import { callPreflight, EXTENSION_ORIGIN, withCallCors } from './call-cors';
 import { log, type Env } from './sesh-room';
+import { analyticsEndpoint } from './analytics';
 import { accessDenied, accessEndpoint, admissionPolicy } from './access-http';
 import { communityCallsConfigured } from './community';
 import { accessControl } from './service-access';
@@ -84,6 +85,8 @@ async function answer(request: Request, env: Env): Promise<Response> {
     const access = await accessEndpoint(request, env);
     if (access) return withCallCors(request, access);
     if (url.pathname === BUILD_PATH) return withCallCors(request, await latestBuild(url, env));
+    const counted = await analyticsEndpoint(request, env, clientAddress(request));
+    if (counted) return counted;
     const roomPath = ROOM_PATH.exec(url.pathname);
     if (!roomPath) {
       if (url.pathname.startsWith('/parties/') || url.pathname.startsWith('/api/')) {

@@ -1,9 +1,10 @@
 import { DurableObject } from 'cloudflare:workers';
 import { communityPolicy, type CommunityEnv } from './community';
+import type { AnalyticsEnv } from './analytics';
 import { sameHash, sha256 } from './hash';
 import { LIFETIME, newSeshCode, servicePolicySchema, type ServicePolicy } from '@watchsesh/shared';
 
-export interface AccessEnv extends CommunityEnv {
+export interface AccessEnv extends CommunityEnv, AnalyticsEnv {
   SERVICE_ACCESS: DurableObjectNamespace<ServiceAccess>;
   ACCESS_LIMITER: RateLimit;
   CONNECTION_LIMITER: RateLimit;
@@ -17,7 +18,8 @@ const POLICY = 'policy';
 const GRANTS = 'room-creation-grants';
 const GRANT_TTL = 2 * 60_000;
 const MAX_GRANTS = 40;
-type RoomGrant = { code: string; hash: string; until: number };
+/** `counted` marks a room WatchSesh.com may include in its anonymous counts (analytics.ts). */
+type RoomGrant = { code: string; hash: string; until: number; counted?: true };
 // Rooms that asked about their members lately, and until when each is kept.
 const ROOMS = 'rooms';
 const ROOM_KEPT_MS = 30 * 60_000;
@@ -79,7 +81,7 @@ export class ServiceAccess extends DurableObject<AccessEnv> {
   }
 
   /** Called only by the authenticated owner route. No room object is allocated here. */
-  async issueRoomGrant() {
+  async issueRoomGrant(counted = false) {
     const code = newSeshCode();
     const proof = crypto.randomUUID();
     const hash = await sha256(proof);
@@ -89,13 +91,19 @@ export class ServiceAccess extends DurableObject<AccessEnv> {
       const now = Date.now();
       const pending = ((await txn.get<RoomGrant[]>(GRANTS)) ?? []).filter((g) => g.until > now);
       if (pending.length >= MAX_GRANTS) return { error: 'N03' } as const;
-      await txn.put(GRANTS, [...pending, { code, hash, until: now + GRANT_TTL }]);
+      await txn.put(GRANTS, [
+        ...pending,
+        { code, hash, until: now + GRANT_TTL, ...(counted && { counted }) },
+      ]);
       return { code, proof };
     });
   }
 
-  /** A proof is consumed once, for the assigned room, by this instance alone. */
-  async consumeRoomGrant(code: string, proof: string): Promise<'J18' | 'J19' | null> {
+  /**
+   * A proof is consumed once, for the assigned room, by this instance alone.
+   * Answers with a refusal, or 'counted' for an accepted room that may be counted.
+   */
+  async consumeRoomGrant(code: string, proof: string): Promise<'J18' | 'J19' | 'counted' | null> {
     if (!/^[a-f0-9-]{36}$/.test(proof)) return 'J18';
     const hash = await sha256(proof);
     return this.ctx.storage.transaction(async (txn) => {
@@ -103,7 +111,8 @@ export class ServiceAccess extends DurableObject<AccessEnv> {
       if (policy.mode === 'maintenance') return 'J19';
       const pending = (await txn.get<RoomGrant[]>(GRANTS)) ?? [];
       const now = Date.now();
-      if (!pending.some((g) => g.code === code && g.hash === hash && g.until > now)) return 'J18';
+      const grant = pending.find((g) => g.code === code && g.hash === hash && g.until > now);
+      if (!grant) return 'J18';
       await txn.put(
         GRANTS,
         pending.filter((g) => g.hash !== hash && g.until > now),
@@ -112,7 +121,7 @@ export class ServiceAccess extends DurableObject<AccessEnv> {
       const over = [...(await txn.list<number>({ prefix: OPENED }))].filter(([, t]) => t <= now);
       if (over.length) await txn.delete(over.slice(0, 128).map(([key]) => key));
       await txn.put(OPENED + code, now + LIFETIME);
-      return null;
+      return grant.counted ? 'counted' : null;
     });
   }
 

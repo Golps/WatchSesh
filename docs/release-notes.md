@@ -1,3 +1,9 @@
+# WatchSesh 1.7.9 · Anonymous counts on WatchSesh.com
+
+- WatchSesh.com now keeps [anonymous counts](../PRIVACY.md#counts-on-watchseshcom) of demo use, rooms created, joins from its pages and how long rooms stay open, in four broad ranges. There are no cookies, IP addresses, room codes, names, chat or titles in them. If your browser has Do Not Track on, your own actions aren't counted.
+- Sites you host yourself and the extension send no counts.
+- The extension works as it did in 1.7.8, so you can update it when it suits you. Versions 1.7.8 and 1.7.9 work together. New [Railway installations](railway.md#what-the-preview-covers) use 1.7.9.
+
 # WatchSesh 1.7.8 · Know when your site needs an update
 
 - If you host on Railway, your dashboard now says **Update available** when a newer WatchSesh is out. Unlocking the dashboard asks WatchSesh.com which release is newest. The question contains no key, room or visitor details.

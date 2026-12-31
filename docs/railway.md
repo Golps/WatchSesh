@@ -104,6 +104,21 @@ The [Railway image](../.github/workflows/railway-image.yml) workflow turns the p
 
 New installations and sites with automatic updates follow the `stable` tag. After `release:live` passes, start the workflow by hand on main with the new version to move that tag. Railway can take a few hours to notice, then waits for the hours each host picked. The template starts with every day from 10:00 to 14:00 UTC. To take back a release, start it again with the previous version.
 
+## Anonymous counts on WatchSesh.com
+
+`scripts/hosted-analytics.json` holds the only switch for the [counts described in PRIVACY.md](../PRIVACY.md#counts-on-watchseshcom). It affects only the official website build and upload. The public `wrangler.jsonc`, the Cloudflare helper and the Railway build have no setting for it.
+
+- **Turn on:** review the disclosure and the tests, set `enabled` to `true` on main, and release that commit as usual. The upload then adds the `HOSTED_ANALYTICS` variable and the `PRODUCT_ANALYTICS` dataset to the new version, and the website build adds its privacy section. The upload stops if the privacy page and the switch disagree. The server code must already be released.
+- **Turn off:** set `enabled` to `false` and release again, or return to the previous version. Stored counts expire after three months.
+- **Read:** Analytics Engine may sample, so add up `_sample_interval` instead of counting rows. `blob1` is the event and `blob2` the range for closed rooms.
+
+```sql
+SELECT blob1 AS event, blob2 AS open_for, SUM(_sample_interval) AS total
+FROM watchsesh_product GROUP BY event, open_for
+```
+
+Update the list in PRIVACY.md and the website's privacy page together with any change to `apps/server/src/analytics.ts`.
+
 ## Website-only release
 
 Use this when only the look or wording of WatchSesh.com changed. There is no new version number, Railway test or Railway build. New Railway installations get the change with the next full release.

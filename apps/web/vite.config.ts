@@ -101,9 +101,19 @@ const stores = {
     /^\/(?:[a-z]{2}\/)?app\/(?:[\w%-]+\/)?id\d+\/?$/,
   ),
 };
+// Counting on WatchSesh.com needs this reviewed switch. No other build can turn it on.
+const { enabled } = JSON.parse(readFileSync(here('../../scripts/hosted-analytics.json'), 'utf8'));
+const analytics = enabled === true && origin === 'https://watchsesh.com' && !staticSite && !railway;
+
 export default defineConfig({
   plugins: [
-    seoPlugin(origin, repository, staticSite, railway ? buildStamp(here('../../')).commit : ''),
+    seoPlugin(
+      origin,
+      repository,
+      staticSite,
+      railway ? buildStamp(here('../../')).commit : '',
+      analytics,
+    ),
     demoStandIns(),
     // The demo imports the extension’s chat frame. Keep scoped CSS names independent of checkout paths.
     svelte({ compilerOptions: { rootDir: here('../../') } }),
@@ -123,6 +133,7 @@ export default defineConfig({
   ],
   define: {
     __PAIR_LOOPBACK__: 'false',
+    __HOSTED_ANALYTICS__: JSON.stringify(analytics),
     __RAILWAY__: JSON.stringify(railway),
     __STATIC_SITE__: JSON.stringify(staticSite),
     __STORE_LINKS__: JSON.stringify(stores),

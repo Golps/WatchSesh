@@ -21,6 +21,7 @@ import {
   type ServiceId,
 } from '@watchsesh/shared';
 import { extensionCommand, extensionPresent, onBridgeReady } from './bridge';
+import { countOnce } from './hosted-analytics';
 import { fadeOut, placeTabIndicator, pop, shake, watchTabIndicator } from './motion';
 import { RoomClient, type NewSesh } from './room-client';
 import { initThemeToggle } from './theme';
@@ -1320,6 +1321,7 @@ async function connectVideo(): Promise<void> {
   button.disabled = true;
   try {
     const code = snapshot.code;
+    const alreadyJoined = extension?.code === code;
     const typedName = input('member-name').value.trim();
     const answer = extensionCommand(
       {
@@ -1334,6 +1336,7 @@ async function connectVideo(): Promise<void> {
     connectingVideo = { code, roomControls: extension?.roomControls === true, answer };
     const result = await answer;
     if (!result.ok) throw new WatchSeshError(result.code);
+    if (!alreadyJoined) countOnce('room-joined');
     if (client === joining) {
       rememberExtension(result.status);
       updateExtensionUI();
@@ -1635,6 +1638,7 @@ async function joinInThisTab(code: string, name?: string, password?: string): Pr
     15000,
   );
   if (!result.ok) throw new WatchSeshError(result.code);
+  if (!alreadyJoined) countOnce('room-joined');
   rememberExtension(result.status);
   if (alreadyJoined && !extensionGuests) {
     goHome();
