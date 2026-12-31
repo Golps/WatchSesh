@@ -115,20 +115,26 @@ async function scheduleStart(worker: Worker) {
 async function followsIdlePolicy(page: Page, player: Player, button: Locator) {
   const native = page.locator(player.neighbour);
   const pair = () => Promise.all([visibility(button), visibility(native)]);
-  await page.evaluate(() => {
-    (document.activeElement as HTMLElement | null)?.blur();
-    window.fixture.restAfter(350);
-  });
+  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+  const wake = async (target: Locator) => {
+    // A 250ms fade leaves only 100ms to observe a 350ms wake. Arm the
+    // idle timer after checking that real pointer movement woke both controls.
+    await page.evaluate(() => {
+      window.fixture.restAfter(0);
+      window.fixture.controls(false);
+    });
+    await expect.poll(pair).toEqual([0, 0]);
+    const area = await box(target);
+    await page.mouse.move(area.x + area.width / 2, area.y + area.height / 2);
+    await expect.poll(pair).toEqual([1, 1]);
+  };
   try {
     for (const target of [native, button]) {
-      const area = await box(target);
-      await page.mouse.move(area.x + area.width / 2, area.y + area.height / 2);
-      await expect.poll(pair, { intervals: [25, 50] }).toEqual([1, 1]);
+      await wake(target);
+      await page.evaluate(() => window.fixture.restAfter(350));
       await expect.poll(pair).toEqual([0, 0]);
     }
-    const area = await box(native);
-    await page.mouse.move(area.x + area.width / 2, area.y + area.height / 2);
-    await expect.poll(pair, { intervals: [25, 50] }).toEqual([1, 1]);
+    await wake(native);
   } finally {
     await page.evaluate(() => window.fixture.restAfter(0));
   }
