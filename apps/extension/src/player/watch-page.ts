@@ -5,7 +5,7 @@ import { browser } from 'wxt/browser';
 import { showTitle } from '../utils/media-title';
 import { PlayerSync, type PlayerControls } from './player-sync';
 import { loadingShow, watchWaits } from './waits';
-import { isPauseGesture, isSeekGesture } from './seek-gesture';
+import { isPauseGesture, isSeekGesture, isSeekInput } from './seek-gesture';
 
 /** What one streaming site's watch page needs to provide. */
 export type PlayerService = {
@@ -123,8 +123,9 @@ export function runWatchPage(
   );
 
   const manualSeek = (event: Event): void => {
-    if (!event.isTrusted || !follow || !(event.target instanceof Element)) return;
-    if (event instanceof KeyboardEvent && (event.altKey || event.ctrlKey || event.metaKey)) return;
+    if (!follow || !(event.target instanceof Element)) return;
+    if (!(event instanceof KeyboardEvent || event instanceof MouseEvent) || !isSeekInput(event))
+      return;
     if (
       isSeekGesture(
         service.id,

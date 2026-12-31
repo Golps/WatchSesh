@@ -33,12 +33,20 @@ type SeekTarget = Pick<Element, 'closest'> & {
   readonly shadowRoot?: Pick<ShadowRoot, 'activeElement'> | null;
 };
 
+/** A context menu or browser shortcut cannot claim a pending sync seek. */
+export function isSeekInput(event: KeyboardEvent | MouseEvent): boolean {
+  if (!event.isTrusted || event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey)
+    return false;
+  return 'key' in event ? !event.isComposing : event.button === 0;
+}
+
 /** Native seek controls only: profile/chat fields and unrelated shortcuts stay local. */
 export function isSeekGesture(service: ServiceId, target: SeekTarget, key?: string): boolean {
   const seek = SEEK[service];
   if (!target.closest(seek.player)) return false;
   if (key === undefined) return !target.closest(EDIT_FIELD) && !!target.closest(seek.controls);
   if (!seek.keys.test(key)) return false;
+  if (service === 'youtube' && target.closest('.ytp-volume-slider')) return false;
   // The document sees a web component's host as the key target. Keep the
   // player scope above, but check the focused control inside each open root.
   let focused: SeekTarget | null = target;

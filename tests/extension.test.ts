@@ -29,7 +29,7 @@ import {
   type SyncHooks,
   type VideoState,
 } from '../apps/extension/src/player/player-sync';
-import { isSeekGesture } from '../apps/extension/src/player/seek-gesture';
+import { isSeekGesture, isSeekInput } from '../apps/extension/src/player/seek-gesture';
 import { videoElementControls } from '../apps/extension/src/player/video-element';
 import { checkWait, loadingShow, notWaiting, watchWaits } from '../apps/extension/src/player/waits';
 import { RoomClock } from '../apps/extension/src/sesh/clock';
@@ -1552,6 +1552,24 @@ function playerField(field: string) {
   };
 }
 
+test('a context menu on the scrubber cannot claim a pending synchronization seek', (t) => {
+  const primary = { type: 'pointerdown', isTrusted: true, button: 0 } as MouseEvent;
+  for (const event of [
+    { ...primary, button: 2 },
+    { ...primary, button: 1 },
+    { ...primary, ctrlKey: true },
+    { ...primary, defaultPrevented: true },
+  ]) {
+    const player = fakePlayer(t, {}, -2);
+    player.follow(line({ pos: 40 }));
+    if (isSeekInput(event)) player.sync.userSeeking();
+    player.sync.noticed('seeked');
+    assert.deepEqual(player.intents, []);
+    player.sync.stop();
+  }
+  assert.ok(isSeekInput(primary));
+});
+
 test('keyboard changes in a player menu cannot claim an in-flight correction', (t) => {
   for (const field of [
     'select',
@@ -1559,6 +1577,7 @@ test('keyboard changes in a player menu cannot claim an in-flight correction', (
     '[role="listbox"]',
     '[role="combobox"]',
     '[role="textbox"]',
+    '.ytp-volume-slider',
     '[contenteditable=""]',
     '[contenteditable="plaintext-only"]',
   ]) {

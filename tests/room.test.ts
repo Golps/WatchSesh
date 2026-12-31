@@ -515,6 +515,49 @@ test('a later explicit seek wins over the old solo wait position when a guest ar
   assert.equal(joined.timeline.pos, 85);
 });
 
+test('a dropout during an uninterrupted solo wait does not skip unseen content', () => {
+  for (const beforeLoss of [true, false]) {
+    for (const seek of [true, false]) {
+      let room = playingRoom('a', 'b');
+      const ad = { kind: 'wait', id: 'a', wait: 'ad' } as const;
+      if (beforeLoss) room = step(room, ad, 1_000);
+      room = step(room, { kind: 'lost', id: 'b' }, 2_000);
+      if (!beforeLoss) room = step(room, ad, 3_000);
+      room = step(room, { kind: 'wait', id: 'a', wait: 'buffering' }, 4_000);
+      if (seek)
+        room = step(
+          room,
+          { kind: 'intent', id: 'a', intent: intent({ pos: 85, playing: true, at: 5_000 }) },
+          5_000,
+        );
+      const pos = seek ? 85 : beforeLoss ? 41 : 43;
+      const dropout = 2_000 + DROP_OUT_AFTER;
+      room = step(room, { kind: 'tick' }, dropout);
+      assert.equal(room.timeline.hold, true);
+      assert.equal(room.timeline.pos, pos);
+      room = step(room, { kind: 'join', id: 'b', name: 'B', key: 'back' }, dropout + 500);
+      assert.equal(room.timeline.hold, true);
+      room = step(room, { kind: 'wait', id: 'a', wait: null }, dropout + 1_000);
+      assert.equal(room.timeline.rate, 1);
+      assert.equal(room.timeline.pos, pos);
+    }
+  }
+});
+
+test('late dropout alarms only rewind for waits still active when the friend dropped out', () => {
+  const held = step(playingRoom('a', 'b'), { kind: 'wait', id: 'a', wait: 'buffering' }, 0);
+  const expiry = WAIT_LIMIT.buffering;
+  const tick = { kind: 'tick' } as const;
+  for (const dropout of [expiry - 1, expiry, expiry + 1]) {
+    const lost = step(held, { kind: 'lost', id: 'b' }, dropout - DROP_OUT_AFTER);
+    const first = step(lost, tick, Math.min(dropout, expiry));
+    const timely = step(first, tick, Math.max(dropout, expiry));
+    const late = step(lost, tick, Math.max(dropout, expiry));
+    assert.equal(late.timeline.pos, timely.timeline.pos);
+    assert.equal(late.timeline.pos === 40, dropout <= expiry);
+  }
+});
+
 test('a hold that catches a scheduled start keeps its start point', () => {
   let room = playingRoom('a', 'b');
   room = step(
