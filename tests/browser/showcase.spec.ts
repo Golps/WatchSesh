@@ -695,6 +695,11 @@ test('the service card shows one service’s fine print at a time', async ({ pag
   // Netflix ads aren't detected, so the card must not promise that the sesh waits for them.
   await expect(note).toContainText('Ad-free plans work best');
   await expect(note).not.toContainText('The sesh waits for ads');
+  await expect(
+    page.locator('.service-note').filter({
+      hasText: 'WatchSesh can miss ads. When it spots one, the sesh waits up to two minutes.',
+    }),
+  ).toHaveCount(6);
   await tab('Prime Video').click();
   await expect(tab('Prime Video')).toHaveAttribute('aria-selected', 'true');
   await expect(tab('Netflix')).toHaveAttribute('aria-selected', 'false');

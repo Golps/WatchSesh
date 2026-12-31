@@ -218,6 +218,9 @@ test('the official host guide opens by keyboard and uses only the reviewed Railw
       /monthly (?:watch time|movie hours)|hours? estimate/i,
     );
     await expect(guide).toContainText('30-day trial');
+    await expect(guide.locator('#direct-limits')).toContainText(
+      'Railway deletes Trial volumes 30 days after credits expire.',
+    );
     await expect(guide).toContainText('Services pause');
     await expect(guide.getByRole('link')).toHaveAttribute(
       'href',
