@@ -1170,7 +1170,10 @@
           <h1 id="host-title" tabindex="-1">Host or <span>join?</span></h1>
           <article class="host-start" aria-labelledby="host-start-title">
             <h2 id="host-start-title">Host a movie night</h2>
-            <p id="host-description">You’ll need a Railway account for this preview.</p>
+            <p id="host-description">
+              Use a Railway account to set up a site you can reuse. Free plan limits apply. Install
+              WatchSesh on a computer to watch in sync.
+            </p>
             <div class="host-actions">
               <a id="start-host" class="button button-accent" href="#direct-guide"
                 >How hosting works</a
@@ -1340,8 +1343,11 @@
             required
           />
           <p class="help" id="owner-key-help">
-            Enter the dashboard password you saved during setup. This form sends it only to this
-            site.
+            <span data-standard>Enter the dashboard password you saved during setup.</span
+            ><span data-railway
+              >Use <code>SERVICE_ADMIN_KEY</code> from WatchSesh → Variables on Railway.</span
+            >
+            This form sends it only to this site.
             <a href="/privacy">How your key is handled</a>
           </p>
           <button class="button button-accent" type="submit" disabled>Unlock</button>
