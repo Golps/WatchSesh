@@ -375,6 +375,46 @@ test('switching to reduced motion during the film download waits for a play gest
   await expect(movie).toHaveJSProperty('paused', false);
 });
 
+test('reduced motion enabled during restart keeps the demo paused until resumed', async ({
+  page,
+}) => {
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await page.goto('/#inside');
+  const film = page.locator('.demo-show');
+  await film.scrollIntoViewIfNeeded();
+  const position = () => film.evaluate((video: HTMLVideoElement) => video.currentTime);
+  await expect.poll(position, { timeout: 20_000 }).toBeGreaterThan(0.2);
+  await film.evaluate((video: HTMLVideoElement) => {
+    // Hold the seek notification until the motion change reaches the demo.
+    video.addEventListener(
+      'seeked',
+      (event) => {
+        event.stopImmediatePropagation();
+        video.dataset['seek'] = 'held';
+        matchMedia('(prefers-reduced-motion: reduce)').addEventListener(
+          'change',
+          () => {
+            requestAnimationFrame(() => video.dispatchEvent(new Event('seeked')));
+          },
+          { once: true },
+        );
+      },
+      { capture: true, once: true },
+    );
+  });
+  const restart = page.getByRole('button', { name: 'Restart demo' });
+  await restart.click();
+  await expect(film).toHaveAttribute('data-seek', 'held');
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await expect(restart).toBeEnabled();
+  await expect(film).toHaveJSProperty('paused', true);
+  await page.getByRole('button', { name: 'Resume demo' }).click();
+  await expect.poll(position).toBeGreaterThan(0.2);
+  await restart.click();
+  await expect(restart).toBeEnabled();
+  await expect(film).toHaveJSProperty('paused', false);
+});
+
 test('the phone hero starts each sentence on a fresh line without clipping', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.goto('/');
