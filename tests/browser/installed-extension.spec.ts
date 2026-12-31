@@ -880,6 +880,7 @@ test('three installed viewers create, join, seek and recover from an ad', async 
     await settings.click();
     await chat.getByRole('button', { name: 'Leave sesh' }).click();
     const leave = chat.getByRole('dialog', { name: 'Leave this sesh?' });
+    await expect(leave).toHaveAccessibleDescription(/Only you will leave.*can keep watching/);
     for (const dismiss of ['Stay', 'Escape']) {
       if (dismiss === 'Stay') await leave.getByRole('button', { name: 'Stay' }).click();
       else await leave.press('Escape');
