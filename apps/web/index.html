@@ -1627,10 +1627,7 @@
                   </svg>
                 </button>
               </div>
-              <p>
-                Connect your video first to take the host controls. Then share this link with your
-                friends.
-              </p>
+              <p id="invite-guidance"></p>
               <p id="invite-password-note" class="help" hidden>
                 Send the room password separately. Keep your dashboard password private.
               </p>
@@ -2465,7 +2462,10 @@
       aria-describedby="manual-invite-help"
     >
       <h2 id="manual-invite-title">Copy your invite</h2>
-      <p id="manual-invite-help">Copy the selected link and share it only with people you trust.</p>
+      <p id="manual-invite-help">
+        Copy the selected link and share it only with people you trust.
+        <span id="manual-invite-password" hidden>Send the room password separately.</span>
+      </p>
       <label class="sr-only" for="manual-invite-link">Room invite link</label>
       <input id="manual-invite-link" class="input mono" readonly />
       <form method="dialog">

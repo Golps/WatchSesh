@@ -490,7 +490,11 @@ function renderRoom(next: RoomView): void {
   document.title = `${title} — WatchSesh`;
   element('room-code').textContent = next.code;
   input('invite-link').value = inviteUrl(next.code);
+  element('invite-guidance').textContent = next.members.length
+    ? 'Share this link with your friends. To watch in sync, they need the desktop extension and access to the video.'
+    : 'Connect your video first to become the host. Then share this link with your friends.';
   element('invite-password-note').hidden = !next.passwordProtected;
+  element('manual-invite-password').hidden = !next.passwordProtected;
   element<HTMLAnchorElement>('watch-link').href = SERVICES[next.service].watchUrl(
     next.timeline.mediaId,
   );
@@ -1303,7 +1307,11 @@ async function copyInvite(event: MouseEvent): Promise<void> {
     return;
   }
   if (view !== 'room' || snapshot?.code !== code) return;
-  notify('Invite copied. Send it to your group.');
+  notify(
+    snapshot.passwordProtected
+      ? 'Invite copied. Send the room password separately.'
+      : 'Invite copied.',
+  );
   pop(button);
 }
 element('copy-invite').addEventListener('click', copyInvite);

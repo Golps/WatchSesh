@@ -271,6 +271,7 @@ test('an owner creates a room and a guest joins with its code and chats', async 
     await friend.locator('#copy-invite').click();
     const manual = friend.locator('#manual-invite-link');
     await expect(manual).toBeVisible();
+    await expect(friend.locator('#manual-invite-password')).toBeHidden();
     await expect(manual).toHaveValue(invite.href);
     await expect(manual).toHaveJSProperty('selectionStart', 0);
     await expect(manual).toHaveJSProperty('selectionEnd', invite.href.length);
@@ -320,6 +321,17 @@ test('a full video room offers password-protected web chat only by choice', asyn
   await page.locator('#sesh-password').fill('chat-fixture');
   await page.locator('#submit-room').click();
   await expect(page.locator('#room')).toBeVisible({ timeout: 15000 });
+  await page.evaluate(() => {
+    Object.defineProperty(navigator, 'clipboard', {
+      value: {
+        writeText: async (link: string) => {
+          if (link !== location.href) throw new Error('Unexpected invite');
+        },
+      },
+    });
+  });
+  await page.locator('#copy-invite-ticket').click();
+  await expect(page.locator('#notice')).toContainText('Send the room password separately');
   const guest = await browser.newContext({ reducedMotion: 'reduce' });
   try {
     const friend = await guest.newPage();
@@ -353,6 +365,12 @@ test('a full video room offers password-protected web chat only by choice', asyn
     await friend.locator('#chat-input').fill('Here for chat');
     await friend.locator('#chat-input').press('Enter');
     await expect(page.locator('#messages')).toContainText('Here for chat');
+    await friend.evaluate(() => {
+      Object.defineProperty(navigator, 'clipboard', { value: undefined });
+    });
+    await friend.locator('#copy-invite').click();
+    await expect(friend.locator('#manual-invite-password')).toBeVisible();
+    expect((await friend.locator('#manual-invite-link').inputValue()) === page.url()).toBe(true);
   } finally {
     await guest.close();
   }

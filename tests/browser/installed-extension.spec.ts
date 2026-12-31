@@ -135,6 +135,8 @@ test.describe('first use', () => {
       await dashboard.locator('#video-url').fill(player.watchUrl);
       await dashboard.locator('#submit-room').click();
       await expect(dashboard.locator('#connect-panel')).toHaveAttribute('data-state', 'found');
+      const ticket = dashboard.locator('#invite-panel');
+      await expect(ticket).toContainText('Connect your video first');
       const videoTab = host.context.waitForEvent('page');
       await dashboard.locator('#connect-video').click();
       const hostVideo = await videoTab;
@@ -143,6 +145,8 @@ test.describe('first use', () => {
         timeout: 15000,
       });
       await dashboard.bringToFront();
+      await expect(ticket).not.toContainText('Connect your video first');
+      await expect(ticket).toContainText('Share this link');
       await dashboard.locator('#copy-invite-ticket').click();
       await expect(dashboard.locator('#notice')).toContainText('Invite copied');
       const invite = await dashboard.evaluate(() => navigator.clipboard.readText());
