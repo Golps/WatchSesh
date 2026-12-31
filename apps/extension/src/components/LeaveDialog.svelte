@@ -37,7 +37,7 @@
 <dialog tabindex="-1" in:rise|global={{ y: 8 }} bind:this={dialog} aria-labelledby="leave-title" aria-describedby="leave-description"
   oncancel={(event) => { event.preventDefault(); if (!busy) close(); }}>
   <h2 id="leave-title">Leave this sesh?</h2>
-  <p id="leave-description">You’ll disconnect from this sesh.</p>
+  <p id="leave-description">Only you will leave. Anyone else in the room can keep watching.</p>
   {#if error}<p class="error" role="alert">{error.message}</p>{/if}
   <form onsubmit={confirm} aria-busy={busy}>
     <button type="button" class="raised" disabled={busy} onclick={close}>Stay</button>

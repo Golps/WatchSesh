@@ -1247,6 +1247,71 @@ test('a failed lobby socket cannot interrupt a seek or chat for the room', async
   assert.deepEqual(anonymous.sent, []);
 });
 
+test('a lobby socket that cannot close does not block a password change for other viewers', async (t) => {
+  const { server, socket, sockets } = await roomWith({ now: allowed });
+  const first = new FakeSocket(newSeat(Date.now()), 'first');
+  const second = new FakeSocket(newSeat(Date.now()), 'second');
+  sockets.push(first, second);
+  for (const viewer of [first, second]) {
+    const result = await send(server, viewer, 'watch', { code: 'QA234DEFGH', name: 'Lobby' });
+    assert.ok(result?.['ok']);
+  }
+  t.mock.method(first, 'close', () => {
+    throw new Error('socket unavailable');
+  });
+  const changed = await send(server, socket, 'password', { password: 'movie night' });
+  await send(server, socket, 'chat', { text: 'After the change' });
+  for (const viewer of [first, second]) {
+    assert.equal(viewer.state.lobbyName, null);
+    assert.equal(
+      viewer.sent.some((message) => message['ev'] === 'chat'),
+      false,
+    );
+  }
+  assert.equal(second.closed, 'J15');
+  assert.ok(changed?.['ok']);
+});
+
+test('removing a viewer succeeds when their final notification cannot be delivered', async (t) => {
+  const { server, host, peer, room } = await playbackRoom();
+  t.mock.method(peer, 'send', () => {
+    throw new Error('socket unavailable');
+  });
+  const removed = await send(server, host, 'remove', { memberId: peer.state.memberId });
+  assert.equal(room().members.length, 1);
+  assert.equal(peer.state.memberId, null);
+  assert.equal(peer.closed, 'J14');
+  assert.ok(removed?.['ok']);
+});
+
+test('a rejoin still returns its new token when closing the old connection fails', async (t) => {
+  const { server, sockets, peer, room, token } = await playbackRoom();
+  const back = new FakeSocket(newSeat(Date.now()), peer.id);
+  sockets.push(back);
+  const id = peer.state.memberId;
+  t.mock.method(peer, 'close', () => {
+    throw new Error('socket unavailable');
+  });
+  const joined = await send(server, back, 'join', { code: room().code, name: 'Guest', token });
+  assert.equal(peer.state.memberId, null);
+  assert.equal(back.state.memberId, id);
+  assert.ok(joined?.['ok']);
+  assert.ok((joined['value'] as Joined).token);
+});
+
+test('a lobby reconnect sharing a connection id with a player leaves the player connected', async () => {
+  const { server, sockets, peer, room, press } = await playbackRoom();
+  const viewer = new FakeSocket(newSeat(Date.now()), peer.id);
+  sockets.push(viewer);
+  const id = peer.state.memberId;
+  const watched = await send(server, viewer, 'watch', { code: room().code, name: 'Lobby' });
+  assert.ok(watched?.['ok']);
+  assert.equal(peer.closed, null);
+  assert.equal(peer.state.memberId, id);
+  assert.ok((await press(peer, false, 64))?.['ok']);
+  assert.deepEqual(viewer.sent.at(-1)?.['timeline'], room().timeline);
+});
+
 test('a failed broadcast cannot leave a saved guest without a seat or token', async (t) => {
   const { server, socket, sockets, stored } = await roomWith({ now: allowed });
   const guest = new FakeSocket(newSeat(Date.now()), 'guest');

@@ -22,6 +22,7 @@ const hrefs = {
 
 const makeVideo = () =>
   Object.assign(new EventTarget(), {
+    closest: () => null,
     paused: true,
     ended: false,
     currentTime: 0,
@@ -84,7 +85,11 @@ function fixture(t: TestContext, service: keyof typeof hrefs, playingBeforeAd: b
   const document = {
     documentElement: {},
     visibilityState: 'visible',
-    querySelectorAll: (selector: string) => (selector === PLAYERS.hulu.player ? roots : []),
+    querySelectorAll(selector: string) {
+      if (selector === PLAYERS.hulu.player) return roots;
+      const match = this.querySelector(selector);
+      return match ? [match] : [];
+    },
     querySelector(selector: string) {
       switch (selector) {
         case '#movie_player':

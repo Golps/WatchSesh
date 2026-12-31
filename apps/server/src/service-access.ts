@@ -55,11 +55,10 @@ export class ServiceAccess extends DurableObject<AccessEnv> {
     ]);
     if ((opened ?? 0) > now || grants?.some((grant) => grant.code === code && grant.until > now))
       return { policy, known: true };
-    const rooms = await storage.get<Record<string, number>>(ROOMS);
-    const known =
-      (rooms?.[code] ?? 0) > now ||
-      // A room opened before this version wrote codes down may still be going.
-      now < (await this.#openedSince(storage, now)) + LIFETIME;
+    // A room opened before this version wrote codes down may still be going.
+    // A later registration for policy updates cannot extend that window.
+    const since = await this.#openedSince(storage, now);
+    const known = since !== 0 && now < since + LIFETIME;
     return { policy, known };
   }
 

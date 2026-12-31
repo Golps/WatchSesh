@@ -200,6 +200,31 @@ test('initial admission saves the chat cursor without showing old messages', asy
   await flush();
 });
 
+test('a host rejoins and opens video with the password submitted at creation', async (t) => {
+  const { client, socket } = setup(t);
+  const send = t.mock.method(socket, 'send');
+  // The dashboard grant can arrive after the form changed.
+  const starting = client.start({ ...create, password: 'submitted' }, 'later edit');
+  socket.open();
+  await flush();
+  socket.reply(success);
+  await starting;
+  socket.drop();
+  socket.open();
+  const watch = JSON.parse(send.mock.calls.at(-1)!.arguments[0]);
+  assert.equal(watch.op, 'watch');
+  assert.equal(watch.args.password, 'submitted');
+  socket.reply(success);
+  await flush();
+  assert.deepEqual(client.videoJoin(), {
+    do: 'join',
+    code: client.code,
+    name: 'Viewer',
+    password: 'submitted',
+    tab: 'new',
+  });
+});
+
 test('a second drop during a lobby rejoin recovers but a refusal still ends it', async (t) => {
   const { socket, statuses, ended } = await watching(t);
 

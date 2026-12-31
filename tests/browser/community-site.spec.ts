@@ -217,6 +217,8 @@ test('an owner creates a room and a guest joins with its code and chats', async 
   await page.locator('#video-url').fill('https://www.youtube.com/watch?v=aqz-KE-bpKQ');
   await page.locator('#submit-room').click();
   await expect(page.locator('#room')).toBeVisible({ timeout: 15000 });
+  await expect(page.locator('#owner-tools')).toHaveJSProperty('hidden', true);
+  await expect(page.locator('#video-url')).toHaveValue('');
   const invite = new URL(await page.locator('#invite-link').inputValue());
   expect(invite.origin).toBe(base.origin);
   const code = new URLSearchParams(invite.hash.slice(1)).get('room')!;
@@ -298,9 +300,22 @@ test('an owner creates a room and a guest joins with its code and chats', async 
     await expect(page.getByText('One message', { exact: true })).toHaveCount(1);
     await expect(friend.locator('.chat-note')).toContainText('last 50 messages');
     await friend.locator('#chat-input').fill('Private draft');
+    // Opening a second invitation in this tab must not relabel the active chat.
+    await friend.evaluate((current) => {
+      location.hash = 'room=' + (current === 'ABC234DEFG' ? 'ABC234DEFH' : 'ABC234DEFG');
+    }, code);
+    await expect(friend.locator('#notice')).toContainText('Leave this room');
+    expect(friend.url() === invite.href).toBe(true);
+    await expect(friend.locator('#chat-input')).toHaveValue('Private draft');
+    await expect(friend.locator('#messages')).toContainText('Next draft');
     await friend.locator('#leave').click();
     await expect(friend.locator('#chat-input')).toHaveValue('');
     await expect(friend.locator('#messages')).toBeEmpty();
+    await expect(friend.locator('#hero-join-code')).toHaveValue('');
+    await expect(friend.locator('#hero-extension')).toHaveAttribute('href', '/install');
+    await expect(friend.locator('#invite-link')).toHaveValue('');
+    await expect(friend.locator('#room-code')).toBeEmpty();
+    await expect(friend.locator('#members')).toBeEmpty();
   } finally {
     await guest.close();
   }
@@ -347,8 +362,11 @@ test('a full video room offers password-protected web chat only by choice', asyn
     const password = friend.locator('#sesh-password');
     await expect(password).toBeVisible();
     await password.fill('chat-fixture');
+    await friend.locator('#password-field .reveal-button').click();
     await password.press('Enter');
     await expect(friend.locator('#chat-input')).toBeVisible();
+    await expect(password).toHaveValue('');
+    await expect(password).toHaveAttribute('type', 'password');
     await expect(friend.locator('html')).toHaveAttribute('data-joins', '1');
     await friend.locator('#chat-input').fill('Here for chat');
     await friend.locator('#chat-input').press('Enter');
@@ -493,6 +511,10 @@ test('a changed room supersedes the pending status check and both install links'
   });
   await expect(page.locator('#return-invite')).toBeHidden();
   await expect(page.locator('#install-join-link')).toHaveAttribute('href', '/join');
+  await page.goto('/install?room=ABC234DEFG#room=ABC234DEFH');
+  await expect(page.locator('#return-invite')).toBeHidden();
+  await expect(page.locator('#install-join-link')).toHaveAttribute('href', '/join');
+  await expect(page.locator('.site-nav a[href^="/install"]')).toHaveAttribute('href', '/install');
 
   await page.addInitScript(() => {
     window.addEventListener('message', (event) => {
@@ -504,6 +526,106 @@ test('a changed room supersedes the pending status check and both install links'
   await page.goto('/join#room=ABC234DEFG');
   await expect(page.locator('#member-name')).toBeVisible();
   await expect(page.locator('#invite-code')).toHaveValue('ABC234DEFH');
+});
+
+test('an incomplete or ambiguous replacement invite discards the previous code and password', async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    window.addEventListener('message', (event) => {
+      if (event.source !== window || event.data?.source !== 'watchsesh:site') return;
+      const { command, id } = event.data;
+      if (command.do === 'join') {
+        const root = document.documentElement;
+        root.dataset['joins'] = (root.dataset['joins'] ?? '') + command.code;
+      }
+      const status = { link: 'off', version: 'test', code: null, name: null, notice: null };
+      const answer = command.do === 'status' ? { ok: true, status } : { ok: false, code: 'J15' };
+      window.postMessage({ source: 'watchsesh:extension', id, answer }, location.origin);
+    });
+  });
+  const password = page.locator('#sesh-password');
+  const invite = page.locator('#invite-code');
+  for (const replacement of ['BAD', '', 'ABC234DEFG&room=ABC234DEFH']) {
+    await page.goto('/join#room=ABC234DEFG');
+    await password.fill('room fixture');
+    const attempts = await page.locator('html').getAttribute('data-joins');
+    await page.goto('/join#room=' + replacement);
+    await expect(invite).toBeFocused();
+    await expect(invite).toHaveValue('');
+    await expect(password).toHaveValue('');
+    await expect(password).toBeHidden();
+    await expect(page.locator('#form-error')).toContainText('full invite');
+    await expect(page.locator('.site-nav a[href^="/install"]')).toHaveAttribute('href', '/install');
+    expect(await page.locator('html').getAttribute('data-joins')).toBe(attempts);
+  }
+  await page.goto('/join#room=ABC234DEFG');
+  await password.fill('room fixture');
+  await page.evaluate(() => {
+    location.hash = '';
+  });
+  await expect(invite).toHaveValue('');
+  await expect(password).toHaveValue('');
+  await expect(password).toBeHidden();
+  await invite.fill('https://friend.example/join#room=ABC234DEFG');
+  await invite.press('Enter');
+  await expect(page.locator('#review-invite')).toBeVisible();
+  await page.goto('/join#room=ABC234DEFH');
+  await expect(page.locator('#review-invite')).toBeHidden();
+  await expect(page.locator('#open-host-invite')).not.toHaveAttribute('href', /.+/);
+  await expect(invite).toHaveValue('ABC234DEFH');
+  await expect(password).toBeFocused();
+});
+
+test('a missing dashboard module leaves credentials disabled and explains recovery', async ({
+  page,
+}) => {
+  await page.route(/\/assets\/owner-[^/]+\.js$/, (route) => route.abort());
+  await page.goto('/owner');
+  await expect(page.locator('#owner-status')).toContainText('refresh');
+  await expect(page.locator('#owner-key')).toBeDisabled();
+  await expect(page.getByRole('button', { name: 'Unlock' })).toBeDisabled();
+});
+
+test('a late lobby admission never renders the previous invitation', async ({ page }) => {
+  const room = openRoom(
+    'ABC234DEFG',
+    {
+      service: 'youtube',
+      mediaId: 'aqz-KE-bpKQ',
+      title: 'Old movie',
+      playing: false,
+      pos: 0,
+      control: 'everyone',
+    },
+    0,
+  );
+  const active = step(room, { kind: 'join', id: 'host', name: 'Previous host', key: 'host' }, 0);
+  let admit: (() => void) | undefined;
+  await page.routeWebSocket('**/*', (socket) => {
+    socket.onMessage((message) => {
+      if (message === KEEPALIVE.ping) return socket.send(KEEPALIVE.pong);
+      const { id, op } = JSON.parse(String(message));
+      if (op === 'watch')
+        admit = () =>
+          socket.send(JSON.stringify({ re: id, ok: true, value: viewOf(active, 1, 0) }));
+    });
+  });
+  await page.goto('/join#room=' + room.code);
+  await page.locator('#member-name').fill('Guest');
+  await page.locator('#submit-room').click();
+  await expect.poll(() => !!admit).toBe(true);
+  await expect(page.locator('#loading-title')).toBeFocused();
+  await page.evaluate(() => {
+    location.hash = 'room=BAD';
+  });
+  admit!();
+  await expect(page.locator('#form-error')).toContainText('full invite');
+  await expect(page).not.toHaveTitle(/Old movie/);
+  await expect(page.locator('#room-code')).toBeEmpty();
+  await expect(page.locator('#invite-link')).toHaveValue('');
+  await expect(page.locator('#watch-link')).not.toHaveAttribute('href', /aqz-KE-bpKQ/);
+  await expect(page.locator('#members')).toBeEmpty();
 });
 
 test('owner sign-in waits for its handler before accepting clicks or Enter', async ({ page }) => {
@@ -628,6 +750,7 @@ test('the dashboard only manages rooms, even on an older host in maintenance', a
     if (mode === 'maintenance') {
       await expect(create).toBeDisabled();
       await expect(tools).toContainText('maintenance');
+      await expect(tools.getByRole('button', { name: 'Lock owner settings' })).toBeFocused();
     } else await expect(create).toBeEnabled();
     await tools.getByRole('button', { name: 'Lock owner settings' }).click();
     await expect(page.getByLabel('Owner key')).toHaveValue('');
@@ -724,6 +847,7 @@ test('privacy covers current chat without retired support links or files', async
 
 test('primary action text meets the contrast target in both themes', async ({ page }) => {
   await page.goto('/');
+  await page.setViewportSize({ width: 768, height: 600 });
   const button = page.locator('.host-own');
   const contrast = () => contrastOf(button);
   for (const theme of ['light', 'dark']) {
@@ -732,11 +856,26 @@ test('primary action text meets the contrast target in both themes', async ({ pa
     }, theme);
     await page.mouse.move(0, 0);
     await expect.poll(contrast).toBeGreaterThanOrEqual(4.5);
+    await expect
+      .poll(() => contrastOf(page.locator('.faq details[open] summary')))
+      .toBeGreaterThanOrEqual(4.5);
     await button.hover();
     await expect.poll(contrast).toBeGreaterThanOrEqual(4.5);
     await button.focus();
     await expect(button).toBeFocused();
     await expect.poll(contrast).toBeGreaterThanOrEqual(4.5);
+  }
+});
+
+test('the dashboard action fits landscape phones and small tablets', async ({ page }) => {
+  await page.goto('/');
+  await page.evaluate(() => document.fonts.ready);
+  for (const width of [720, 721, 740, 768, 820, 901]) {
+    await page.setViewportSize({ width, height: 390 });
+    await expect(page.locator('.site-header a[href="/owner"]')).toBeInViewport({ ratio: 1 });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+      width + 1,
+    );
   }
 });
 
@@ -1042,12 +1181,14 @@ test('host-only lobby controls follow the paired video tab and handle a change o
       if (document.body.dataset['view'] !== 'room') return;
       const { command, id } = event.data;
       const code = new URLSearchParams(location.hash.slice(1)).get('room');
+      const role = data['role'];
       const status = {
-        code,
+        code: role === 'elsewhere' ? 'ABC234DEFH' : code,
         version: 'test',
-        link: 'live',
+        link: role === 'elsewhere' || role === 'reconnecting' ? 'reconnecting' : 'live',
         roomControls: true,
-        ...(data['role'] !== 'legacy' && { isHost: data['role'] === 'host' }),
+        ...(role !== 'legacy' && { isHost: role === 'host' }),
+        ...(role === 'free' && { code: null, link: 'off' }),
       };
       if (command.do === 'remote') data['role'] = 'guest';
       const answer = command.do === 'remote' ? { ok: false, code: 'J12' } : { ok: true, status };
@@ -1074,6 +1215,18 @@ test('host-only lobby controls follow the paired video tab and handle a change o
   // Older paired extensions still support room-scoped commands.
   await refresh('legacy');
   await expect(toggle).toBeEnabled();
+  await expect(page.locator('#playback-status')).toContainText('your video tab');
+  await refresh('reconnecting');
+  await expect(page.locator('#extension-heading')).toContainText('Reconnecting your YouTube tab');
+  await expect(page.locator('#playback-status')).not.toContainText('your video tab');
+  await refresh('elsewhere');
+  await expect(page.locator('#extension-heading')).toContainText('in another room');
+  await expect(page.locator('#extension-detail')).toContainText('leave the other room');
+  await expect(page.locator('#connect-video')).toBeHidden();
+  await refresh('free');
+  await expect(page.locator('#connect-video')).toBeVisible();
+  await expect(page.locator('#connect-video')).toBeEnabled();
+  await expect(page.locator('#connect-video')).toContainText('Open YouTube & connect');
 });
 
 async function leaveVideo(
@@ -1342,5 +1495,5 @@ test('the lobby distinguishes automatic restarts from play presses', async ({ pa
   publish(viewOf(room, 3, at + 2));
   await expect(page.locator('#messages')).toContainText('Playback resumed');
   await expect(page.locator('#messages')).not.toContainText('Sam pressed play');
-  await expect(status).toHaveText('Watch in your video tab.');
+  await expect(status).toHaveText('YouTube');
 });

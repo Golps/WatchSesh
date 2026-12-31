@@ -232,7 +232,13 @@ function listenToPopupAndChat(sesh: Sesh): void {
     await browser.tabs.create({ url: owner.href, active: true, windowId, openerTabId: tabId });
   });
   onMessage('popup:join', async ({ data }) => {
-    if ((await readSesh()).membership) throw new WatchSeshError('J03');
+    // A different site can be paired before a popup reloads or during a tab read.
+    const revision = hostRevision();
+    const host = await loadHost();
+    const state = await readSesh();
+    if (!host || host.origin !== data.origin || revision !== hostRevision())
+      throw new WatchSeshError('E01');
+    if (state.membership) throw new WatchSeshError('J03');
     if (data.name) await saveName(data.name);
     else await nameOrFriendly();
     // The popup's tab plays the sesh only when it is already on the sesh's
@@ -240,6 +246,7 @@ function listenToPopupAndChat(sesh: Sesh): void {
     const activeTab = await browser.tabs.get(data.tabId).catch(() => {
       throw new WatchSeshError('E02');
     });
+    if (revision !== hostRevision()) throw new WatchSeshError('E01');
     const here = servicePage(activeTab.url);
     await sesh.join(
       data.code,

@@ -12,6 +12,7 @@ import {
   type OpName,
   type ReplyOf,
   type RoomView,
+  type SiteCommand,
 } from '@watchsesh/shared';
 
 // A keep-alive the room doesn't answer this fast means a dead connection that the
@@ -106,13 +107,24 @@ export class RoomClient {
 
   /** Opens a new sesh when `create` is given, otherwise watches the existing one. */
   async start(create?: NewSesh, password?: string): Promise<void> {
-    this.#password = password;
+    this.#password = create ? create.password : password;
     await this.#opened();
     if (!create) return this.#watch();
     this.#chatCursor = null; // A newly created room has no earlier messages.
     this.#show(await this.#ask('create', { ...create, name: this.name }));
     this.#admitted = true;
     this.callbacks.status('live');
+  }
+
+  /** The video and reconnects use the same admission details, even after the form is cleared. */
+  videoJoin(): SiteCommand {
+    return {
+      do: 'join',
+      code: this.code,
+      name: this.name,
+      ...(this.#password ? { password: this.#password } : {}),
+      tab: 'new',
+    };
   }
 
   async chat(text: string): Promise<void> {
@@ -136,6 +148,7 @@ export class RoomClient {
   close(): void {
     if (this.#closed) return;
     this.#closed = true;
+    this.#password = undefined;
     this.#heard();
     const reason = this.#endReason ?? 'N02';
     for (const finish of this.#opening) finish(new WatchSeshError(reason));

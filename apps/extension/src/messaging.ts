@@ -87,7 +87,13 @@ interface Messages {
   // The popup and the chat.
   /** Opens the paired owner's website with the video and current playback position. */
   'sesh:host-video'(request: { tabId: number | null }): void;
-  'popup:join'(request: { code: string; name?: string; password?: string; tabId: number }): void;
+  'popup:join'(request: {
+    origin: string;
+    code: string;
+    name?: string;
+    password?: string;
+    tabId: number;
+  }): void;
   'sesh:open-chat'(): void;
   /** From the chat on a page other than the show: steer the tab back to it. */
   'sesh:back-to-show'(): void;

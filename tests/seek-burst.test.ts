@@ -119,6 +119,32 @@ test('a skip the room never answers stops holding the player back', (t) => {
   assert.equal(me.video.currentTime, 11);
 });
 
+test('a rejected or unanswered scrub restores the same paused room position', (t) => {
+  for (const result of ['revoked', 'declined', 'unanswered']) {
+    t.mock.timers.reset();
+    const me = viewer(t, { pos: 10, rate: 0 });
+    me.hear({ pos: 30 });
+    me.sync.noticed('seeked');
+    assert.deepEqual(me.did, ['seek 30']);
+
+    // The guest moved after aligning. A refusal or a reconnect can return
+    // exactly the same timeline, including its sequence number.
+    const skip = me.skipTo(70, result !== 'declined');
+    if (result === 'unanswered') me.wait(3_100);
+    else {
+      const refusal =
+        result === 'revoked' ? { mayControl: false } : { declinedPressId: skip.pressId! };
+      me.hear({ seq: 2 }, refusal);
+    }
+    assert.equal(me.video.currentTime, 30, result);
+    me.sync.noticed('seeked');
+    me.wait(500);
+    assert.deepEqual(me.did, ['seek 30', 'seek 30']);
+    assert.equal(me.intents.length, 1);
+    me.sync.stop();
+  }
+});
+
 test('losing control or changing title ends the wait for a skip', (t) => {
   for (const change of ['control', 'title'] as const) {
     t.mock.timers.reset();
