@@ -268,7 +268,7 @@ test('installed extension preserves join errors across the background boundary',
   try {
     const page = await context.newPage();
     await page.goto(`chrome-extension://${id}/popup.html`);
-    const join = (origin: string) =>
+    const join = (site: string) =>
       page.evaluate(async (origin) => {
         const api = (
           globalThis as unknown as {
@@ -290,7 +290,7 @@ test('installed extension preserves join errors across the background boundary',
           timestamp: Date.now(),
           data: { origin, code: 'QA234DEFGH', name: 'Test viewer', tabId: tabs[0]!.id },
         });
-      }, origin);
+      }, site);
     expect((await join('https://other.test')).err).toMatchObject({ code: 'E01' });
     const result = await join(fixtureOrigin());
     expect(
