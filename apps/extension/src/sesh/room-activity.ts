@@ -56,7 +56,16 @@ export function describeRoomChange(
   if (catchingUp) return lines;
   const old = was.timeline;
   const now = next.timeline;
-  if (now.seq === old.seq || now.by === null) return lines;
+  if (now.seq === old.seq) return lines;
+  if (now.by === null) {
+    // When the last dropped seat expires, the room stays paused until Play.
+    const pausedAfterDrop = old.hold && !now.hold && now.rate === 0 && heldFor(was)?.dropped;
+    const solo = next.members.length === 1 ? next.members[0] : null;
+    const canPlay =
+      solo?.id === me && next.hostId === me && !solo.dropped && !solo.wait && !solo.behind;
+    if (pausedAfterDrop && canPlay) lines.push('Press play to continue');
+    return lines;
+  }
   const who = nameOf(now.by);
   // Nobody chose these jumps. The room follows someone watching alone from where
   // their video was, and through every stall; only their own presses carry an id.
