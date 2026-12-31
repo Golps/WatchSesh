@@ -347,6 +347,34 @@ test('reduced motion keeps chat available without loading the movie before optin
   expect(clips).toEqual([]);
 });
 
+test('switching to reduced motion during the film download waits for a play gesture', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  const clip = '**/media/tears-of-steel-*.mp4';
+  const download = Promise.withResolvers<void>();
+  await page.route(clip, async (route) => {
+    await download.promise;
+    await route.continue();
+  });
+  const play = page.getByRole('button', { name: 'Play the demo' });
+  try {
+    await Promise.all([page.waitForRequest(clip), page.goto('/#inside')]);
+    // The wall can request this same film before the chat frame has initialized.
+    await expect(page.frameLocator('.demo-chat').locator('html')).toHaveAttribute('data-phone', '');
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await expect(play).toBeVisible();
+  } finally {
+    download.resolve();
+  }
+  const movie = page.locator('.demo-show');
+  await expect(movie).toHaveAttribute('src', /^blob:/);
+  await expect(movie).toHaveJSProperty('paused', true);
+  await play.click();
+  await expect(movie).toHaveJSProperty('paused', false);
+});
+
 test('the phone hero starts each sentence on a fresh line without clipping', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.goto('/');
