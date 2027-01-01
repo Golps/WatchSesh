@@ -448,13 +448,16 @@ test('three installed viewers create, join, seek and recover from an ad', async 
       await expect
         .poll(() => video.locator('video').evaluate((v) => (v as HTMLVideoElement).readyState))
         .toBeGreaterThanOrEqual(3);
+      viewers.push({ popup, video, releaseMedia });
+    }
+    // The 30-second host clip can end while the other profiles start and pair.
+    for (const { video } of viewers) {
       await video.locator('video').evaluate(async (v: HTMLVideoElement) => {
         const duration = Math.floor(v.duration);
         document.querySelector('.ytp-time-duration')!.textContent =
           Math.floor(duration / 60) + ':' + String(duration % 60).padStart(2, '0');
         await v.play();
       });
-      viewers.push({ popup, video, releaseMedia });
     }
     const send = async (index: number, type: string, data: Record<string, unknown> | 'host') => {
       const result = await viewers[index]!.popup.evaluate(
@@ -488,6 +491,7 @@ test('three installed viewers create, join, seek and recover from an ad', async 
     const code = (await room(0))!.code;
     // A solo host can play through their own ad. The second viewer must wait
     // rather than starting the show while the host still sees the ad.
+    await expect.poll(async () => (await room(0))?.timeline.rate).toBe(1);
     const hostAd = viewers[0]!.video.locator('#movie_player');
     await hostAd.evaluate((el) => el.classList.add('ad-showing'));
     await expect.poll(async () => (await room(0))?.members[0]?.wait).toBe('ad');
