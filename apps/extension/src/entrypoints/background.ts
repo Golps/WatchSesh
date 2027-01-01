@@ -184,7 +184,6 @@ function listenToWatchPages(sesh: Sesh): (tabId: number, url: string) => void {
         data.wait === null && tab.pendingUrl && current?.service.id !== data.service
           ? servicePage(tab.url)
           : current;
-      if (!matches(page)) return;
       const state = await readSesh();
       if (
         order < acceptedWait ||
@@ -195,6 +194,13 @@ function listenToWatchPages(sesh: Sesh): (tabId: number, url: string) => void {
         (checking.url !== undefined && !matches(servicePage(checking.url)))
       )
         return;
+      if (!matches(page)) {
+        // If the viewer cancels a title change, the original player may
+        // have no further transition to report. Let it retry once.
+        if (tab.pendingUrl && current?.service.id === data.service && matches(servicePage(tab.url)))
+          throw new WatchSeshError('P02');
+        return;
+      }
       acceptedWait = order;
       await sesh.wait(data.wait);
     } finally {

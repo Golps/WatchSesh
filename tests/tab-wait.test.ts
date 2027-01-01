@@ -165,7 +165,7 @@ function harness(t: TestContext) {
       pausedLookup = pending;
       return () => pending.resolve();
     },
-    pending(target: string) {
+    pending(target: string | undefined) {
       pendingUrl = target;
     },
   };
@@ -293,4 +293,17 @@ test('a preloaded replacement off the service releases the old player’s hold',
   await flush();
   assert.equal(h.room.members[0]?.wait, null);
   assert.equal(h.room.timeline.hold, false);
+});
+
+test('a canceled title navigation can retry the original player’s wait change', async (t) => {
+  const h = harness(t);
+  await flush();
+  for (const wait of ['ad', null] as const) {
+    h.pending(nextMovie);
+    await assert.rejects(h.report(wait), { code: 'P02' });
+    assert.equal(h.room.timeline.hold, wait === null);
+    h.pending(undefined);
+    await h.report(wait);
+    assert.equal(h.room.timeline.hold, wait === 'ad');
+  }
 });
