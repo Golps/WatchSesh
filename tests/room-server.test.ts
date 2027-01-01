@@ -808,6 +808,30 @@ for (const clearing of [false, true]) {
   }
 }
 
+test('players see an ad timeout once even if planning the next alarm fails', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: 100_000 });
+  const { server, host, peer, storage, room, press } = await playbackRoom();
+  await press(host, true);
+  await send(server, peer, 'wait', { wait: 'ad' });
+  assert.equal(room().timeline.hold, true);
+  host.sent.length = 0;
+  const alarm = t.mock.method(storage, 'setAlarm', async () => {
+    throw new Error('alarm unavailable');
+  });
+
+  t.mock.timers.tick(WAIT_LIMIT.ad);
+  await assert.rejects(server.onAlarm(), /alarm unavailable/);
+  assert.equal(alarm.mock.callCount(), 2);
+  assert.equal(room().timeline.hold, false);
+  const changes = () => host.sent.filter((frame) => frame['ev'] === 'room');
+  assert.equal(changes().length, 1);
+  assert.equal((changes()[0]!['room'] as RoomView).timeline.hold, false);
+
+  alarm.mock.restore();
+  await server.onAlarm();
+  assert.equal(changes().length, 1);
+});
+
 test('a wait that fails to save never pauses another player', async (t) => {
   const { server, host, peer, storage, room, press } = await playbackRoom();
   await press(host, true);

@@ -609,15 +609,9 @@ export class SeshRoom extends Server<Env> {
         return done(this.#view(this.#room!, this.#rev, now));
       }
       case 'wait':
-        // A stored wait affects every player, including its sender. Even if
-        // scheduling fails, announce the saved change while we still have it.
-        try {
-          await this.#apply({ kind: 'wait', id, wait: request.args.wait }, undefined, false);
-          // An identical retry can repair the alarm without renewing the wait.
-          if (this.#room === room) await this.#planAlarm();
-        } finally {
-          if (this.#room && this.#room !== room) this.#announce(room, this.#room);
-        }
+        await this.#apply({ kind: 'wait', id, wait: request.args.wait });
+        // An identical retry can repair the alarm without renewing the wait.
+        if (this.#room === room) await this.#planAlarm();
         return done();
       case 'measure':
         // Only the start lead uses this, so nobody needs to hear about it.
@@ -920,15 +914,18 @@ export class SeshRoom extends Server<Env> {
     const usage = await this.#store(next, undefined, retiring);
     try {
       if (retiring !== extra) this.#retireAt = await nextRetirement(this.ctx.storage);
-      // The room is already saved. Repeating a wait is a no-op, so a
-      // client retry cannot restore its deadline or notify the other players.
-      // Retry only the alarm, recomputing it from the current deadlines.
+      // Retry only the alarm. The room is already saved.
       try {
         await this.#planAlarm();
       } catch {
         await this.#planAlarm();
+      } finally {
+        // A saved wait or timeout has no second transition to announce, even
+        // if both alarm writes fail. The players still need the new clock.
+        if (announce && !sender) this.#announce(before, next);
       }
-      if (announce) this.#announce(before, next, sender);
+      // A join or intent still needs to succeed before excluding its sender.
+      if (announce && sender) this.#announce(before, next, sender);
     } finally {
       // An expiring seat can change the rate just as a report is due. Send
       // playback first, then enforce that report without asking a second time.
