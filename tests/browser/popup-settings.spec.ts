@@ -139,6 +139,83 @@ test('only the host sees sesh settings in the popup', async () => {
   });
 });
 
+test('the popup keeps rejoin refusals after the saved offer clears', async () => {
+  await withExtension(async (context, id) => {
+    const roomCode = 'ABC234DEFG';
+    const empty = { ...sesh('m1'), link: 'off', membership: null, room: null, tabId: null };
+    const offer = {
+      why: 'closed',
+      code: roomCode,
+      service: 'youtube',
+      title: 'Sample video',
+      until: Date.now() + 60_000,
+    };
+    const page = await context.newPage();
+    const invite = page.getByLabel('Invite link or code');
+    const password = page.getByLabel('Sesh password', { exact: true });
+    const rejoin = page.getByRole('button', { name: 'Rejoin the sesh' });
+    const refuse = async (reason: string, edit?: string) => {
+      await saveSettings(context, id, { sesh: { ...empty, rejoin: offer } });
+      await page.goto(`chrome-extension://${id}/popup.html`);
+      await expect(rejoin).toBeVisible();
+      // The background rolls back the saved seat before reporting the error.
+      // Deliver those two events independently, as the installed popup receives them.
+      await page.evaluate((code) => {
+        const api = (
+          globalThis as unknown as {
+            chrome: { runtime: { sendMessage(message: { type: string }): Promise<unknown> } };
+          }
+        ).chrome;
+        api.runtime.sendMessage = async ({ type }) => {
+          if (type !== 'popup:join') throw new Error('Unexpected popup request');
+          await new Promise<void>((done) => {
+            window.addEventListener('fixture:refuse', () => done(), { once: true });
+          });
+          return { err: { code, message: code } };
+        };
+      }, reason);
+      if (reason === 'J01') await page.getByRole('button', { name: 'Join', exact: true }).click();
+      await rejoin.click();
+      await expect(page.getByRole('button', { name: 'Join', exact: true })).toBeDisabled();
+      await saveSettings(context, id, { sesh: empty });
+      await expect(rejoin).toHaveCount(0);
+      if (edit) await invite.fill(edit);
+      await page.evaluate(() => window.dispatchEvent(new Event('fixture:refuse')));
+      if (!edit)
+        await expect(page.getByRole('button', { name: 'Join', exact: true })).toBeEnabled();
+    };
+
+    await refuse('J15');
+    await expect(invite).toHaveValue(roomCode);
+    await expect(password).toBeFocused();
+    await expect(password).toHaveValue('');
+    await password.fill('incorrect');
+    await password.press('Enter');
+    await page.evaluate(() => window.dispatchEvent(new Event('fixture:refuse')));
+    await expect(password).toBeFocused();
+    await expect(password).toHaveValue('');
+
+    for (const [code, message] of [
+      ['J01', "We couldn't find that sesh."],
+      ['J08', 'This sesh has ended.'],
+    ] as const) {
+      await refuse(code);
+      await expect(page.getByRole('alert')).toContainText(
+        message + ' Ask the host for a fresh invite.',
+      );
+      await expect(invite).toBeFocused();
+      await expect(password).toHaveCount(0);
+    }
+
+    const other = 'https://other.test/join#room=ABD234DEFG';
+    await refuse('J15', other);
+    await expect(invite).toHaveValue(other);
+    await expect(page.getByRole('button', { name: 'Connect to this host' })).toBeVisible();
+    await expect(password).toHaveCount(0);
+    await expect(page.locator('#join-problem')).toBeEmpty();
+  });
+});
+
 test('minimized chat counts new peer messages across reconnects without replaying history', async () => {
   await withExtension(async (context, id) => {
     const first = sesh('m1');

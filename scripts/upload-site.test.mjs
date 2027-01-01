@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import test from 'node:test';
 import ts from 'typescript';
-import { analyticsSwitch, officialConfig } from './upload-site.mjs';
+import { analyticsSwitch, officialConfig, withUploadConfig } from './upload-site.mjs';
 
 const { config: community } = ts.parseConfigFileTextToJson(
   'wrangler.jsonc',
@@ -34,6 +36,31 @@ const change = (edit) => {
   edit(settings);
   return () => officialConfig(community, settings);
 };
+
+test('the live configuration is private and temporary, even when an upload fails', (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'upload-test-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const path = join(dir, 'wrangler.official.json');
+  const config = officialConfig(community, live());
+  const inspect = () => {
+    assert.deepEqual(JSON.parse(readFileSync(path, 'utf8')), config);
+    if (process.platform !== 'win32') assert.equal(statSync(path).mode & 0o077, 0);
+  };
+  withUploadConfig(path, config, inspect);
+  assert.equal(existsSync(path), false);
+  assert.throws(
+    () =>
+      withUploadConfig(path, config, () => {
+        inspect();
+        throw new Error('Upload failed');
+      }),
+    /Upload failed/,
+  );
+  assert.equal(existsSync(path), false);
+  writeFileSync(path, 'existing file');
+  assert.throws(() => withUploadConfig(path, config, inspect), { code: 'EEXIST' });
+  assert.equal(readFileSync(path, 'utf8'), 'existing file');
+});
 
 test('uploads keep the settings of the live Worker', () => {
   const config = officialConfig(community, live());

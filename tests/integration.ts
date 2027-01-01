@@ -504,16 +504,20 @@ try {
   const withoutGuest = (await waitingPlayer.next('room')).room;
   assert.equal(withoutGuest.timeline.rate, 1);
   await waitingPlayer.ok('wait', { wait: 'buffering' });
-  assert.equal((await waitingPlayer.next('room')).room.timeline.hold, false);
+  // Until a dropout, sync still sees a second viewer. Keep the movie at
+  // the start of this wait even if the decoder recovers before the rejoin.
+  const duringBlip = (await waitingPlayer.next('room')).room.timeline;
+  assert.equal(duringBlip.hold, true);
   const overlapReplacement = await new Client(overlapCode, overlapOrigin).open();
   const reclaimed = await overlapReplacement.ok('join', {
     code: overlapCode,
-    name: 'Viewer B',
+    // A name change is visible even when the hold survives the reconnect unchanged.
+    name: 'Viewer B returned',
     token: overlapGuestSeat.token,
   });
   assert.equal(reclaimed.memberId, overlapGuestSeat.memberId);
   assert.equal(reclaimed.room.members.length, 2);
-  assert.equal(reclaimed.room.timeline.hold, true);
+  assert.deepEqual(reclaimed.room.timeline, duringBlip);
   assert.equal(
     reclaimed.room.members.find((m) => m.id === waitingSeat.memberId)?.wait,
     'buffering',

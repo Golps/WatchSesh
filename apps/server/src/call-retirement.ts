@@ -4,6 +4,22 @@ const PREFIX = 'retired-call:';
 export const SESSION_OWNER_PREFIX = 'call-session:';
 type Retirement = { at: number; attempts: number; generation: string };
 
+// The async Durable Object API accepts up to 128 keys per put or delete.
+const BATCH_SIZE = 128;
+
+/** Keep the room and its retirements atomic even when many viewers leave together. */
+export async function saveWithRetirements(
+  storage: DurableObjectStorage,
+  values: Record<string, unknown>,
+): Promise<void> {
+  if (Object.keys(values).length <= BATCH_SIZE) return storage.put(values);
+  const entries = Object.entries(values);
+  await storage.transaction(async (txn) => {
+    for (let i = 0; i < entries.length; i += BATCH_SIZE)
+      await txn.put(Object.fromEntries(entries.slice(i, i + BATCH_SIZE)));
+  });
+}
+
 /** Persist cleanup before attempting provider I/O, so eviction cannot lose it. */
 export async function retireSession(
   storage: DurableObjectStorage,
@@ -139,6 +155,7 @@ export async function cleanRetiredCalls(
 export async function clearRoomKeepingRetirements(storage: DurableObjectStorage): Promise<void> {
   await storage.transaction(async (txn) => {
     const keys = [...(await txn.list()).keys()].filter((key) => !key.startsWith(PREFIX));
-    if (keys.length) await txn.delete(keys);
+    for (let i = 0; i < keys.length; i += BATCH_SIZE)
+      await txn.delete(keys.slice(i, i + BATCH_SIZE));
   });
 }

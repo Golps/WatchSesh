@@ -44,17 +44,29 @@ test('a failed call state write does not prevent the next state', async () => {
   assert.equal(errors.length, 1);
 });
 
-test('transient state failures retry without another user action', async () => {
+const retryDelays = [0, 20];
+
+// Let each failed write schedule its retry before advancing the clock.
+async function finishRetries(t: test.TestContext) {
+  await flush();
+  for (const delay of retryDelays) {
+    t.mock.timers.tick(delay);
+    await flush();
+  }
+}
+
+test('transient state failures retry without another user action', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
   let writes = 0;
   const writer = new LatestWriter(
     async () => {
       if (++writes < 3) throw new Error('offline');
     },
     () => assert.fail('recovered failures must not exhaust retries'),
-    { delays: [0, 0], when: () => true },
+    { delays: retryDelays, when: () => true },
   );
   writer.set('muted');
-  await new Promise((resolve) => setTimeout(resolve, 30));
+  await finishRetries(t);
   assert.equal(writes, 3);
 });
 
@@ -75,7 +87,8 @@ test('leave supersedes a failed toggle immediately during retry backoff', async 
   assert.deepEqual(sent, ['camera-on', null]);
 });
 
-test('retries are bounded and terminal failures are not retried', async () => {
+test('retries are bounded and terminal failures are not retried', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
   for (const retryable of [true, false]) {
     let writes = 0;
     let errors = 0;
@@ -87,10 +100,10 @@ test('retries are bounded and terminal failures are not retried', async () => {
       () => {
         errors++;
       },
-      { delays: [0, 0], when: () => retryable },
+      { delays: retryDelays, when: () => retryable },
     );
     writer.set('state');
-    await new Promise((resolve) => setTimeout(resolve, 30));
+    await finishRetries(t);
     assert.equal(writes, retryable ? 3 : 1);
     assert.equal(errors, 1);
   }

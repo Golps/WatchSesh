@@ -48,6 +48,25 @@ const box = async (target: Locator): Promise<Box> => {
   return found!;
 };
 
+async function expectDockedChat(page: Page) {
+  const viewport = page.viewportSize()!;
+  // Fullscreen can already be off while the parent is still moving the iframe.
+  // A stable button inside the frame need not be stable on the watch page yet.
+  await expect
+    .poll(() =>
+      page.locator(CHAT_FRAME).evaluate((frame) => {
+        const { top, right, height } = frame.getBoundingClientRect();
+        return [
+          Math.round(top),
+          Math.round(right),
+          Math.round(height),
+          frame.getAnimations().length,
+        ];
+      }),
+    )
+    .toEqual([0, viewport.width, viewport.height, 0]);
+}
+
 const overlaps = (a: Box, b: Box): boolean =>
   a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
 
@@ -115,20 +134,26 @@ async function scheduleStart(worker: Worker) {
 async function followsIdlePolicy(page: Page, player: Player, button: Locator) {
   const native = page.locator(player.neighbour);
   const pair = () => Promise.all([visibility(button), visibility(native)]);
-  await page.evaluate(() => {
-    (document.activeElement as HTMLElement | null)?.blur();
-    window.fixture.restAfter(350);
-  });
+  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+  const wake = async (target: Locator) => {
+    // A 250ms fade leaves only 100ms to observe a 350ms wake. Arm the
+    // idle timer after checking that real pointer movement woke both controls.
+    await page.evaluate(() => {
+      window.fixture.restAfter(0);
+      window.fixture.controls(false);
+    });
+    await expect.poll(pair).toEqual([0, 0]);
+    const area = await box(target);
+    await page.mouse.move(area.x + area.width / 2, area.y + area.height / 2);
+    await expect.poll(pair).toEqual([1, 1]);
+  };
   try {
     for (const target of [native, button]) {
-      const area = await box(target);
-      await page.mouse.move(area.x + area.width / 2, area.y + area.height / 2);
-      await expect.poll(pair, { intervals: [25, 50] }).toEqual([1, 1]);
+      await wake(target);
+      await page.evaluate(() => window.fixture.restAfter(350));
       await expect.poll(pair).toEqual([0, 0]);
     }
-    const area = await box(native);
-    await page.mouse.move(area.x + area.width / 2, area.y + area.height / 2);
-    await expect.poll(pair, { intervals: [25, 50] }).toEqual([1, 1]);
+    await wake(native);
   } finally {
     await page.evaluate(() => window.fixture.restAfter(0));
   }
@@ -268,6 +293,96 @@ test('each supported streaming service has an installed-player fixture', () => {
   expect(PLAYERS.map((player) => player.id).toSorted()).toEqual(Object.keys(SERVICES).toSorted());
 });
 
+test('YouTube returns keyboard focus on close and protects a draft behind a site dialog', async () => {
+  test.setTimeout(90_000);
+  const player = PLAYERS.find((entry) => entry.id === 'youtube')!;
+  await withExtension(async (context) => {
+    await servePlayer(context, player);
+    const page = await context.newPage();
+    await page.goto(player.watchUrl);
+    const frame = page.locator(CHAT_FRAME);
+    const chat = page.frameLocator(CHAT_FRAME);
+    const start = chatButton(page, player, 'Watch together');
+    await start.press('Space');
+    const close = chat.getByRole('button', { name: 'Close setup' });
+    await close.press('Enter');
+    await expect(start).toBeFocused();
+    const pageAction = page.locator('#watchsesh-reopen-chat');
+    await pageAction.press('Space');
+    const row = page.locator('.ytp-right-controls');
+    await row.evaluate((el) => {
+      el.style.display = 'none';
+    });
+    await close.press('Enter');
+    await expect(pageAction).toBeFocused();
+    await row.evaluate((el) => el.style.removeProperty('display'));
+    await page.keyboard.press('Space');
+    await page.locator('video').evaluate((video: HTMLVideoElement) => video.play());
+    await hostCurrentVideo(page, 'Fixture viewer');
+    await page.bringToFront();
+    const message = chat.getByRole('textbox', { name: 'Message' });
+    await message.fill('draft', { timeout: 40_000 });
+
+    // A site dialog can become visible before it moves focus into its controls.
+    const modal = await page.evaluateHandle(() => {
+      const dialog = document.createElement('div');
+      dialog.setAttribute('aria-modal', 'true');
+      dialog.innerHTML = '<button>Continue</button>';
+      document.body.append(dialog);
+      return dialog;
+    });
+    await expect(frame).toHaveCSS('opacity', '0');
+    await expect.poll(() => chat.locator('body').evaluate(() => document.hasFocus())).toBe(false);
+    await page.keyboard.type('abc');
+    await expect(message).toHaveValue('draft');
+    const siteButton = page.getByRole('button', { name: 'Continue' });
+    await siteButton.focus();
+    await modal.evaluate((dialog) => dialog.removeAttribute('aria-modal'));
+    await expect(frame).toHaveCSS('pointer-events', 'auto');
+    await expect(siteButton).toBeFocused();
+    await modal.evaluate((dialog) => dialog.remove());
+
+    await page.locator(player.player).evaluate((element) => element.requestFullscreen());
+    await chat.getByRole('button', { name: 'Hide chat' }).press('Enter');
+    const launcher = chatButton(page, player, /^Show chat/);
+    await expect(launcher).toBeFocused();
+    // A press on the page while the panel closes keeps the keyboard there.
+    await page.evaluate(() => document.exitFullscreen());
+    await page.keyboard.press('Space');
+    await expect(message).toBeFocused();
+    await expect(frame).toHaveCSS('opacity', '1');
+    const videoBox = (await page.locator('video').boundingBox())!;
+    await page.mouse.move(videoBox.x + 60, videoBox.y + 60);
+    await chat.getByRole('button', { name: 'Hide chat' }).press('Enter');
+    await page.mouse.down();
+    await page.mouse.up();
+    await expect(launcher).toBeVisible();
+    await expect(launcher).not.toBeFocused();
+    await launcher.focus();
+    // Entering fullscreen while the panel closes must not strand the keyboard.
+    await page.keyboard.press('Space');
+    await expect(message).toBeFocused();
+    await chat.getByRole('button', { name: 'Hide chat' }).focus();
+    await page.locator(player.player).evaluate((element) => {
+      setTimeout(() => void element.requestFullscreen(), 60);
+    });
+    await chat.getByRole('button', { name: 'Hide chat' }).press('Enter');
+    await page.waitForFunction(() => document.fullscreenElement);
+    await expect(launcher).toBeFocused();
+    // Another render can happen while the chat frame is still opening.
+    await launcher.evaluate((button) => {
+      button.addEventListener(
+        'click',
+        () => document.querySelector('video')!.dispatchEvent(new Event('playing')),
+        { once: true },
+      );
+    });
+    await page.keyboard.press('Space');
+    await expect(message).toBeFocused();
+    await expect(message).toHaveValue('draft');
+  });
+});
+
 test('YouTube registered tooltips keep chat and native controls awake equally', async () => {
   const player = PLAYERS.find((entry) => entry.id === 'youtube')!;
   await withExtension(async (context) => {
@@ -356,15 +471,8 @@ for (const player of PLAYERS) {
               timeout: 40_000,
             });
             await expect(chatButton(page, player, /Watch together|Show chat/)).toHaveCount(0);
-            const frame = page.locator(CHAT_FRAME);
-            const viewport = page.viewportSize()!;
-            await expect
-              .poll(async () => {
-                const panel = await box(frame);
-                return [Math.round(panel.x + panel.width), Math.round(panel.height)];
-              })
-              .toEqual([viewport.width, viewport.height]);
-            const panel = await box(frame);
+            await expectDockedChat(page);
+            const panel = await box(page.locator(CHAT_FRAME));
             expect(overlaps(panel, await box(playerBox)), 'the chat covers the player').toBe(false);
             expect(overlaps(panel, await box(controls)), 'the chat covers the controls').toBe(
               false,
@@ -629,7 +737,9 @@ for (const player of PLAYERS) {
             });
           }
           await test.step('hidden, the chat comes back through the same button', async () => {
+            await expectDockedChat(page);
             await page.frameLocator(CHAT_FRAME).getByRole('button', { name: 'Hide chat' }).click();
+            await expect(page.locator(CHAT_FRAME)).toHaveCSS('pointer-events', 'none');
             await behavesLikeANativeButton(page, player, /^Show chat/);
           });
 

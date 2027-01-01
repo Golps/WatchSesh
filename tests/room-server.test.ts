@@ -770,32 +770,149 @@ test('a current solo host can resume a playing title, a fresh join cannot', asyn
 });
 
 for (const clearing of [false, true]) {
-  test(`a transient alarm failure cannot swallow a saved buffering ${clearing ? 'clear' : 'hold'}`, async (t) => {
-    t.mock.timers.enable({ apis: ['Date'], now: 100_000 });
-    const { server, host, peer, storage, room, press } = await playbackRoom();
-    await press(host, true);
-    if (clearing) await send(server, peer, 'wait', { wait: 'buffering' });
-    host.sent.length = 0;
-    const alarm = t.mock.method(storage, 'setAlarm');
-    alarm.mock.mockImplementationOnce(async () => {
-      throw new Error('alarm temporarily unavailable');
+  for (const [wait, failures] of [
+    ['buffering', 1],
+    ['ad', 2],
+  ] as const) {
+    test(`a saved ${wait} ${clearing ? 'clear' : 'hold'} reaches players once despite alarm errors`, async (t) => {
+      t.mock.timers.enable({ apis: ['Date'], now: 100_000 });
+      const { server, host, peer, storage, room, press } = await playbackRoom();
+      await press(host, true);
+      if (clearing) await send(server, peer, 'wait', { wait });
+      host.sent.length = 0;
+      const alarm = t.mock.method(storage, 'setAlarm');
+      for (let i = 0; i < failures; i++) {
+        alarm.mock.mockImplementationOnce(async () => {
+          throw new Error('alarm temporarily unavailable');
+        }, i);
+      }
+      const report = () => send(server, peer, 'wait', { wait: clearing ? null : wait });
+      const first = await report();
+      assert.equal(first?.['ok'], failures === 1);
+      assert.equal(room().timeline.hold, !clearing);
+      const seq = room().timeline.seq;
+      const changes = () => host.sent.filter((frame) => frame['ev'] === 'room');
+      assert.equal(changes().length, 1);
+      assert.equal((changes()[0]!['room'] as RoomView).timeline.hold, !clearing);
+
+      // The same wait must repair the timer without restarting it or sending a second update.
+      t.mock.timers.tick(1_000);
+      assert.equal((await report())?.['ok'], true);
+      assert.equal(room().timeline.seq, seq);
+      assert.equal(changes().length, 1);
+      assert.equal(alarm.mock.callCount(), failures + 1);
+      assert.deepEqual(alarm.mock.calls.at(-1)?.arguments, [
+        clearing ? room().closesAt : 100_000 + WAIT_LIMIT[wait],
+      ]);
     });
-    const report = () => send(server, peer, 'wait', { wait: clearing ? null : 'buffering' });
-    const first = await report();
-    assert.equal(room().timeline.hold, !clearing);
-    // Repeating an already stored wait is a no-op in the reducer.
-    t.mock.timers.tick(1_000);
-    assert.equal((await report())?.['ok'], true);
-    const changes = host.sent.filter((frame) => frame['ev'] === 'room');
-    assert.equal(changes.length, 1);
-    assert.equal((changes[0]!['room'] as RoomView).timeline.hold, !clearing);
-    assert.equal(first?.['ok'], true);
-    assert.equal(alarm.mock.callCount(), 2);
-    assert.deepEqual(alarm.mock.calls.at(-1)?.arguments, [
-      clearing ? room().closesAt : 100_000 + WAIT_LIMIT.buffering,
-    ]);
-  });
+  }
 }
+
+test('overlapping joins keep both seats when the first admission alarm cannot move later', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: 100_000 });
+  const { server, socket: host, sockets, storage, stored } = await roomWith({ now: allowed });
+  const connect = async (name: string) => {
+    const socket = new FakeSocket(newSeat(Date.now()), name);
+    sockets.push(socket);
+    await server.onConnect(socket as never);
+    return socket;
+  };
+  const a = await connect('First');
+  const firstAlarm = a.state.admitBy;
+  t.mock.timers.tick(50);
+  const b = await connect('Second');
+  const join = (peer: FakeSocket) =>
+    send(server, peer, 'join', { code: 'QA234DEFGH', name: peer.id });
+  assert.equal((await join(a))?.['ok'], true);
+  host.sent.length = 0;
+  const alarm = t.mock.method(storage, 'setAlarm', async () => {
+    throw new Error('alarm unavailable');
+  });
+  const joined = await join(b);
+  assert.ok(joined?.['ok']);
+  assert.equal(b.state.memberId, (joined['value'] as Joined).memberId);
+  assert.deepEqual(alarm.mock.calls[0]?.arguments, [b.state.admitBy]);
+  const room = () => (stored.get('sesh') as { room: Room }).room;
+  assert.equal(room().members.length, 3);
+  assert.equal(host.sent.filter((frame) => frame['ev'] === 'room').length, 1);
+
+  alarm.mock.restore();
+  t.mock.timers.tick(firstAlarm - Date.now());
+  await server.onAlarm();
+  assert.equal(b.closed, null);
+  assert.equal(room().members.length, 3);
+  assert.equal((await send(server, b, 'chat', { text: 'Ready' }))?.['ok'], true);
+});
+
+test('an earlier admission alarm covers a saved pause but cannot replace a shorter seek timer', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: 100_000 });
+  const { server, sockets, host, peer, storage, room, press } = await playbackRoom();
+  await press(host, true);
+  const third = new FakeSocket(newSeat(Date.now()), 'third');
+  sockets.push(third);
+  await server.onConnect(third as never);
+  assert.equal(
+    (await send(server, third, 'join', { code: room().code, name: 'Third' }))?.['ok'],
+    true,
+  );
+  const alarm = t.mock.method(storage, 'setAlarm');
+  for (const attempt of [0, 1]) {
+    alarm.mock.mockImplementationOnce(async () => {
+      throw new Error('alarm unavailable');
+    }, attempt);
+  }
+  peer.sent.length = 0;
+  assert.equal((await press(host, false, 25))?.['ok'], true);
+  assert.equal(room().timeline.pos, 25);
+  assert.equal(peer.sent.filter((frame) => frame['ev'] === 'timeline').length, 1);
+  assert.equal(alarm.mock.callCount(), 1);
+
+  // A seek needs a new alarm. The admission timer would fire too late.
+  assert.equal((await press(host, true, 45))?.['ok'], true);
+  assert.ok(room().cue);
+  assert.equal(alarm.mock.callCount(), 3);
+  assert.deepEqual(alarm.mock.calls[2]?.arguments, [room().cue?.until]);
+});
+
+test('players see an ad timeout once even if planning the next alarm fails', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: 100_000 });
+  const { server, host, peer, storage, room, press } = await playbackRoom();
+  await press(host, true);
+  await send(server, peer, 'wait', { wait: 'ad' });
+  assert.equal(room().timeline.hold, true);
+  host.sent.length = 0;
+  const alarm = t.mock.method(storage, 'setAlarm', async () => {
+    throw new Error('alarm unavailable');
+  });
+
+  t.mock.timers.tick(WAIT_LIMIT.ad);
+  await assert.rejects(server.onAlarm(), /alarm unavailable/);
+  assert.equal(alarm.mock.callCount(), 2);
+  assert.equal(room().timeline.hold, false);
+  const changes = () => host.sent.filter((frame) => frame['ev'] === 'room');
+  assert.equal(changes().length, 1);
+  assert.equal((changes()[0]!['room'] as RoomView).timeline.hold, false);
+
+  alarm.mock.restore();
+  await server.onAlarm();
+  assert.equal(changes().length, 1);
+});
+
+test('a wait that fails to save never pauses another player', async (t) => {
+  const { server, host, peer, storage, room, press } = await playbackRoom();
+  await press(host, true);
+  host.sent.length = 0;
+  t.mock.method(storage, 'put').mock.mockImplementationOnce(async () => {
+    throw new Error('storage temporarily unavailable');
+  });
+  const report = () => send(server, peer, 'wait', { wait: 'ad' });
+  assert.equal((await report())?.['ok'], false);
+  assert.equal(room().timeline.rate, 1);
+  assert.equal(host.sent.length, 0);
+  assert.equal((await report())?.['ok'], true);
+  assert.equal(room().timeline.hold, true);
+  assert.equal(host.sent.length, 1);
+});
 
 test('a wait cannot switch reasons to renew an expired hold before the alarm runs', async (t) => {
   t.mock.timers.enable({ apis: ['Date'], now: 100_000 });
@@ -1245,6 +1362,71 @@ test('a failed lobby socket cannot interrupt a seek or chat for the room', async
   assert.ok((await send(server, host, 'chat', { text: 'Hi' }))?.['ok']);
   assert.equal((peer.sent.at(-1)?.['line'] as ChatLine | undefined)?.text, 'Hi');
   assert.deepEqual(anonymous.sent, []);
+});
+
+test('a lobby socket that cannot close does not block a password change for other viewers', async (t) => {
+  const { server, socket, sockets } = await roomWith({ now: allowed });
+  const first = new FakeSocket(newSeat(Date.now()), 'first');
+  const second = new FakeSocket(newSeat(Date.now()), 'second');
+  sockets.push(first, second);
+  for (const viewer of [first, second]) {
+    const result = await send(server, viewer, 'watch', { code: 'QA234DEFGH', name: 'Lobby' });
+    assert.ok(result?.['ok']);
+  }
+  t.mock.method(first, 'close', () => {
+    throw new Error('socket unavailable');
+  });
+  const changed = await send(server, socket, 'password', { password: 'movie night' });
+  await send(server, socket, 'chat', { text: 'After the change' });
+  for (const viewer of [first, second]) {
+    assert.equal(viewer.state.lobbyName, null);
+    assert.equal(
+      viewer.sent.some((message) => message['ev'] === 'chat'),
+      false,
+    );
+  }
+  assert.equal(second.closed, 'J15');
+  assert.ok(changed?.['ok']);
+});
+
+test('removing a viewer succeeds when their final notification cannot be delivered', async (t) => {
+  const { server, host, peer, room } = await playbackRoom();
+  t.mock.method(peer, 'send', () => {
+    throw new Error('socket unavailable');
+  });
+  const removed = await send(server, host, 'remove', { memberId: peer.state.memberId });
+  assert.equal(room().members.length, 1);
+  assert.equal(peer.state.memberId, null);
+  assert.equal(peer.closed, 'J14');
+  assert.ok(removed?.['ok']);
+});
+
+test('a rejoin still returns its new token when closing the old connection fails', async (t) => {
+  const { server, sockets, peer, room, token } = await playbackRoom();
+  const back = new FakeSocket(newSeat(Date.now()), peer.id);
+  sockets.push(back);
+  const id = peer.state.memberId;
+  t.mock.method(peer, 'close', () => {
+    throw new Error('socket unavailable');
+  });
+  const joined = await send(server, back, 'join', { code: room().code, name: 'Guest', token });
+  assert.equal(peer.state.memberId, null);
+  assert.equal(back.state.memberId, id);
+  assert.ok(joined?.['ok']);
+  assert.ok((joined['value'] as Joined).token);
+});
+
+test('a lobby reconnect sharing a connection id with a player leaves the player connected', async () => {
+  const { server, sockets, peer, room, press } = await playbackRoom();
+  const viewer = new FakeSocket(newSeat(Date.now()), peer.id);
+  sockets.push(viewer);
+  const id = peer.state.memberId;
+  const watched = await send(server, viewer, 'watch', { code: room().code, name: 'Lobby' });
+  assert.ok(watched?.['ok']);
+  assert.equal(peer.closed, null);
+  assert.equal(peer.state.memberId, id);
+  assert.ok((await press(peer, false, 64))?.['ok']);
+  assert.deepEqual(viewer.sent.at(-1)?.['timeline'], room().timeline);
 });
 
 test('a failed broadcast cannot leave a saved guest without a seat or token', async (t) => {

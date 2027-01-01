@@ -1,7 +1,7 @@
 import { test, expect, type Page, type Locator } from '@playwright/test';
 import { rm } from 'node:fs/promises';
 import { servicePage } from '../../packages/shared/src/services';
-import { openExtension, hostCurrentVideo, roomKey } from './extension';
+import { fixtureOrigin, openExtension, hostCurrentVideo, roomKey } from './extension';
 import { PLAYERS } from './players';
 import { PLAYERS as HTML5_PLAYERS } from '../../apps/extension/src/player/players';
 
@@ -285,7 +285,7 @@ test('live player follows its controls and chat keeps two viewers playing', asyn
       .toBeTruthy();
     const inviteCode = (await roomState(popups[0]!))!.code;
     const join = await popups[1]!.evaluate(
-      async ({ code, tabId }) => {
+      async ({ origin, code, tabId }) => {
         const api = (
           globalThis as unknown as {
             chrome: {
@@ -297,10 +297,10 @@ test('live player follows its controls and chat keeps two viewers playing', asyn
           id: Date.now(),
           timestamp: Date.now(),
           type: 'popup:join',
-          data: { code, name: 'Guest', tabId },
+          data: { origin, code, name: 'Guest', tabId },
         });
       },
-      { code: inviteCode, tabId: watchTabs[1]! },
+      { origin: fixtureOrigin(), code: inviteCode, tabId: watchTabs[1]! },
     );
     expect(join.err).toBeUndefined();
     await expect.poll(async () => (await roomState(popups[0]!))?.members.length).toBe(2);

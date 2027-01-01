@@ -435,12 +435,10 @@ function join(
     if (dropout || (!joined.cue && !isHeld(joined))) joined = pauseAfterDropout(joined);
   }
   joined = { ...joined, closesAt: keepOpen(room, OPEN_FOR.idle, now) };
-  // A solo viewer's ad or buffering now matters to a second player. Anchor
-  // the hold where the wait began so the time spent waiting isn't skipped.
-  const waiting = joined.members.find((each) => each.goneSince === null && each.wait !== null);
+  // A solo viewer's ad or buffering now matters to a second player.
+  const waiting = waitingPlayer(joined, now);
   if (!waiting) return settleMembership(room, joined, now);
-  const since = waiting.waitStartedAt ?? waiting.waitSince ?? now;
-  return holdOrResume(room, joined, waiting.id, now, since);
+  return holdOrResume(room, joined, waiting.id, now);
 }
 
 function profile(
@@ -541,10 +539,10 @@ function wait(room: Room, id: string, reason: Wait | null, now: number): Room {
 }
 
 /**
- * Who is holding the room. A wait holds only when someone else is watching
- * (pausing a lone viewer for their own buffering helps nobody). A drop-out
- * holds only when one person is left watching, who would otherwise watch
- * alone; while two or more still watch, they keep playing and are just told.
+ * A lost peer still counts for sync until marked dropped. Keep a live viewer's
+ * wait through that blip or their player will seek past the missed movie when
+ * it recovers. A truly solo viewer follows their own player. A dropout itself
+ * only holds the last viewer, never two people still watching together.
  */
 function isHeld(room: Room): boolean {
   let connected = 0;
@@ -556,14 +554,29 @@ function isHeld(room: Room): boolean {
     connected += 1;
     if (each.wait !== null) waiting = true;
   }
-  if (waiting && connected > 1) return true;
+  if (waiting && room.members.length > 1) return true;
   return dropped && connected === 1;
 }
 
+function waitingPlayer(room: Room, at: number): Member | undefined {
+  // A late alarm can cross both deadlines. Dropouts settle before waits
+  // expiring at the same instant, but an earlier expiry already released it.
+  return room.members.find(
+    (each) =>
+      each.goneSince === null &&
+      each.wait !== null &&
+      (each.waitSince === null || each.waitSince + WAIT_LIMIT[each.wait] >= at),
+  );
+}
+
 /** Pauses a playing room that `next` holds, or resumes one that it releases. */
-function holdOrResume(before: Room, next: Room, by: string, now: number, since = now): Room {
+function holdOrResume(before: Room, next: Room, by: string, now: number, at = now): Room {
   const line = before.timeline;
   if (line.rate === 0 || !isHeld(next)) return resumeIfClear(next, now);
+  // A solo viewer can be waiting when a friend joins or drops out. Either
+  // hold must preserve the movie position from before the interruption.
+  const waiting = waitingPlayer(next, at);
+  const since = waiting?.waitStartedAt ?? waiting?.waitSince ?? now;
   // Hold at the start point of a pending start: some players never got there.
   const pos = waitsForStart(line, since) ? line.pos : positionAt(line, since);
   return changeTimeline(next, { ...line, pos, at: now, rate: 0, hold: true, by });
@@ -734,11 +747,11 @@ function settleGone(room: Room, now: number): Room {
   }
   due.sort((a, b) => a.at - b.at || Number(a.expire) - Number(b.expire));
   let next = room;
-  for (const { id, expire } of due) {
+  for (const { id, at, expire } of due) {
     if (expire) next = withoutMember(next, id, now);
     else {
       const dropped = updateMember(next, id, (m) => ({ ...m, dropped: true }));
-      next = holdOrResume(next, dropped, id, now);
+      next = holdOrResume(next, dropped, id, now, at);
     }
   }
   return next;

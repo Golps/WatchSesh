@@ -1,6 +1,7 @@
 import {
   memberRetirements,
   roomRetirements,
+  saveWithRetirements,
   retireSession,
   nextRetirement,
   cleanRetiredCalls,
@@ -244,7 +245,7 @@ export class SeshRoom extends Server<Env> {
     );
     if (watchers.length < WATCHERS_PER_ROOM) return true;
     const silent = watchers.find((socket) => this.#wentSilent(socket, now));
-    silent?.close(1001, 'No answer');
+    if (silent) releaseSeat(silent, 1001, 'No answer');
     return silent !== undefined;
   }
 
@@ -255,7 +256,7 @@ export class SeshRoom extends Server<Env> {
       // The newest connection may be a member coming back. Make room by dropping
       // the connection that has gone longest without joining or watching.
       const idle = sockets
-        .filter((socket) => socket.id !== connection.id && awaitsAdmission(socket.state))
+        .filter((socket) => socket !== connection && awaitsAdmission(socket.state))
         .toSorted((a, b) => a.state!.admitBy - b.state!.admitBy)[0];
       log('socket_refused', { why: 'room_full', made_room: !!idle });
       // No error code in the reason: a browser that was about to join just reconnects.
@@ -459,7 +460,10 @@ export class SeshRoom extends Server<Env> {
         if (this.#password && !(await this.#unlock(connection, request.args.password)))
           return refuse('J15');
         // A page that reconnects keeps its id, and replaces what it left behind.
-        this.#releaseOtherSockets(connection, (socket) => socket.id === connection.id);
+        this.#releaseOtherSockets(
+          connection,
+          (socket) => socket.id === connection.id && socket.state?.lobbyName != null,
+        );
         // Watchers share the room's sockets with players, who must always fit.
         if (seat.lobbyName === null && !this.#fitsWatcher(now)) return refuse('J02');
         connection.setState({
@@ -563,9 +567,7 @@ export class SeshRoom extends Server<Env> {
         this.#rev = rev;
         if (verifier)
           for (const socket of this.getConnections<Seat>()) {
-            if (socket.state?.lobbyName === null) continue;
-            socket.setState({ ...socket.state!, lobbyName: null });
-            socket.close(1008, 'J15');
+            if (socket.state?.lobbyName != null) releaseSeat(socket, 1008, 'J15');
           }
         this.#tell({ ev: 'room', room: this.#view(room, this.#rev, now) });
         return done();
@@ -607,8 +609,9 @@ export class SeshRoom extends Server<Env> {
         return done(this.#view(this.#room!, this.#rev, now));
       }
       case 'wait':
-        // The sender hears the result too: a hold or restart applies to its player.
         await this.#apply({ kind: 'wait', id, wait: request.args.wait });
+        // An identical retry can repair the alarm without renewing the wait.
+        if (this.#room === room) await this.#planAlarm();
         return done();
       case 'measure':
         // Only the start lead uses this, so nobody needs to hear about it.
@@ -747,7 +750,7 @@ export class SeshRoom extends Server<Env> {
       lobbyName: null,
     });
     if (reclaimed) this.#releaseOtherSockets(connection, (socket) => socket.state?.memberId === id);
-    this.#tellPhoto(id, reclaimed?.avatar, member(next, id)?.avatar, connection.id);
+    this.#tellPhoto(id, reclaimed?.avatar, member(next, id)?.avatar, connection);
     return done({
       timing: { received: receivedAt, sent: Date.now() },
       ...(resumedTitle && { resumedTitle: true as const }),
@@ -871,8 +874,7 @@ export class SeshRoom extends Server<Env> {
   #releaseOtherSockets(keep: Connection<Seat>, theirs: (socket: Connection<Seat>) => boolean) {
     for (const socket of this.getConnections<Seat>()) {
       if (socket === keep || !theirs(socket)) continue;
-      socket.setState({ ...socket.state!, memberId: null, lobbyName: null });
-      socket.close(1000, 'Rejoined elsewhere');
+      releaseSeat(socket, 1000, 'Rejoined elsewhere');
     }
   }
 
@@ -912,15 +914,21 @@ export class SeshRoom extends Server<Env> {
     const usage = await this.#store(next, undefined, retiring);
     try {
       if (retiring !== extra) this.#retireAt = await nextRetirement(this.ctx.storage);
-      // The room is already saved. Repeating a wait is a no-op, so a
-      // client retry cannot restore its deadline or notify the other players.
-      // Retry only the alarm, recomputing it from the current deadlines.
+      // Retry only the alarm. The room is already saved.
       try {
         await this.#planAlarm();
       } catch {
-        await this.#planAlarm();
+        // If an existing alarm still covers the deadline, let it wake us
+        // early. Rejecting a saved join can strand the seat without its
+        // token, and a saved pause would never reach the other players.
+        await this.#planAlarm(announce && sender !== undefined);
+      } finally {
+        // A saved wait or timeout has no second transition to announce, even
+        // if both alarm writes fail. The players still need the new clock.
+        if (announce && !sender) this.#announce(before, next);
       }
-      if (announce) this.#announce(before, next, sender);
+      // A join or intent still needs to succeed before excluding its sender.
+      if (announce && sender) this.#announce(before, next, sender);
     } finally {
       // An expiring seat can change the rate just as a report is due. Send
       // playback first, then enforce that report without asking a second time.
@@ -937,10 +945,10 @@ export class SeshRoom extends Server<Env> {
     // a playback change sends only the timeline.
     const seen = before ? shownChange(before, next, now) : 'room';
     if (seen === 'room') {
-      this.#tell({ ev: 'room', room: this.#view(next, this.#rev, now) }, sender?.id);
+      this.#tell({ ev: 'room', room: this.#view(next, this.#rev, now) }, sender);
     } else if (seen === 'timeline') {
       const timeline = reanchor(next.timeline, now);
-      this.#tell({ ev: 'timeline', rev: this.#rev, timeline }, sender?.id);
+      this.#tell({ ev: 'timeline', rev: this.#rev, timeline }, sender);
     }
   }
 
@@ -957,7 +965,7 @@ export class SeshRoom extends Server<Env> {
     // Save the new interval with the room so a failed write cannot lose usage.
     const start = rate === 0 ? null : changed ? now : (since ?? now);
     const rev = this.#rev + 1;
-    await this.ctx.storage.put({
+    await saveWithRetirements(this.ctx.storage, {
       ...extra,
       [SAVED_ROOM]: { room: next, rev } satisfies Saved,
       ...(start !== since ? { [CALL_SINCE]: start } : {}),
@@ -971,7 +979,7 @@ export class SeshRoom extends Server<Env> {
     return { bytes: (previousRate * (now - since)) / 1000, due: since + USAGE_REPORT_EVERY <= now };
   }
 
-  async #planAlarm(): Promise<void> {
+  async #planAlarm(keepEarlier = false): Promise<void> {
     let next = this.#room ? nextDeadline(this.#room) : Infinity;
     for (const connection of this.getConnections<Seat>()) {
       if (awaitsAdmission(connection.state)) next = Math.min(next, connection.state.admitBy);
@@ -982,16 +990,18 @@ export class SeshRoom extends Server<Env> {
       next = Math.min(next, this.#callLiveness.nextDeadline(this.#room, Date.now()) ?? Infinity);
     const at = Number.isFinite(next) ? next : null;
     if (at === this.#alarmAt) return;
+    if (keepEarlier && this.#alarmAt != null && this.#alarmAt > Date.now() && this.#alarmAt < next)
+      return;
     if (at === null) await this.ctx.storage.deleteAlarm();
     else await this.ctx.storage.setAlarm(at);
     this.#alarmAt = at;
   }
 
-  #tell(event: RoomEvent, except?: string): void {
+  #tell(event: RoomEvent, except?: Connection<Seat>): void {
     const frame = JSON.stringify(event);
     const room = this.#room;
     for (const connection of this.getConnections<Seat>()) {
-      if (connection.id === except) continue;
+      if (connection === except) continue;
       const seat = connection.state;
       const stillMember = !!seat?.memberId && !!room && !!member(room, seat.memberId);
       if (hearsRoom(seat, stillMember)) sendFrame(connection, frame);
@@ -1003,7 +1013,7 @@ export class SeshRoom extends Server<Env> {
     id: string,
     before: Avatar | null | undefined,
     after: Avatar | null | undefined,
-    except?: string,
+    except?: Connection<Seat>,
   ): void {
     const photo = isPhoto(after) ? after : null;
     if (photo === (isPhoto(before) ? before : null)) return;
@@ -1036,6 +1046,10 @@ export class SeshRoom extends Server<Env> {
   /** Apply instance maintenance and call settings without blocking playback on remote I/O. */
   async #checkAccess(force = false): Promise<ServicePolicy | null> {
     if (!this.#room) return this.#policy;
+    if (isOver(this.#room, Date.now())) {
+      await this.#close();
+      return null;
+    }
     if (force && this.#accessRefresh) this.#accessAskAgain = true;
     if (!this.#accessRefresh && (force || Date.now() >= this.#policyUntil)) {
       // The room queue must never wait on another object's network I/O. Keep
@@ -1046,9 +1060,13 @@ export class SeshRoom extends Server<Env> {
       });
       // Naming itself is how the room gets told when access changes later.
       const control: Pick<ServiceAccess, 'inspect'> = accessControl(this.env);
+      const createdAt = this.#room.createdAt;
       this.#accessRefresh = Promise.race([control.inspect(this.name), deadline])
         .then((policy) =>
           this.#inOrder(async () => {
+            // A room can expire while its inspection is outstanding. Its
+            // storage is already clear and it no longer needs this answer.
+            if (this.#room?.createdAt !== createdAt) return;
             this.#policy = policy;
             this.#policyKnown = true;
             this.#policyUntil = Date.now() + ACCESS_RECHECK_MS;
@@ -1106,9 +1124,7 @@ export class SeshRoom extends Server<Env> {
     await this.#commit(step(room, { kind: 'leave', id }, Date.now()));
     for (const socket of this.getConnections<Seat>()) {
       if (socket.state?.memberId !== id) continue;
-      socket.setState({ ...socket.state, memberId: null, lobbyName: null });
-      socket.send(JSON.stringify({ ev: 'removed' } satisfies RoomEvent));
-      socket.close(1008, 'J14');
+      releaseSeat(socket, 1008, 'J14', { ev: 'removed' });
     }
   }
 
@@ -1215,7 +1231,7 @@ export class SeshRoom extends Server<Env> {
     }
     if (next === room && !Object.keys(retiring).length) return;
     log('calls_ended', { why });
-    if (next === room) await this.ctx.storage.put(retiring);
+    if (next === room) await saveWithRetirements(this.ctx.storage, retiring);
     else await this.#commit(next, undefined, true, retiring);
     this.#retireAt = await nextRetirement(this.ctx.storage);
     await this.#planAlarm();
@@ -1224,6 +1240,29 @@ export class SeshRoom extends Server<Env> {
 
 function reply(connection: Connection<Seat>, re: number, answer: Answer): void {
   sendFrame(connection, JSON.stringify({ re, ...answer }));
+}
+
+// Revoke admission before notifying the old connection. A lost transport
+// must not block another revocation or turn a saved change into a refusal.
+function releaseSeat(
+  socket: Connection<Seat>,
+  code: number,
+  reason: string,
+  lastEvent?: RoomEvent,
+): void {
+  socket.setState({ ...socket.state!, memberId: null, lobbyName: null });
+  if (lastEvent) {
+    try {
+      socket.send(JSON.stringify(lastEvent));
+    } catch {
+      log('seat_notify_failed');
+    }
+  }
+  try {
+    socket.close(code, reason);
+  } catch {
+    log('seat_close_failed');
+  }
 }
 
 // The room may have already committed the change. One lost connection must

@@ -3,6 +3,7 @@ import { playbackSeeds } from './helpers/playback-seeds';
 import test, { type TestContext } from 'node:test';
 import {
   DROP_OUT_AFTER,
+  RECONNECT_GRACE,
   WAIT_LIMIT,
   openRoom,
   positionAt,
@@ -29,7 +30,7 @@ import {
   type SyncHooks,
   type VideoState,
 } from '../apps/extension/src/player/player-sync';
-import { isSeekGesture } from '../apps/extension/src/player/seek-gesture';
+import { isSeekGesture, isSeekInput } from '../apps/extension/src/player/seek-gesture';
 import { videoElementControls } from '../apps/extension/src/player/video-element';
 import { checkWait, loadingShow, notWaiting, watchWaits } from '../apps/extension/src/player/waits';
 import { RoomClock } from '../apps/extension/src/sesh/clock';
@@ -1552,6 +1553,24 @@ function playerField(field: string) {
   };
 }
 
+test('a context menu on the scrubber cannot claim a pending synchronization seek', (t) => {
+  const primary = { type: 'pointerdown', isTrusted: true, button: 0 } as MouseEvent;
+  for (const event of [
+    { ...primary, button: 2 },
+    { ...primary, button: 1 },
+    { ...primary, ctrlKey: true },
+    { ...primary, defaultPrevented: true },
+  ]) {
+    const player = fakePlayer(t, {}, -2);
+    player.follow(line({ pos: 40 }));
+    if (isSeekInput(event)) player.sync.userSeeking();
+    player.sync.noticed('seeked');
+    assert.deepEqual(player.intents, []);
+    player.sync.stop();
+  }
+  assert.ok(isSeekInput(primary));
+});
+
 test('keyboard changes in a player menu cannot claim an in-flight correction', (t) => {
   for (const field of [
     'select',
@@ -1559,6 +1578,7 @@ test('keyboard changes in a player menu cannot claim an in-flight correction', (
     '[role="listbox"]',
     '[role="combobox"]',
     '[role="textbox"]',
+    '.ytp-volume-slider',
     '[contenteditable=""]',
     '[contenteditable="plaintext-only"]',
   ]) {
@@ -1669,6 +1689,84 @@ test('a hold names the waiting player and only an announced wait gets a resume m
   lined = step(lined, { kind: 'ready', id: 'sam', seq: seeked.timeline.seq }, 5_600);
   assert.equal(lined.timeline.rate, 1);
   assert.deepEqual(say(seeked, lined, 5_600), []);
+});
+
+test('a lone viewer sees why play is held until a dropped friend returns or expires', () => {
+  const playing = play(sesh(), 'me', 40, 1_000);
+  const lost = step(playing, { kind: 'lost', id: 'sam' }, 2_000);
+  const at = 2_000 + DROP_OUT_AFTER;
+  const held = step(lost, { kind: 'tick' }, at);
+  assert.equal(held.timeline.hold, true);
+  const status = { title: 'Playback paused', detail: 'Sam disconnected.' };
+  assert.deepEqual(playbackStatus(viewOf(held, 1, at), 'me', false), status);
+  assert.equal(playbackStatus(viewOf(held, 1, at), 'me', true).title, 'Reconnecting…');
+  const pressed = play(held, 'me', held.timeline.pos, at + 1);
+  assert.deepEqual(playbackStatus(viewOf(pressed, 2, at + 1), 'me', false), status);
+
+  const back = step(pressed, { kind: 'join', id: 'sam', name: 'Sam', key: 'sam' }, at + 2);
+  assert.equal(back.timeline.rate, 1);
+  assert.equal(playbackStatus(viewOf(back, 3, at + 2), 'me', false).title, '2 watching together');
+  assert.deepEqual(say(pressed, back, at + 2), ['Sam is back', 'Playback resumed']);
+  const newcomer = step(pressed, { kind: 'join', id: 'ana', name: 'Ana', key: 'ana' }, at + 2);
+  assert.deepEqual(say(pressed, newcomer, at + 2), ['Ana joined']);
+
+  const expiry = 2_000 + RECONNECT_GRACE;
+  const expired = step(pressed, { kind: 'tick' }, expiry);
+  assert.equal(expired.timeline.hold, false);
+  assert.equal(expired.timeline.rate, 0);
+  assert.equal(playbackStatus(viewOf(expired, 3, expiry), 'me', false).title, '1 watching');
+  assert.equal(play(expired, 'me', expired.timeline.pos, expiry + 1).timeline.rate, 1);
+  assert.deepEqual(say(pressed, expired, expiry), ['Sam left', 'Press play to continue']);
+  assert.deepEqual(
+    describeRoomChange(viewOf(pressed, 2, at), viewOf(expired, 3, expiry), 'me', true),
+    ['Sam left'],
+  );
+  const ad = step(pressed, { kind: 'wait', id: 'me', wait: 'ad' }, at + 2);
+  assert.equal(playbackStatus(viewOf(ad, 3, at + 2), 'me', false).title, 'Your ad is playing');
+  assert.deepEqual(say(ad, step(ad, { kind: 'tick' }, expiry), expiry), ['Sam left']);
+});
+
+test('a dropout during a wait never blames the friend for a seek or repeats the pause', () => {
+  const playing = play(sesh(), 'me', 40, 1_000);
+  const lost = step(playing, { kind: 'lost', id: 'sam' }, 2_000);
+  const at = 2_000 + DROP_OUT_AFTER;
+  for (const wait of ['ad', 'buffering'] as const) {
+    const waiting = step(lost, { kind: 'wait', id: 'me', wait }, 3_000);
+    const held = step(waiting, { kind: 'tick' }, at);
+    assert.deepEqual(say(lost, waiting, 3_000), [
+      wait === 'ad' ? 'Waiting for your ad to finish' : 'Waiting for you to catch up',
+    ]);
+    assert.deepEqual(say(waiting, held, at), ['Sam dropped out']);
+    assert.deepEqual(say(held, play(held, 'me', 5, at + 1), at + 1), ['You went back to 0:05']);
+
+    // Older rooms kept the movie clock running through this wait until the dropout.
+    const restored = { ...waiting, timeline: lost.timeline };
+    assert.deepEqual(say(restored, step(restored, { kind: 'tick' }, at), at), [
+      'Sam dropped out',
+      'Paused until Sam is back',
+    ]);
+  }
+});
+
+test('dropouts explain a hold only once a single viewer remains', () => {
+  const group = step(sesh(), { kind: 'join', id: 'ana', name: 'Ana', key: 'ana' }, 0);
+  const lost = step(play(group, 'me', 40, 1_000), { kind: 'lost', id: 'ana' }, 2_000);
+  const at = 2_000 + DROP_OUT_AFTER;
+  const two = step(lost, { kind: 'tick' }, at);
+  const title = (room: Room) => playbackStatus(viewOf(room, 1, at + 1), 'me', false).title;
+  assert.equal(title(play(two, 'me', 700, at + 1)), '2 watching together');
+  const ad = step(two, { kind: 'wait', id: 'sam', wait: 'ad' }, at + 1);
+  assert.equal(title(ad), 'Sam’s watching an ad');
+  const buffering = step(two, { kind: 'wait', id: 'sam', wait: 'buffering' }, at + 1);
+  assert.equal(title(buffering), 'Waiting for video');
+
+  const last = step(two, { kind: 'lost', id: 'sam' }, at + 1);
+  const later = at + 1 + DROP_OUT_AFTER;
+  const held = step(last, { kind: 'tick' }, later);
+  assert.deepEqual(playbackStatus(viewOf(held, 2, later), 'me', false), {
+    title: 'Playback paused',
+    detail: '2 viewers disconnected.',
+  });
 });
 
 test('someone watching alone is told about their own skips, not about the room following them', () => {

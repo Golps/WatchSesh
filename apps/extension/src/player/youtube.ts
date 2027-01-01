@@ -3,16 +3,37 @@ import { videoElementControls } from './video-element';
 import type { PlayerService } from './watch-page';
 import { YouTubeContentGate, type YouTubeSample } from './youtube-content';
 
-export function youtubeVideo(): HTMLVideoElement | null {
-  return document.querySelector<HTMLVideoElement>('#movie_player video.html5-main-video');
+/** Navigation can temporarily retain a hidden copy of the previous page. */
+function currentElement<T extends Element>(selector: string): T | null {
+  const matches = document.querySelectorAll<T>(selector);
+  if (matches.length < 2) return matches[0] ?? null;
+  for (const element of matches) {
+    if (
+      element.getClientRects().length &&
+      element.checkVisibility?.({ checkOpacity: true, checkVisibilityCSS: true }) !== false
+    )
+      return element;
+  }
+  return null;
 }
 
-export function youtubeAd(): boolean {
-  const player = document.querySelector('#movie_player');
+export function youtubeVideo(): HTMLVideoElement | null {
+  return currentElement<HTMLVideoElement>('#movie_player video.html5-main-video');
+}
+
+function playerOf(video: HTMLVideoElement | null): Element | null {
+  return video?.closest('#movie_player') ?? currentElement('#movie_player');
+}
+
+function showingAd(player: Element | null): boolean {
   return (
     !!player &&
     (player.classList.contains('ad-showing') || player.classList.contains('ad-interrupting'))
   );
+}
+
+export function youtubeAd(): boolean {
+  return showingAd(playerOf(youtubeVideo()));
 }
 
 /** Read the service's visible duration without calling private player APIs. */
@@ -27,16 +48,18 @@ export function youtubeClockDuration(text: string | null | undefined): number | 
 
 /** Desktop watch pages only: Shorts, live/DVR and embeds have different timelines. */
 export function youtubeSample(video: HTMLVideoElement): YouTubeSample {
-  const player = document.querySelector('#movie_player');
+  // Read identity, ad state and clocks from the same decoder's own page.
+  const player = playerOf(video);
+  const page = video.closest('ytd-watch-flexy') ?? currentElement('ytd-watch-flexy');
   return {
     media: location.pathname === '/watch' ? SERVICES.youtube.mediaIn(new URL(location.href)) : null,
-    displayedMedia: document.querySelector('ytd-watch-flexy')?.getAttribute('video-id') ?? null,
+    displayedMedia: page?.getAttribute('video-id') ?? null,
     source: video.currentSrc,
     duration: video.duration,
     position: video.currentTime,
     readyState: video.readyState,
     contentDuration: youtubeClockDuration(player?.querySelector('.ytp-time-duration')?.textContent),
-    ad: youtubeAd(),
+    ad: showingAd(player),
     live:
       !!player?.classList.contains('ytp-live') ||
       !!player?.querySelector('.ytp-live-badge:not([disabled])')?.getClientRects().length,

@@ -21,7 +21,7 @@ export type OverlayAdapter = {
   obscured?(): boolean;
   observeObstructions?(refresh: () => void): () => void;
   /** Extra start/reopen actions outside the player (YouTube's beside Subscribe). */
-  pageAction?(layout: ChatLayout, state: PageActionState): void;
+  pageAction?(layout: ChatLayout, state: PageActionState): HTMLButtonElement | null;
   dispose?(): void;
   video(): HTMLVideoElement | null;
   available(): boolean;

@@ -628,6 +628,9 @@ export class PlayerSync {
     const now = Date.now();
     const id = crypto.randomUUID();
     const pos = video.currentTime;
+    // The viewer moved off our last positioning seek. If the room declines
+    // this scrub or never answers, the same paused line needs positioning again.
+    this.#seekedFor = -1;
     this.#awaiting = {
       seq: follow.line.seq,
       since: now,

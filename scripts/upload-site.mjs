@@ -3,7 +3,7 @@
 // so nothing private is kept in this repository.
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { closeSync, existsSync, openSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { resolve } from 'node:path';
 
@@ -99,6 +99,19 @@ async function liveSettings() {
   return { ...resources.script_runtime, bindings: resources.bindings };
 }
 
+// Wrangler resolves asset paths from this file, so keep it beside wrangler.jsonc.
+// Never overwrite an operator's file or leave live settings behind on failure.
+export function withUploadConfig(path, config, upload) {
+  const fd = openSync(path, 'wx', 0o600);
+  try {
+    writeFileSync(fd, JSON.stringify(config));
+    upload();
+  } finally {
+    closeSync(fd);
+    unlinkSync(path);
+  }
+}
+
 if (import.meta.main) {
   const args = process.argv.slice(2);
   assert.ok(!args.length || (args.length === 1 && args[0] === '--dry-run'), 'Unexpected arguments');
@@ -116,11 +129,12 @@ if (import.meta.main) {
     readFileSync('apps/web/dist/privacy.html', 'utf8'),
   );
   const config = officialConfig(community, await liveSettings(), analytics);
-  writeFileSync('wrangler.official.json', JSON.stringify(config));
   const { version } = JSON.parse(readFileSync('apps/extension/package.json', 'utf8'));
   const commit = execFileSync('git', ['rev-parse', '--short=7', 'HEAD'], { encoding: 'utf8' });
   const message = 'WatchSesh ' + version + ' ' + commit.trim();
   const command = '--filter @watchsesh/server exec wrangler versions upload';
   const options = ['--config', '../../wrangler.official.json', '--message', message];
-  execFileSync('pnpm', command.split(' ').concat(options, args), { stdio: 'inherit' });
+  withUploadConfig('wrangler.official.json', config, () => {
+    execFileSync('pnpm', command.split(' ').concat(options, args), { stdio: 'inherit' });
+  });
 }

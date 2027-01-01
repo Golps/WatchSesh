@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { execFileSync } from 'node:child_process';
 import { copyFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { buildStamp } from '../scripts/build-stamp.mjs';
@@ -37,6 +38,35 @@ test('uncommitted source cannot claim the same build as a published commit', () 
     git('commit', '-qm', 'Update fixture');
     writeFileSync(join(directory, 'new.txt'), 'new source');
     assert.deepEqual(buildStamp(directory), { commit: 'local', time: 0 });
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+test('the Firefox linter can parse an extension popup', async () => {
+  const fromExtension = createRequire(new URL('../apps/extension/package.json', import.meta.url));
+  const { cmd } = fromExtension('web-ext');
+  const directory = mkdtempSync(join(tmpdir(), 'watchsesh-firefox-lint-'));
+  try {
+    writeFileSync(
+      join(directory, 'manifest.json'),
+      JSON.stringify({
+        manifest_version: 2,
+        name: 'WatchSesh',
+        version: '1.0',
+        browser_action: { default_popup: 'popup.html' },
+      }),
+    );
+    // The selector adapter is only exercised when the linter reads an HTML file.
+    writeFileSync(
+      join(directory, 'popup.html'),
+      '<!doctype html><title>WatchSesh</title><button>Join</button>',
+    );
+    const report = await cmd.lint(
+      { sourceDir: directory, output: 'none' },
+      { shouldExitProgram: false },
+    );
+    assert.equal(report.summary.errors, 0);
   } finally {
     rmSync(directory, { recursive: true, force: true });
   }

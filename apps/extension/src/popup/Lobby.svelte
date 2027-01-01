@@ -32,6 +32,7 @@
 
   type Props = { tab: ActiveTab; name: string | null; rejoin: Rejoin | null; onSwitchHost: (link: string) => void };
   const { tab, name: saved, rejoin, onSwitchHost }: Props = $props();
+  const origin = hostOrigin();
 
   let password = $state('');
   let invite = $state('');
@@ -43,7 +44,7 @@
   const newName = $derived(name.trim() !== saved ? { name: name.trim() } : {});
   let tried = $state(false);
   let busy: 'rejoin' | 'join' | 'start' | null = $state(null);
-  let failed: { action: 'rejoin' | 'join' | 'start'; error: UserError } | null = $state(null);
+  let failed = $state<{ action: 'rejoin' | 'join' | 'start'; error: UserError } | null>(null);
   let inviteField: HTMLInputElement | null = $state(null);
   let nameField: HTMLInputElement | null = $state(null);
   let rejoinButton: HTMLButtonElement | null = $state(null);
@@ -53,7 +54,7 @@
   onMount(() => { if (!rejoinButton) inviteField?.focus(); });
 
   const parsedLink = $derived(pairingUrl(invite, __PAIR_LOOPBACK__));
-  const otherHost = $derived(parsedLink && parsedLink.origin !== hostOrigin());
+  const otherHost = $derived(parsedLink && parsedLink.origin !== origin);
   const code = $derived(otherHost || (/[/:?#]/.test(invite) && !parsedLink) ? null : readSeshCode(invite));
   const problem = $derived(
     !tried || otherHost ? null
@@ -62,19 +63,42 @@
       : null,
   );
   const canStart = $derived(tab.service !== null && tab.watching);
+  const needsPassword = $derived(failed?.action === 'join' && failed.error.code === 'J15');
+  // A failed join clears the saved offer before its reply reaches the popup.
+  // Only a new offer or an edited invite supersedes the submitted code.
+  const offeredCode = $derived(rejoin?.code);
+  let inviteRevision = 0;
+  $effect(() => {
+    if (offeredCode) inviteRevision++;
+  });
+
   async function act(action: 'rejoin' | 'join' | 'start', work: () => Promise<void>): Promise<void> {
+    const revision = inviteRevision;
+    const requested = action === 'rejoin' ? offeredCode : null;
+    const fromInvite = document.activeElement === inviteField;
+    if (requested) tried = false;
     busy = action;
     failed = null;
     try {
       await work();
       window.close();
     } catch (error) {
+      if (action !== 'start' && revision !== inviteRevision) return;
       const reason = toUserError(error, 'S01');
-      if (action === 'rejoin' && rejoin && reason.code === 'J15') {
-        invite = rejoin.code;
+      if (action !== 'start' && reason.code === 'J15') {
+        if (requested) invite = requested;
         password = '';
         failed = { action: 'join', error: reason };
+      } else if (requested && (reason.code === 'J01' || reason.code === 'J08')) {
+        failed = { action, error: { ...reason, message: `${reason.message} Ask the host for a fresh invite.` } };
       } else failed = { action, error: reason };
+      if (requested || needsPassword) {
+        await tick();
+        if (revision !== inviteRevision || !inviteField?.isConnected) return;
+        if (document.activeElement !== document.body && !(fromInvite && document.activeElement === inviteField)) return;
+        if (needsPassword) inviteField.form?.querySelector<HTMLInputElement>('#join-password')?.focus();
+        else inviteField.focus();
+      }
     } finally {
       busy = null;
     }
@@ -85,14 +109,15 @@
     tried = true;
     if (!code || !name.trim() || busy) return;
     void act('join', () =>
-      sendMessage('popup:join', { code, tabId: tab.id, ...(password ? { password } : {}), ...newName }),
+      sendMessage('popup:join', { origin, code, tabId: tab.id, ...(password ? { password } : {}), ...newName }),
     );
   }
 
   function editInvite(event: Event & { currentTarget: HTMLInputElement }): void {
+    inviteRevision++;
     const input = event.currentTarget.value;
     const url = pairingUrl(input, __PAIR_LOOPBACK__);
-    invite = url?.origin === hostOrigin() ? readSeshCode(input) ?? input : input;
+    invite = url?.origin === origin ? readSeshCode(input) ?? input : input;
     password = '';
     failed = null;
     tried = false;
@@ -130,7 +155,7 @@
         class="button raised tomato"
         bind:this={rejoinButton}
         disabled={busy !== null}
-        onclick={() => act('rejoin', () => sendMessage('popup:join', { code: rejoin.code, tabId: tab.id }))}
+        onclick={() => act('rejoin', () => sendMessage('popup:join', { origin, code: rejoin.code, tabId: tab.id }))}
       >
         {#if busy === 'rejoin'}
           <LoaderCircle class="spin" size={16} strokeWidth={2} aria-hidden="true" /> Rejoining…
@@ -174,7 +199,7 @@
         autocomplete="off"
         spellcheck="false"
         placeholder="Link or code"
-        aria-invalid={problem || failed?.action === 'join' ? 'true' : undefined}
+        aria-invalid={problem || (failed?.action === 'join' && !needsPassword) ? 'true' : undefined}
         aria-describedby="join-problem"
       />
       {#if otherHost && parsedLink}
@@ -183,14 +208,14 @@
       {:else}
         {@render nameRow('Joining')}
       {/if}
-      {#if failed?.action === 'join' && failed.error.code === 'J15'}
+      {#if needsPassword}
         <label class="label" for="join-password">Sesh password</label>
-        <PasswordInput id="join-password" class="field" bind:value={password} minlength={4} maxlength={128} autocomplete="current-password" />
+        <PasswordInput id="join-password" class="field" bind:value={password} minlength={4} maxlength={128} autocomplete="current-password" aria-describedby="join-problem" />
       {/if}
       <p id="join-problem" class="error" role="alert">
         {#if problem}
           {problem}
-        {:else if failed?.action === 'join'}
+        {:else if failed?.action === 'join' || (failed?.action === 'rejoin' && !rejoin)}
           {failed.error.message}
         {/if}
       </p>

@@ -4,7 +4,11 @@ import {
   YouTubeContentGate,
   type YouTubeSample,
 } from '../apps/extension/src/player/youtube-content';
-import { youtubeClockDuration, youtubeService } from '../apps/extension/src/player/youtube';
+import {
+  youtubeClockDuration,
+  youtubeSample,
+  youtubeService,
+} from '../apps/extension/src/player/youtube';
 import {
   youtubeAnchor,
   youtubeActionRow,
@@ -94,6 +98,7 @@ test('fresh YouTube driver never sends any playback command into an ad', () => {
   let ad = false;
   const calls: string[] = [];
   const video = {
+    closest: () => null,
     currentSrc: 'blob:content',
     duration: 634,
     currentTime: 10,
@@ -119,12 +124,12 @@ test('fresh YouTube driver never sends any playback command into an ad', () => {
   Object.defineProperty(globalThis, 'document', {
     configurable: true,
     value: {
-      querySelector: (selector: string) =>
+      querySelectorAll: (selector: string) =>
         selector === '#movie_player'
-          ? player
+          ? [player]
           : selector === 'ytd-watch-flexy'
-            ? { getAttribute: () => sample.media }
-            : video,
+            ? [{ getAttribute: () => sample.media }]
+            : [video],
     },
   });
   Object.defineProperty(globalThis, 'location', {
@@ -159,6 +164,81 @@ test('fresh YouTube driver never sends any playback command into an ad', () => {
       if (descriptor) Object.defineProperty(globalThis, key, descriptor);
       else Reflect.deleteProperty(globalThis, key);
   }
+});
+
+test('YouTube samples only the active page and player during in-page navigation', (t) => {
+  const other = 'dQw4w9WgXcQ';
+  let retained = other;
+  let current = sample.media;
+  let ad = false;
+  let live = false;
+  let oldVideo = false;
+  const player = {
+    getClientRects: () => [{}],
+    classList: {
+      contains: (name: string) => (name === 'ad-showing' && ad) || (name === 'ytp-live' && live),
+    },
+    querySelector: (selector: string) =>
+      selector === '.ytp-time-duration' ? { textContent: '10:34' } : null,
+  };
+  const prior = {
+    getClientRects: () => [],
+    classList: { contains: () => false },
+    querySelector: () => null,
+  };
+  const video = {
+    currentSrc: sample.source,
+    currentTime: 10,
+    duration: sample.duration,
+    readyState: 4,
+    getClientRects: () => [{}],
+    closest: (selector: string) =>
+      selector === 'ytd-watch-flexy'
+        ? { getAttribute: () => current }
+        : selector === '#movie_player'
+          ? player
+          : null,
+  } as unknown as HTMLVideoElement;
+  const document = {
+    querySelectorAll(selector: string) {
+      if (selector === 'ytd-watch-flexy') return [{ getAttribute: () => retained }];
+      if (selector === '#movie_player') return [prior, player];
+      return oldVideo ? [prior, video] : [video];
+    },
+  };
+  const location = new URL('https://www.youtube.com/watch?v=aqz-KE-bpKQ');
+  for (const [key, value] of Object.entries({ document, location })) {
+    const previous = Object.getOwnPropertyDescriptor(globalThis, key);
+    Object.defineProperty(globalThis, key, { configurable: true, value });
+    t.after(() => {
+      if (previous) Object.defineProperty(globalThis, key, previous);
+      else Reflect.deleteProperty(globalThis, key);
+    });
+  }
+  const service = youtubeService();
+  assert.equal(service.ready!(video), true, 'old metadata cannot block the correct video');
+  retained = sample.media!;
+  current = other;
+  assert.equal(service.ready!(video), false, 'old metadata cannot authorize the wrong video');
+  current = sample.media;
+  assert.equal(youtubeSample(video).contentDuration, sample.duration);
+  live = true;
+  assert.equal(service.ready!(video), false);
+  live = false;
+  ad = true;
+  for (const retainedVideo of [false, true]) {
+    oldVideo = retainedVideo;
+    assert.equal(service.video(), video);
+    assert.equal(service.ad!(), true);
+    assert.equal(service.ready!(video), false);
+    service.controls(service.video).seek(18);
+    assert.equal(video.currentTime, 10);
+  }
+  ad = false;
+  Object.assign(video, { currentSrc: 'blob:replacement' });
+  assert.equal(service.ad!(), false);
+  service.controls(service.video).seek(18);
+  assert.equal(video.currentTime, 18);
 });
 
 test('content loading after an ad remains a buffering wait until the video is trusted', () => {

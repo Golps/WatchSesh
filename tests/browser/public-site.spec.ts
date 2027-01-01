@@ -172,9 +172,11 @@ test('phone and two-pane visitors see both choices before scrolling and join wit
         expect((await link.boundingBox())?.height).toBeGreaterThanOrEqual(44);
       }
       await expect(page.locator('#guest-install')).toHaveCount(0);
-      await expect(page.locator('#host-description')).toHaveText(
-        'You’ll need a Railway account for this preview.',
-      );
+      const description = page.locator('#host-description');
+      await expect(description).toContainText('Railway account');
+      await expect(description).toContainText(/reuse/i);
+      await expect(description).toContainText('Free plan limits');
+      await expect(description).toContainText(/computer/i);
       await expect(page.locator('.guest-start')).not.toContainText(
         /agent|Cloudflare|GitHub|Railway/,
       );

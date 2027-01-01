@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import type { Room } from '../packages/shared/src/index';
+import { LIFETIME, type Room } from '../packages/shared/src/index';
 import { roomWith, type Inspect } from './helpers/fake-room';
+import { deferred } from './helpers/runtime';
 
 // Longer than a room goes between routine checks of its members' access.
 const PAST_RECHECK = 10 * 60_000 + 1;
@@ -51,10 +52,10 @@ test('only an explicit maintenance answer closes a room', async (t) => {
 
 test('a stalled access inspection cannot block playback or time replies', async () => {
   let resolve!: (value: Awaited<ReturnType<Inspect>>) => void;
-  const deferred = new Promise<Awaited<ReturnType<Inspect>>>((done) => {
+  const pending = new Promise<Awaited<ReturnType<Inspect>>>((done) => {
     resolve = done;
   });
-  const { ask, socket, settleAccess } = await roomWith({ now: () => deferred });
+  const { ask, socket, settleAccess } = await roomWith({ now: () => pending });
   const reply = await Promise.race([
     ask(),
     new Promise((done) => setTimeout(() => done('blocked'), 100)),
@@ -103,6 +104,31 @@ test('a room told about maintenance closes immediately', async () => {
   assert.equal((await tellChanged()).status, 204);
   await settleAccess();
   assert.equal(socket.closed, 'J08');
+});
+
+test('an expired room closes without registering for more policy updates', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
+  const inspect = t.mock.fn(allowed);
+  const { server, stored, settleAccess } = await roomWith({ now: inspect });
+  t.mock.timers.tick(LIFETIME);
+  await server.onAlarm();
+  await settleAccess();
+  assert.equal(inspect.mock.callCount(), 0);
+  assert.equal(stored.size, 0);
+});
+
+test('a late policy answer cannot recreate storage after the room closes', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
+  const answer = deferred<Awaited<ReturnType<Inspect>>>();
+  const { server, ask, stored, settleAccess } = await roomWith({ now: () => answer.promise });
+  t.mock.timers.tick(LIFETIME - 1);
+  await ask();
+  t.mock.timers.tick(1);
+  await server.onAlarm();
+  assert.equal(stored.size, 0);
+  answer.resolve(await allowed());
+  await settleAccess();
+  assert.equal(stored.size, 0);
 });
 
 test('a change told while an older question is still out is asked about again', async () => {

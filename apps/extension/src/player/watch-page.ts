@@ -5,7 +5,7 @@ import { browser } from 'wxt/browser';
 import { showTitle } from '../utils/media-title';
 import { PlayerSync, type PlayerControls } from './player-sync';
 import { loadingShow, watchWaits } from './waits';
-import { isPauseGesture, isSeekGesture } from './seek-gesture';
+import { isPauseGesture, isSeekGesture, isSeekInput } from './seek-gesture';
 
 /** What one streaming site's watch page needs to provide. */
 export type PlayerService = {
@@ -63,6 +63,7 @@ export function runWatchPage(
   // counts only once the player has loaded something since it changed.
   let loadedFor: string | null = null;
   let follow: Follow | null = null;
+  let stopWaits: (() => void) | undefined;
   let arrivedAt: string | null = null;
   let retry: { mediaId: string; replaySeq: number; replayControlSeq: number } | null = null;
   // The media this page's player has already played in the sesh. Until then it
@@ -123,8 +124,9 @@ export function runWatchPage(
   );
 
   const manualSeek = (event: Event): void => {
-    if (!event.isTrusted || !follow || !(event.target instanceof Element)) return;
-    if (event instanceof KeyboardEvent && (event.altKey || event.ctrlKey || event.metaKey)) return;
+    if (!follow || !(event.target instanceof Element)) return;
+    if (!(event instanceof KeyboardEvent || event instanceof MouseEvent) || !isSeekInput(event))
+      return;
     if (
       isSeekGesture(
         service.id,
@@ -275,8 +277,10 @@ export function runWatchPage(
     port?.disconnect();
     port = null;
   };
+  let pulse = 0;
   ctx.setInterval(() => {
     if (!follow) return;
+    pulse++;
     holdPort();
     void sendMessage('page:alive', undefined).catch(() => undefined);
   }, ALIVE_EVERY);
@@ -305,6 +309,9 @@ export function runWatchPage(
         }
       }
       follow = data;
+      // A preloaded replacement can run before it owns the tab. Its first
+      // reading must reach the room, even if it only clears the old ad.
+      stopWaits ??= startWaits();
       holdPort();
       sync.follow(data);
       checkArrival();
@@ -313,6 +320,8 @@ export function runWatchPage(
   ctx.onInvalidated(
     onMessage('sync:stop', () => {
       follow = null;
+      stopWaits?.();
+      stopWaits = undefined;
       arrivedAt = null;
       retry = null;
       syncedFor = null;
@@ -341,7 +350,7 @@ export function runWatchPage(
       media !== null && media === follow.line.mediaId && (media === syncedFor || media === adFor)
     );
   };
-  ctx.onInvalidated(
+  const startWaits = (): (() => void) =>
     watchWaits({
       video: (adEnded) => {
         if (!waitingOnRoomMedia()) return null;
@@ -353,6 +362,7 @@ export function runWatchPage(
       hidden,
       ad: () => follow !== null && pageMedia() !== null && (service.ad?.() ?? false),
       media: pageMedia,
+      pulse: () => pulse,
       seeking: () => sync.seeking,
       loading: () =>
         waitingOnRoomMedia() &&
@@ -370,11 +380,11 @@ export function runWatchPage(
         if (wait === null) adFor = null;
         return sendMessage('player:wait', { service: service.id, mediaId, wait });
       },
-    }),
-  );
+    });
   service.install?.(ctx, () => follow !== null);
 
   ctx.onInvalidated(() => {
+    stopWaits?.();
     dropPort();
     observer.disconnect();
     sync.stop();

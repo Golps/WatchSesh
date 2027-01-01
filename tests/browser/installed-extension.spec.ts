@@ -135,6 +135,8 @@ test.describe('first use', () => {
       await dashboard.locator('#video-url').fill(player.watchUrl);
       await dashboard.locator('#submit-room').click();
       await expect(dashboard.locator('#connect-panel')).toHaveAttribute('data-state', 'found');
+      const ticket = dashboard.locator('#invite-panel');
+      await expect(ticket).toContainText('Connect your video first');
       const videoTab = host.context.waitForEvent('page');
       await dashboard.locator('#connect-video').click();
       const hostVideo = await videoTab;
@@ -143,6 +145,8 @@ test.describe('first use', () => {
         timeout: 15000,
       });
       await dashboard.bringToFront();
+      await expect(ticket).not.toContainText('Connect your video first');
+      await expect(ticket).toContainText('Share this link');
       await dashboard.locator('#copy-invite-ticket').click();
       await expect(dashboard.locator('#notice')).toContainText('Invite copied');
       const invite = await dashboard.evaluate(() => navigator.clipboard.readText());
@@ -268,28 +272,31 @@ test('installed extension preserves join errors across the background boundary',
   try {
     const page = await context.newPage();
     await page.goto(`chrome-extension://${id}/popup.html`);
-    const result = await page.evaluate(async () => {
-      const api = (
-        globalThis as unknown as {
-          chrome: {
-            storage: { local: { set(data: Record<string, unknown>): Promise<void> } };
-            tabs: { query(data: Record<string, unknown>): Promise<{ id: number }[]> };
-            runtime: {
-              sendMessage(
-                data: unknown,
-              ): Promise<{ err?: { code?: string; message?: string }; res?: unknown }>;
+    const join = (site: string) =>
+      page.evaluate(async (origin) => {
+        const api = (
+          globalThis as unknown as {
+            chrome: {
+              storage: { local: { set(data: Record<string, unknown>): Promise<void> } };
+              tabs: { query(data: Record<string, unknown>): Promise<{ id: number }[]> };
+              runtime: {
+                sendMessage(
+                  data: unknown,
+                ): Promise<{ err?: { code?: string; message?: string }; res?: unknown }>;
+              };
             };
-          };
-        }
-      ).chrome;
-      const tabs = await api.tabs.query({ active: true });
-      return api.runtime.sendMessage({
-        id: 1,
-        type: 'popup:join',
-        timestamp: Date.now(),
-        data: { code: 'QA234DEFGH', name: 'Test viewer', tabId: tabs[0]!.id },
-      });
-    });
+          }
+        ).chrome;
+        const tabs = await api.tabs.query({ active: true });
+        return api.runtime.sendMessage({
+          id: 1,
+          type: 'popup:join',
+          timestamp: Date.now(),
+          data: { origin, code: 'QA234DEFGH', name: 'Test viewer', tabId: tabs[0]!.id },
+        });
+      }, site);
+    expect((await join('https://other.test')).err).toMatchObject({ code: 'E01' });
+    const result = await join(fixtureOrigin());
     expect(
       result.err,
       'A nonexistent room must return a catalogued error, never an uncaught exception',
@@ -441,13 +448,16 @@ test('three installed viewers create, join, seek and recover from an ad', async 
       await expect
         .poll(() => video.locator('video').evaluate((v) => (v as HTMLVideoElement).readyState))
         .toBeGreaterThanOrEqual(3);
+      viewers.push({ popup, video, releaseMedia });
+    }
+    // The 30-second host clip can end while the other profiles start and pair.
+    for (const { video } of viewers) {
       await video.locator('video').evaluate(async (v: HTMLVideoElement) => {
         const duration = Math.floor(v.duration);
         document.querySelector('.ytp-time-duration')!.textContent =
           Math.floor(duration / 60) + ':' + String(duration % 60).padStart(2, '0');
         await v.play();
       });
-      viewers.push({ popup, video, releaseMedia });
     }
     const send = async (index: number, type: string, data: Record<string, unknown> | 'host') => {
       const result = await viewers[index]!.popup.evaluate(
@@ -481,10 +491,11 @@ test('three installed viewers create, join, seek and recover from an ad', async 
     const code = (await room(0))!.code;
     // A solo host can play through their own ad. The second viewer must wait
     // rather than starting the show while the host still sees the ad.
+    await expect.poll(async () => (await room(0))?.timeline.rate).toBe(1);
     const hostAd = viewers[0]!.video.locator('#movie_player');
     await hostAd.evaluate((el) => el.classList.add('ad-showing'));
     await expect.poll(async () => (await room(0))?.members[0]?.wait).toBe('ad');
-    await send(1, 'popup:join', { code, name: 'Viewer 2' });
+    await send(1, 'popup:join', { origin: fixtureOrigin(), code, name: 'Viewer 2' });
     await expect.poll(async () => (await room(1))?.timeline.hold).toBe(true);
     await expect
       .poll(() => viewers[1]!.video.locator('video').evaluate((v: HTMLVideoElement) => v.paused))
@@ -725,7 +736,7 @@ test('three installed viewers create, join, seek and recover from an ad', async 
     await expect.poll(async () => (await room(0))?.timeline.hold, { timeout: 15000 }).toBe(true);
     // A guest rejoining over the delayed connection must inherit this hold.
     // Their arrival cannot release the other viewer's outstanding media request.
-    await send(2, 'popup:join', { code, name: 'Viewer 3' });
+    await send(2, 'popup:join', { origin: fixtureOrigin(), code, name: 'Viewer 3' });
     await expect.poll(async () => (await room(0))?.members.length).toBe(3);
     await expect.poll(async () => (await room(2))?.timeline.hold).toBe(true);
     await expect
@@ -877,6 +888,7 @@ test('three installed viewers create, join, seek and recover from an ad', async 
     await settings.click();
     await chat.getByRole('button', { name: 'Leave sesh' }).click();
     const leave = chat.getByRole('dialog', { name: 'Leave this sesh?' });
+    await expect(leave).toHaveAccessibleDescription(/Only you will leave.*can keep watching/);
     for (const dismiss of ['Stay', 'Escape']) {
       if (dismiss === 'Stay') await leave.getByRole('button', { name: 'Stay' }).click();
       else await leave.press('Escape');

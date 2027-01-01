@@ -28,6 +28,9 @@ export type PlayerWait = {
   readonly wait: Wait | null;
 };
 
+/** A pending title change can be canceled without a browser event. */
+export type WaitReply = void | 'navigating';
+
 /** What the sesh's tab should play, and how it may respond to its viewer. */
 export type Follow = {
   /** Media IDs can overlap across services. Older backgrounds omit the service. */
@@ -72,7 +75,7 @@ interface Messages {
   'player:arrived'(
     state: PlayerState & Pick<ArgsOf<'intent'>, 'source' | 'replaySeq' | 'replayControlSeq'>,
   ): void;
-  'player:wait'(report: PlayerWait): void;
+  'player:wait'(report: PlayerWait): WaitReply;
   /** Paused at the start point of the cued change `seq`, ready to play. */
   'player:ready'(seq: number): void;
   'player:stopped'(reason: StreamStop): void;
@@ -87,7 +90,13 @@ interface Messages {
   // The popup and the chat.
   /** Opens the paired owner's website with the video and current playback position. */
   'sesh:host-video'(request: { tabId: number | null }): void;
-  'popup:join'(request: { code: string; name?: string; password?: string; tabId: number }): void;
+  'popup:join'(request: {
+    origin: string;
+    code: string;
+    name?: string;
+    password?: string;
+    tabId: number;
+  }): void;
   'sesh:open-chat'(): void;
   /** From the chat on a page other than the show: steer the tab back to it. */
   'sesh:back-to-show'(): void;

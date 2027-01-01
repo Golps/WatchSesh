@@ -1,6 +1,7 @@
 <script lang="ts">
   import { Check, Copy, LoaderCircle, MessageCircle, Settings2, X } from '@lucide/svelte';
   import { hostOrigin } from '../storage/host';
+  import { fullRoomNotice } from '../utils/session-notices';
   import copyToClipboard from 'copy-to-clipboard';
   import { ERRORS, SERVICES, toUserError, type UserError } from '@watchsesh/shared';
   import ProfileAvatar from '../components/ProfileAvatar.svelte';
@@ -93,7 +94,7 @@
           {/if}
         </button>
         {#if room.members.length >= playerLimit}
-          <p class="full" role="status">All {playerLimit} spots are taken. The link still opens the website chat.</p>
+          <p class="full" role="status">{fullRoomNotice(hostOrigin(), playerLimit)}</p>
         {/if}
         {#if copyError}
           <p class="error rise" role="alert">{ERRORS.E03.message}</p>

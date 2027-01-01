@@ -347,6 +347,74 @@ test('reduced motion keeps chat available without loading the movie before optin
   expect(clips).toEqual([]);
 });
 
+test('switching to reduced motion during the film download waits for a play gesture', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  const clip = '**/media/tears-of-steel-*.mp4';
+  const download = Promise.withResolvers<void>();
+  await page.route(clip, async (route) => {
+    await download.promise;
+    await route.continue();
+  });
+  const play = page.getByRole('button', { name: 'Play the demo' });
+  try {
+    await Promise.all([page.waitForRequest(clip), page.goto('/#inside')]);
+    // The wall can request this same film before the chat frame has initialized.
+    await expect(page.frameLocator('.demo-chat').locator('html')).toHaveAttribute('data-phone', '');
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await expect(play).toBeVisible();
+  } finally {
+    download.resolve();
+  }
+  const movie = page.locator('.demo-show');
+  await expect(movie).toHaveAttribute('src', /^blob:/);
+  await expect(movie).toHaveJSProperty('paused', true);
+  await play.click();
+  await expect(movie).toHaveJSProperty('paused', false);
+});
+
+test('reduced motion enabled during restart keeps the demo paused until resumed', async ({
+  page,
+}) => {
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await page.goto('/#inside');
+  const film = page.locator('.demo-show');
+  await film.scrollIntoViewIfNeeded();
+  const position = () => film.evaluate((video: HTMLVideoElement) => video.currentTime);
+  await expect.poll(position, { timeout: 20_000 }).toBeGreaterThan(0.2);
+  await film.evaluate((video: HTMLVideoElement) => {
+    // Hold the seek notification until the motion change reaches the demo.
+    video.addEventListener(
+      'seeked',
+      (event) => {
+        event.stopImmediatePropagation();
+        video.dataset['seek'] = 'held';
+        matchMedia('(prefers-reduced-motion: reduce)').addEventListener(
+          'change',
+          () => {
+            requestAnimationFrame(() => video.dispatchEvent(new Event('seeked')));
+          },
+          { once: true },
+        );
+      },
+      { capture: true, once: true },
+    );
+  });
+  const restart = page.getByRole('button', { name: 'Restart demo' });
+  await restart.click();
+  await expect(film).toHaveAttribute('data-seek', 'held');
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await expect(restart).toBeEnabled();
+  await expect(film).toHaveJSProperty('paused', true);
+  await page.getByRole('button', { name: 'Resume demo' }).click();
+  await expect.poll(position).toBeGreaterThan(0.2);
+  await restart.click();
+  await expect(restart).toBeEnabled();
+  await expect(film).toHaveJSProperty('paused', false);
+});
+
 test('the phone hero starts each sentence on a fresh line without clipping', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.goto('/');
@@ -667,6 +735,11 @@ test('the service card shows one service’s fine print at a time', async ({ pag
   // Netflix ads aren't detected, so the card must not promise that the sesh waits for them.
   await expect(note).toContainText('Ad-free plans work best');
   await expect(note).not.toContainText('The sesh waits for ads');
+  await expect(
+    page.locator('.service-note').filter({
+      hasText: 'WatchSesh can miss ads. When it spots one, the sesh waits up to two minutes.',
+    }),
+  ).toHaveCount(6);
   await tab('Prime Video').click();
   await expect(tab('Prime Video')).toHaveAttribute('aria-selected', 'true');
   await expect(tab('Netflix')).toHaveAttribute('aria-selected', 'false');
