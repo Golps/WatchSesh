@@ -332,6 +332,7 @@ test('YouTube returns keyboard focus on close and protects a draft behind a site
       return dialog;
     });
     await expect(frame).toHaveCSS('opacity', '0');
+    await expect.poll(() => chat.locator('body').evaluate(() => document.hasFocus())).toBe(false);
     await page.keyboard.type('abc');
     await expect(message).toHaveValue('draft');
     const siteButton = page.getByRole('button', { name: 'Continue' });
@@ -344,6 +345,29 @@ test('YouTube returns keyboard focus on close and protects a draft behind a site
     await page.locator(player.player).evaluate((element) => element.requestFullscreen());
     await chat.getByRole('button', { name: 'Hide chat' }).press('Enter');
     const launcher = chatButton(page, player, /^Show chat/);
+    await expect(launcher).toBeFocused();
+    // A press on the page while the panel closes keeps the keyboard there.
+    await page.evaluate(() => document.exitFullscreen());
+    await page.keyboard.press('Space');
+    await expect(message).toBeFocused();
+    await expect(frame).toHaveCSS('opacity', '1');
+    const videoBox = (await page.locator('video').boundingBox())!;
+    await page.mouse.move(videoBox.x + 60, videoBox.y + 60);
+    await chat.getByRole('button', { name: 'Hide chat' }).press('Enter');
+    await page.mouse.down();
+    await page.mouse.up();
+    await expect(launcher).toBeVisible();
+    await expect(launcher).not.toBeFocused();
+    await launcher.focus();
+    // Entering fullscreen while the panel closes must not strand the keyboard.
+    await page.keyboard.press('Space');
+    await expect(message).toBeFocused();
+    await chat.getByRole('button', { name: 'Hide chat' }).focus();
+    await page.locator(player.player).evaluate((element) => {
+      setTimeout(() => void element.requestFullscreen(), 60);
+    });
+    await chat.getByRole('button', { name: 'Hide chat' }).press('Enter');
+    await page.waitForFunction(() => document.fullscreenElement);
     await expect(launcher).toBeFocused();
     // Another render can happen while the chat frame is still opening.
     await launcher.evaluate((button) => {

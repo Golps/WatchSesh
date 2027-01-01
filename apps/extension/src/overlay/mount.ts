@@ -90,6 +90,11 @@ export function mountChatOverlay(
   });
 
   let openedFromPage = false;
+  // The viewer pressed on the page since the chat last had focus. The window
+  // blurs whenever focus enters the chat frame.
+  let pagePressed = false;
+  ctx.addEventListener(document, 'pointerdown', () => (pagePressed = true), { capture: true });
+  ctx.addEventListener(window, 'blur', () => (pagePressed = false));
   const open = (start: boolean, fromPage = false): void => {
     if (adapter.obscured?.()) return;
     openedFromPage = fromPage;
@@ -108,7 +113,11 @@ export function mountChatOverlay(
       ready,
       open: () => open(view?.kind === 'start', true),
     });
-    if (!restoreFocus || document.activeElement !== frame || !document.hasFocus()) return;
+    if (!restoreFocus || !document.hasFocus()) return;
+    // Entering fullscreen while the panel closes drops focus to the page body.
+    // A press on the page does too, but then the viewer has moved on.
+    const focused = document.activeElement;
+    if (focused !== frame && (focused !== document.body || pagePressed)) return;
     // Both launchers are rebuilt on close. Prefer the opener unless the page
     // moved, hid its controls or entered fullscreen while the panel was open.
     const buttons = [chatButton.button, pageButton];
@@ -130,7 +139,7 @@ export function mountChatOverlay(
       )
         continue;
       button.focus({ preventScroll: true });
-      if (document.activeElement !== frame) break;
+      if (document.activeElement === button) break;
     }
   };
 
