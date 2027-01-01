@@ -737,7 +737,7 @@ test('the service card shows one service’s fine print at a time', async ({ pag
   await expect(note).not.toContainText('The sesh waits for ads');
   await expect(
     page.locator('.service-note').filter({
-      hasText: 'WatchSesh can miss ads. When it spots one, the sesh waits up to two minutes.',
+      hasText: 'WatchSesh can miss ads. When it spots one, the sesh waits up to five minutes.',
     }),
   ).toHaveCount(6);
   await tab('Prime Video').click();

@@ -898,6 +898,19 @@ test('players see an ad timeout once even if planning the next alarm fails', asy
   assert.equal(changes().length, 1);
 });
 
+test('continuing past an ad needs playback control and resumes for everyone', async () => {
+  const { server, host, peer, room, press } = await playbackRoom();
+  await press(host, true);
+  await send(server, peer, 'wait', { wait: 'ad' });
+  await send(server, host, 'control', { control: 'host' });
+  const { seq } = room().timeline;
+  assert.equal((await send(server, peer, 'continue', { seq }))?.['code'], 'J12');
+  assert.equal(room().timeline.hold, true);
+  assert.equal((await send(server, host, 'continue', { seq }))?.['ok'], true);
+  assert.equal(room().timeline.rate, 1);
+  assert.equal(room().members[1]?.waitSpent, true);
+});
+
 test('a wait that fails to save never pauses another player', async (t) => {
   const { server, host, peer, storage, room, press } = await playbackRoom();
   await press(host, true);

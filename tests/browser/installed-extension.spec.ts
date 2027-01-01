@@ -699,12 +699,24 @@ test('three installed viewers create, join, seek and recover from an ad', async 
     await adPlayer.evaluate((element) => element.classList.add('ad-showing'));
     await expect.poll(async () => (await room(0))?.timeline.hold, { timeout: 10000 }).toBe(true);
     await expect(summary).toContainText('watching an ad');
-    await expect(summary).toContainText('We’ll resume together.');
+    const playOn = typingChat.getByRole('button', { name: /^Continue without / });
+    await expect(playOn).toBeVisible();
     expect(await chatPosition()).toEqual(beforeHold);
     await adPlayer.evaluate((element) => element.classList.remove('ad-showing'));
     await expect.poll(async () => (await room(0))?.timeline.hold, { timeout: 15000 }).toBe(false);
     await expect(summary).toContainText('3 watching together');
     expect(await chatPosition()).toEqual(beforeHold);
+    // Playing on leaves the ad viewer behind until their own ad ends.
+    await adPlayer.evaluate((element) => element.classList.add('ad-showing'));
+    await expect(playOn).toBeVisible({ timeout: 10_000 });
+    await playOn.click({ timeout: 10_000 });
+    await expect.poll(async () => (await room(0))?.timeline.hold).toBe(false);
+    expect((await room(0))!.members[2]).toMatchObject({ wait: null, behind: true });
+    await expect(playOn).toBeHidden();
+    expect(await chatPosition()).toEqual(beforeHold);
+    await adPlayer.evaluate((element) => element.classList.remove('ad-showing'));
+    await expect.poll(async () => (await room(0))?.members[2]?.behind ?? false).toBe(false);
+    await checkSpread('playing on past an ad', 400, 15_000);
     // Rewind from a different viewer, then recover a real pending media response.
     await viewers[0]!.video
       .locator('.ytp-progress-bar')

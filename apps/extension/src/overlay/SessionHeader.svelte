@@ -10,14 +10,15 @@
   import LeaveDialog from '../components/LeaveDialog.svelte';
   import { hostOrigin } from '../storage/host';
   import { fullRoomNotice } from '../utils/session-notices';
+  import { sendMessage } from '../messaging';
   import { noticeSounds } from '../storage/settings';
   import { theme, toggleTheme } from '../styles/theme.svelte';
   import { onBackdrop, openModal } from '../utils/dialog';
   import { pop, rise } from '../utils/motion';
-  import { playbackStatus } from './playback-status';
+  import { adContinuation, playbackStatus } from './playback-status';
 
   const {
-    room, me, code, reconnecting, chatPing, movieVolume, onvolume, onpeople, onprofile, onhide,
+    room, me, code, reconnecting, chatPing, movieVolume, onvolume, onpeople, onprofile, onhide, oncontinued,
   }: {
     room: RoomView | null;
     me: string;
@@ -29,6 +30,8 @@
     onpeople: () => void;
     onprofile: (id: string) => void;
     onhide: (event: MouseEvent) => void;
+    /** The continue button is about to go away. */
+    oncontinued: () => void;
   } = $props();
 
   const members = $derived(room?.members ?? []);
@@ -40,6 +43,24 @@
   const visible = $derived(ordered.slice(0, ordered.length > slots ? slots - 1 : slots));
   const more = $derived(members.length - visible.length);
   const status = $derived(playbackStatus(room, me, reconnecting));
+
+  const continuation = $derived(reconnecting ? null : adContinuation(room, me));
+  let continuing = $state(false);
+  let refused = $state(false);
+  $effect(() => { if (!continuation) refused = false; });
+  async function continuePastAds(): Promise<void> {
+    if (continuing || !room) return;
+    continuing = true;
+    try {
+      await sendMessage('sesh:continue', room.timeline.seq);
+      refused = false;
+      oncontinued();
+    } catch {
+      refused = true;
+    } finally {
+      continuing = false;
+    }
+  }
 
   let menu = $state<'invite' | 'settings' | null>(null);
   let dialog = $state<HTMLDialogElement | null>(null);
@@ -112,11 +133,19 @@
           onclick={onpeople}>+{more}</button>
       {/if}
     </div>
-    <div class="summary" role="status" aria-atomic="true">
-      {#key status.title}
-        <strong in:rise={{ y: 3, duration: 180 }} title={status.title}>{status.title}</strong>
-      {/key}
-      <span title={status.detail}>{status.detail}</span>
+    <div class="summary">
+      <div role="status" aria-atomic="true">
+        {#key status.title}
+          <strong in:rise={{ y: 3, duration: 180 }} title={status.title}>{status.title}</strong>
+        {/key}
+        {#if !continuation}<span title={status.detail}>{status.detail}</span>{/if}
+      </div>
+      {#if continuation}
+        <!-- Takes the place of the second line, so the chat below stays put. -->
+        <button type="button" class="continue" title={continuation.hint} onclick={continuePastAds}>
+          {refused ? 'Couldn’t continue. Try again' : continuation.label}
+        </button>
+      {/if}
     </div>
   </div>
 </header>
@@ -228,6 +257,24 @@
   }
   .summary strong { font-weight: 750; font-size: 14px; }
   .summary span { color: var(--muted); font-size: 12.5px; }
+  .continue {
+    display: block;
+    max-width: 100%;
+    height: 19px;
+    border: 0;
+    background: none;
+    font-size: 12.5px;
+    font-weight: 700;
+    line-height: 19px;
+    text-align: left;
+    text-decoration: underline;
+    text-underline-offset: 2px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    cursor: pointer;
+  }
+  .continue:hover { text-decoration-thickness: 2px; }
   /* Keep the avatar stack and the roster button on a single line. */
   .avatars {
     display: flex;

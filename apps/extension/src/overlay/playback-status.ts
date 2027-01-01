@@ -34,3 +34,23 @@ export function playbackStatus(room: RoomView | null, me: string, reconnecting: 
   const host = room.members.find((member) => member.id === room.hostId);
   return { title, detail: `${host?.name ?? 'The host'} controls playback` };
 }
+
+/** The offer to play on without the viewers in an ad, or null when this viewer can't make that call. */
+export function adContinuation(
+  room: RoomView | null,
+  me: string,
+): { label: string; hint: string } | null {
+  if (!room?.canContinue || !room.timeline.hold) return null;
+  if (room.control === 'host' && room.hostId !== me) return null;
+  const ads = room.members.filter((member) => !member.dropped && member.wait === 'ad');
+  if (ads.length > 1)
+    return { label: 'Continue without them', hint: 'They’ll skip ahead after their ads.' };
+  const viewer = ads[0];
+  if (!viewer) return null;
+  return viewer.id === me
+    ? { label: 'Continue without me', hint: 'You’ll skip ahead after your ad.' }
+    : {
+        label: `Continue without ${viewer.name}`,
+        hint: `${viewer.name} will skip ahead after the ad.`,
+      };
+}

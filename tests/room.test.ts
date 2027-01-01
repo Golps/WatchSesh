@@ -734,6 +734,46 @@ test('a new episode gets longer to load before a cued start', () => {
   assert.equal(stray, room);
 });
 
+test('continuing past an ad plays on, and only its viewer catches up', () => {
+  const waiting = step(
+    playingRoom('host', 'guest'),
+    { kind: 'wait', id: 'guest', wait: 'ad' },
+    5_000,
+  );
+  const { seq } = waiting.timeline;
+  const on = step(waiting, { kind: 'continue', id: 'host', seq }, 30_000);
+  assert.deepEqual([on.timeline.rate, on.timeline.hold, on.timeline.pos], [1, false, 45]);
+  assert.equal(viewOf(on, 1, 30_000).members[1]?.behind, true);
+  // The same break cannot hold again; the next one can.
+  assert.equal(step(on, { kind: 'wait', id: 'guest', wait: 'ad' }, 31_000), on);
+  const over = step(on, { kind: 'wait', id: 'guest', wait: null }, 40_000);
+  const later = step(over, { kind: 'wait', id: 'guest', wait: 'ad' }, 90_000);
+  assert.equal(later.timeline.hold, true);
+  // A press meant for the first break arrives too late for the second.
+  assert.equal(step(later, { kind: 'continue', id: 'host', seq }, 90_100), later);
+});
+
+test('continuing past ads keeps waiting for a viewer who is still buffering', () => {
+  let room = step(playingRoom('a', 'b', 'c'), { kind: 'wait', id: 'b', wait: 'ad' }, 1_000);
+  room = step(room, { kind: 'wait', id: 'c', wait: 'buffering' }, 2_000);
+  room = step(room, { kind: 'continue', id: 'a', seq: room.timeline.seq }, 3_000);
+  assert.equal(room.timeline.hold, true);
+  assert.deepEqual(
+    room.members.map((each) => each.wait),
+    [null, null, 'buffering'],
+  );
+  room = step(room, { kind: 'wait', id: 'c', wait: null }, 4_000);
+  assert.equal(room.timeline.rate, 1);
+});
+
+test('only someone who controls playback can continue past an ad', () => {
+  let room = step(playingRoom('host', 'guest'), { kind: 'control', control: 'host' }, 0);
+  room = step(room, { kind: 'wait', id: 'guest', wait: 'ad' }, 1_000);
+  const { seq } = room.timeline;
+  assert.equal(step(room, { kind: 'continue', id: 'guest', seq }, 2_000), room);
+  assert.equal(step(room, { kind: 'continue', id: 'host', seq }, 2_000).timeline.rate, 1);
+});
+
 test('each wait reason is limited from when that reason began', () => {
   let room = playingRoom('a', 'b');
   room = step(room, { kind: 'wait', id: 'b', wait: 'buffering' }, 1_000);

@@ -15,7 +15,7 @@ import {
 } from '../packages/shared/src/index';
 import { initialQuality, stepQuality } from '../apps/extension/src/call/quality';
 import { dockWidthFor } from '../apps/extension/src/overlay/netflix-layout';
-import { playbackStatus } from '../apps/extension/src/overlay/playback-status';
+import { adContinuation, playbackStatus } from '../apps/extension/src/overlay/playback-status';
 import {
   cadmiumRequests,
   carryOut,
@@ -1724,6 +1724,23 @@ test('a lone viewer sees why play is held until a dropped friend returns or expi
   const ad = step(pressed, { kind: 'wait', id: 'me', wait: 'ad' }, at + 2);
   assert.equal(playbackStatus(viewOf(ad, 3, at + 2), 'me', false).title, 'Your ad is playing');
   assert.deepEqual(say(ad, step(ad, { kind: 'tick' }, expiry), expiry), ['Sam left']);
+});
+
+test('the chat offers to continue past an ad only to someone who can', () => {
+  const ad = step(play(sesh(), 'me', 40, 1_000), { kind: 'wait', id: 'sam', wait: 'ad' }, 2_000);
+  const view = viewOf(ad, 1, 2_000);
+  assert.equal(adContinuation(view, 'me')?.label, 'Continue without Sam');
+  assert.equal(adContinuation(view, 'sam')?.label, 'Continue without me');
+  // An older host would refuse the press.
+  assert.equal(adContinuation({ ...view, canContinue: undefined }, 'me'), null);
+  const hosted = { ...view, control: 'host' as const };
+  assert.ok(adContinuation(hosted, view.hostId!));
+  const guest = view.members.find((each) => each.id !== view.hostId)!.id;
+  assert.equal(adContinuation(hosted, guest), null);
+
+  const on = step(ad, { kind: 'continue', id: 'me', seq: ad.timeline.seq }, 9_000);
+  assert.equal(adContinuation(viewOf(on, 2, 9_000), 'me'), null);
+  assert.deepEqual(say(ad, on, 9_000), ['Playing on. Sam will catch up']);
 });
 
 test('a dropout during a wait never blames the friend for a seek or repeats the pause', () => {
