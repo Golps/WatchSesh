@@ -69,12 +69,14 @@ export function describeRoomChange(
   const who = nameOf(now.by);
   // Nobody chose these jumps. The room follows someone watching alone from where
   // their video was, and through every stall; only their own presses carry an id.
-  // Once a friend joins during their ad or stall, it holds where that began.
+  // A friend joining or dropping out during a solo wait holds playback where
+  // the wait began. The timeline can name the waiting viewer or the dropout.
   const followed = next.members.length === 1 && !now.pressId;
   const heldBack =
     now.hold &&
     old.rate === 1 &&
-    was.members.some((each) => each.id === now.by && each.wait !== null);
+    (was.members.some((each) => each.id === now.by && each.wait !== null) ||
+      next.members.some((each) => each.id === now.by && each.dropped));
 
   if (now.mediaId !== old.mediaId) {
     lines.push(`${who} started ${showTitle(now.title, 'something new', next.service)}`);
