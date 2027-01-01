@@ -829,8 +829,8 @@ test('overlapping joins keep both seats when the first admission alarm cannot mo
     throw new Error('alarm unavailable');
   });
   const joined = await join(b);
-  assert.equal(joined?.['ok'], true);
-  assert.equal(b.state.memberId, (joined?.['value'] as Joined).memberId);
+  assert.ok(joined?.['ok']);
+  assert.equal(b.state.memberId, (joined['value'] as Joined).memberId);
   assert.deepEqual(alarm.mock.calls[0]?.arguments, [b.state.admitBy]);
   const room = () => (stored.get('sesh') as { room: Room }).room;
   assert.equal(room().members.length, 3);
@@ -856,11 +856,11 @@ test('an earlier admission alarm covers a saved pause but cannot replace a short
     true,
   );
   const alarm = t.mock.method(storage, 'setAlarm');
-  const fail = async () => {
-    throw new Error('alarm unavailable');
-  };
-  alarm.mock.mockImplementationOnce(fail, 0);
-  alarm.mock.mockImplementationOnce(fail, 1);
+  for (const attempt of [0, 1]) {
+    alarm.mock.mockImplementationOnce(async () => {
+      throw new Error('alarm unavailable');
+    }, attempt);
+  }
   peer.sent.length = 0;
   assert.equal((await press(host, false, 25))?.['ok'], true);
   assert.equal(room().timeline.pos, 25);
