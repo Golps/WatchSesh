@@ -108,7 +108,10 @@ export function mountChatOverlay(
       ready,
       open: () => open(view?.kind === 'start', true),
     });
-    if (!restoreFocus || document.activeElement !== frame || !document.hasFocus()) return;
+    // Entering fullscreen while the panel closes drops focus to the page body.
+    const focused = document.activeElement;
+    if (!restoreFocus || !document.hasFocus()) return;
+    if (focused !== frame && focused !== document.body) return;
     // Both launchers are rebuilt on close. Prefer the opener unless the page
     // moved, hid its controls or entered fullscreen while the panel was open.
     const buttons = [chatButton.button, pageButton];
@@ -130,7 +133,7 @@ export function mountChatOverlay(
       )
         continue;
       button.focus({ preventScroll: true });
-      if (document.activeElement !== frame) break;
+      if (document.activeElement === button) break;
     }
   };
 
