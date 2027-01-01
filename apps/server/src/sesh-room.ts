@@ -918,7 +918,10 @@ export class SeshRoom extends Server<Env> {
       try {
         await this.#planAlarm();
       } catch {
-        await this.#planAlarm();
+        // If an existing alarm still covers the deadline, let it wake us
+        // early. Rejecting a saved join can strand the seat without its
+        // token, and a saved pause would never reach the other players.
+        await this.#planAlarm(announce && sender !== undefined);
       } finally {
         // A saved wait or timeout has no second transition to announce, even
         // if both alarm writes fail. The players still need the new clock.
@@ -976,7 +979,7 @@ export class SeshRoom extends Server<Env> {
     return { bytes: (previousRate * (now - since)) / 1000, due: since + USAGE_REPORT_EVERY <= now };
   }
 
-  async #planAlarm(): Promise<void> {
+  async #planAlarm(keepEarlier = false): Promise<void> {
     let next = this.#room ? nextDeadline(this.#room) : Infinity;
     for (const connection of this.getConnections<Seat>()) {
       if (awaitsAdmission(connection.state)) next = Math.min(next, connection.state.admitBy);
@@ -987,6 +990,8 @@ export class SeshRoom extends Server<Env> {
       next = Math.min(next, this.#callLiveness.nextDeadline(this.#room, Date.now()) ?? Infinity);
     const at = Number.isFinite(next) ? next : null;
     if (at === this.#alarmAt) return;
+    if (keepEarlier && this.#alarmAt != null && this.#alarmAt > Date.now() && this.#alarmAt < next)
+      return;
     if (at === null) await this.ctx.storage.deleteAlarm();
     else await this.ctx.storage.setAlarm(at);
     this.#alarmAt = at;

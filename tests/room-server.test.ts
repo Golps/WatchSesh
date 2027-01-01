@@ -808,6 +808,72 @@ for (const clearing of [false, true]) {
   }
 }
 
+test('overlapping joins keep both seats when the first admission alarm cannot move later', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: 100_000 });
+  const { server, socket: host, sockets, storage, stored } = await roomWith({ now: allowed });
+  const connect = async (name: string) => {
+    const socket = new FakeSocket(newSeat(Date.now()), name);
+    sockets.push(socket);
+    await server.onConnect(socket as never);
+    return socket;
+  };
+  const a = await connect('First');
+  const firstAlarm = a.state.admitBy;
+  t.mock.timers.tick(50);
+  const b = await connect('Second');
+  const join = (peer: FakeSocket) =>
+    send(server, peer, 'join', { code: 'QA234DEFGH', name: peer.id });
+  assert.equal((await join(a))?.['ok'], true);
+  host.sent.length = 0;
+  const alarm = t.mock.method(storage, 'setAlarm', async () => {
+    throw new Error('alarm unavailable');
+  });
+  const joined = await join(b);
+  assert.equal(joined?.['ok'], true);
+  assert.equal(b.state.memberId, (joined?.['value'] as Joined).memberId);
+  assert.deepEqual(alarm.mock.calls[0]?.arguments, [b.state.admitBy]);
+  const room = () => (stored.get('sesh') as { room: Room }).room;
+  assert.equal(room().members.length, 3);
+  assert.equal(host.sent.filter((frame) => frame['ev'] === 'room').length, 1);
+
+  alarm.mock.restore();
+  t.mock.timers.tick(firstAlarm - Date.now());
+  await server.onAlarm();
+  assert.equal(b.closed, null);
+  assert.equal(room().members.length, 3);
+  assert.equal((await send(server, b, 'chat', { text: 'Ready' }))?.['ok'], true);
+});
+
+test('an earlier admission alarm covers a saved pause but cannot replace a shorter seek timer', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: 100_000 });
+  const { server, sockets, host, peer, storage, room, press } = await playbackRoom();
+  await press(host, true);
+  const third = new FakeSocket(newSeat(Date.now()), 'third');
+  sockets.push(third);
+  await server.onConnect(third as never);
+  assert.equal(
+    (await send(server, third, 'join', { code: room().code, name: 'Third' }))?.['ok'],
+    true,
+  );
+  const alarm = t.mock.method(storage, 'setAlarm');
+  const fail = async () => {
+    throw new Error('alarm unavailable');
+  };
+  alarm.mock.mockImplementationOnce(fail, 0);
+  alarm.mock.mockImplementationOnce(fail, 1);
+  peer.sent.length = 0;
+  assert.equal((await press(host, false, 25))?.['ok'], true);
+  assert.equal(room().timeline.pos, 25);
+  assert.equal(peer.sent.filter((frame) => frame['ev'] === 'timeline').length, 1);
+  assert.equal(alarm.mock.callCount(), 1);
+
+  // A seek needs a new alarm. The admission timer would fire too late.
+  assert.equal((await press(host, true, 45))?.['ok'], true);
+  assert.ok(room().cue);
+  assert.equal(alarm.mock.callCount(), 3);
+  assert.deepEqual(alarm.mock.calls[2]?.arguments, [room().cue?.until]);
+});
+
 test('players see an ad timeout once even if planning the next alarm fails', async (t) => {
   t.mock.timers.enable({ apis: ['Date'], now: 100_000 });
   const { server, host, peer, storage, room, press } = await playbackRoom();
