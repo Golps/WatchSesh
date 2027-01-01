@@ -140,7 +140,7 @@ function run(seed: number) {
     }
     const blocked =
       room.cue !== null ||
-      (live.length > 1 && live.some((m) => m.wait !== null)) ||
+      (room.members.length > 1 && live.some((m) => m.wait !== null)) ||
       (live.length === 1 && room.members.some((m) => m.dropped));
     if (blocked) assert.equal(line.rate, 0, 'running through a hold');
     if (line.hold && live.length) assert.ok(blocked, 'held without a reason');

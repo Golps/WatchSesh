@@ -464,7 +464,8 @@ for (const reason of ['ad', 'buffering'] as const) {
       let room = reclaim ? playingRoom('a', 'b') : playingRoom('a');
       if (reclaim) room = step(room, { kind: 'lost', id: 'b' }, 500);
       room = step(room, { kind: 'wait', id: 'a', wait: reason }, 1_000);
-      assert.equal(room.timeline.rate, 1, 'a solo wait never stops its own player');
+      if (reclaim) assert.equal(room.timeline.hold, true, 'sync still sees the reconnecting peer');
+      else assert.equal(room.timeline.rate, 1, 'a solo wait never stops its own player');
       room = step(room, { kind: 'join', id: 'b', name: 'B', key: 'key-b' }, 8_000);
       assert.equal(room.timeline.hold, true);
       assert.equal(room.timeline.rate, 0);
@@ -515,7 +516,7 @@ test('a later explicit seek wins over the old solo wait position when a guest ar
   assert.equal(joined.timeline.pos, 85);
 });
 
-test('a dropout during an uninterrupted solo wait does not skip unseen content', () => {
+test('recovery just before or after a dropout preserves the movie position and explicit seeks', () => {
   for (const beforeLoss of [true, false]) {
     for (const seek of [true, false]) {
       let room = playingRoom('a', 'b');
@@ -532,6 +533,15 @@ test('a dropout during an uninterrupted solo wait does not skip unseen content',
         );
       const pos = seek ? 85 : beforeLoss ? 41 : 43;
       const dropout = 2_000 + DROP_OUT_AFTER;
+      // A decoder recovering one millisecond before the dropout still follows
+      // the group clock. It must not seek past the ad or undo a viewer's seek.
+      const clear = dropout - 1;
+      const resumed = step(room, { kind: 'wait', id: 'a', wait: null }, clear);
+      assert.equal(viewOf(resumed, 1, clear).timeline.pos, pos);
+      assert.equal(resumed.timeline.rate, 1);
+      assert.equal(resumed.timeline.at, clear + startLead(resumed));
+      assert.equal(step(resumed, { kind: 'tick' }, dropout).timeline.pos, pos);
+
       room = step(room, { kind: 'tick' }, dropout);
       assert.equal(room.timeline.hold, true);
       assert.equal(room.timeline.pos, pos);
@@ -544,7 +554,7 @@ test('a dropout during an uninterrupted solo wait does not skip unseen content',
   }
 });
 
-test('late dropout alarms only rewind for waits still active when the friend dropped out', () => {
+test('a dropout at the wait deadline cannot skip content, even on a late alarm', () => {
   const held = step(playingRoom('a', 'b'), { kind: 'wait', id: 'a', wait: 'buffering' }, 0);
   const expiry = WAIT_LIMIT.buffering;
   const tick = { kind: 'tick' } as const;
@@ -553,8 +563,12 @@ test('late dropout alarms only rewind for waits still active when the friend dro
     const first = step(lost, tick, Math.min(dropout, expiry));
     const timely = step(first, tick, Math.max(dropout, expiry));
     const late = step(lost, tick, Math.max(dropout, expiry));
+    // An earlier expiry schedules a start, but the dropout catches it before playback.
+    assert.equal(first.timeline.hold, dropout <= expiry);
+    assert.equal(late.timeline.hold, true);
+    assert.equal(timely.timeline.hold, true);
     assert.equal(late.timeline.pos, timely.timeline.pos);
-    assert.equal(late.timeline.pos === 40, dropout <= expiry);
+    assert.equal(late.timeline.pos, 40);
   }
 });
 
