@@ -1,3 +1,11 @@
+# WatchSesh 1.7.10 · More patience for ads
+
+- The room now waits up to five minutes for someone's ad, instead of two. Whoever can control playback gets a **Continue without** button in the chat to play on sooner, and the viewer in the ad catches up afterwards. Ads on Netflix still aren't detected.
+- The site you connect to sets how long the room waits, so an older site still stops after two minutes and doesn't show the button.
+- When someone loses their connection and playback pauses, the chat says who it was. If a friend joins or drops out during your ad, the movie keeps its place.
+- After you hide the chat with the keyboard, the focus returns to the chat button. Popup messages for a wrong password, an expired invite and a full room are clearer.
+- [Update a ZIP installation](self-hosting.md#install-the-extension) to get the button and the extension fixes. If you host a site, update it too for the longer wait. Versions 1.7.9 and 1.7.10 work together. New [Railway installations](railway.md#what-the-preview-covers) use 1.7.10.
+
 # WatchSesh 1.7.9 · Anonymous counts on WatchSesh.com
 
 - WatchSesh.com now keeps [anonymous counts](../PRIVACY.md#counts-on-watchseshcom) of demo use, rooms created, joins from its pages and how long rooms stay open, in four broad ranges. There are no cookies, IP addresses, room codes, names, chat or titles in them. If your browser has Do Not Track on, your own actions aren't counted.
