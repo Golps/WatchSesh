@@ -609,8 +609,15 @@ export class SeshRoom extends Server<Env> {
         return done(this.#view(this.#room!, this.#rev, now));
       }
       case 'wait':
-        // The sender hears the result too: a hold or restart applies to its player.
-        await this.#apply({ kind: 'wait', id, wait: request.args.wait });
+        // A stored wait affects every player, including its sender. Even if
+        // scheduling fails, announce the saved change while we still have it.
+        try {
+          await this.#apply({ kind: 'wait', id, wait: request.args.wait }, undefined, false);
+          // An identical retry can repair the alarm without renewing the wait.
+          if (this.#room === room) await this.#planAlarm();
+        } finally {
+          if (this.#room && this.#room !== room) this.#announce(room, this.#room);
+        }
         return done();
       case 'measure':
         // Only the start lead uses this, so nobody needs to hear about it.

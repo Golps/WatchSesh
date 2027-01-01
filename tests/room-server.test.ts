@@ -770,32 +770,59 @@ test('a current solo host can resume a playing title, a fresh join cannot', asyn
 });
 
 for (const clearing of [false, true]) {
-  test(`a transient alarm failure cannot swallow a saved buffering ${clearing ? 'clear' : 'hold'}`, async (t) => {
-    t.mock.timers.enable({ apis: ['Date'], now: 100_000 });
-    const { server, host, peer, storage, room, press } = await playbackRoom();
-    await press(host, true);
-    if (clearing) await send(server, peer, 'wait', { wait: 'buffering' });
-    host.sent.length = 0;
-    const alarm = t.mock.method(storage, 'setAlarm');
-    alarm.mock.mockImplementationOnce(async () => {
-      throw new Error('alarm temporarily unavailable');
+  for (const [wait, failures] of [
+    ['buffering', 1],
+    ['ad', 2],
+  ] as const) {
+    test(`a saved ${wait} ${clearing ? 'clear' : 'hold'} reaches players once despite alarm errors`, async (t) => {
+      t.mock.timers.enable({ apis: ['Date'], now: 100_000 });
+      const { server, host, peer, storage, room, press } = await playbackRoom();
+      await press(host, true);
+      if (clearing) await send(server, peer, 'wait', { wait });
+      host.sent.length = 0;
+      const alarm = t.mock.method(storage, 'setAlarm');
+      for (let i = 0; i < failures; i++) {
+        alarm.mock.mockImplementationOnce(async () => {
+          throw new Error('alarm temporarily unavailable');
+        }, i);
+      }
+      const report = () => send(server, peer, 'wait', { wait: clearing ? null : wait });
+      const first = await report();
+      assert.equal(first?.['ok'], failures === 1);
+      assert.equal(room().timeline.hold, !clearing);
+      const seq = room().timeline.seq;
+      const changes = () => host.sent.filter((frame) => frame['ev'] === 'room');
+      assert.equal(changes().length, 1);
+      assert.equal((changes()[0]!['room'] as RoomView).timeline.hold, !clearing);
+
+      // The same wait must repair the timer without restarting it or sending a second update.
+      t.mock.timers.tick(1_000);
+      assert.equal((await report())?.['ok'], true);
+      assert.equal(room().timeline.seq, seq);
+      assert.equal(changes().length, 1);
+      assert.equal(alarm.mock.callCount(), failures + 1);
+      assert.deepEqual(alarm.mock.calls.at(-1)?.arguments, [
+        clearing ? room().closesAt : 100_000 + WAIT_LIMIT[wait],
+      ]);
     });
-    const report = () => send(server, peer, 'wait', { wait: clearing ? null : 'buffering' });
-    const first = await report();
-    assert.equal(room().timeline.hold, !clearing);
-    // Repeating an already stored wait is a no-op in the reducer.
-    t.mock.timers.tick(1_000);
-    assert.equal((await report())?.['ok'], true);
-    const changes = host.sent.filter((frame) => frame['ev'] === 'room');
-    assert.equal(changes.length, 1);
-    assert.equal((changes[0]!['room'] as RoomView).timeline.hold, !clearing);
-    assert.equal(first?.['ok'], true);
-    assert.equal(alarm.mock.callCount(), 2);
-    assert.deepEqual(alarm.mock.calls.at(-1)?.arguments, [
-      clearing ? room().closesAt : 100_000 + WAIT_LIMIT.buffering,
-    ]);
-  });
+  }
 }
+
+test('a wait that fails to save never pauses another player', async (t) => {
+  const { server, host, peer, storage, room, press } = await playbackRoom();
+  await press(host, true);
+  host.sent.length = 0;
+  t.mock.method(storage, 'put').mock.mockImplementationOnce(async () => {
+    throw new Error('storage temporarily unavailable');
+  });
+  const report = () => send(server, peer, 'wait', { wait: 'ad' });
+  assert.equal((await report())?.['ok'], false);
+  assert.equal(room().timeline.rate, 1);
+  assert.equal(host.sent.length, 0);
+  assert.equal((await report())?.['ok'], true);
+  assert.equal(room().timeline.hold, true);
+  assert.equal(host.sent.length, 1);
+});
 
 test('a wait cannot switch reasons to renew an expired hold before the alarm runs', async (t) => {
   t.mock.timers.enable({ apis: ['Date'], now: 100_000 });
