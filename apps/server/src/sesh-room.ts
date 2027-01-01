@@ -624,6 +624,10 @@ export class SeshRoom extends Server<Env> {
       case 'ready':
         await this.#apply({ kind: 'ready', id, seq: request.args.seq });
         return done();
+      case 'continue':
+        if (!mayControl(room, id)) return refuse('J12');
+        await this.#apply({ kind: 'continue', id, seq: request.args.seq });
+        return done();
       case 'control':
         if (hostOf(room) !== id) return refuse('J12');
         await this.#apply({ kind: 'control', control: request.args.control });

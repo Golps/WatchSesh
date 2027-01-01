@@ -470,7 +470,8 @@
         onkeydown={(event) => { if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') { event.preventDefault(); postGesture({ kind: 'resize', dx: event.key === 'ArrowLeft' ? -20 : 20, dy: 0, done: true }); } }}></button>
       <SessionHeader {room} me={session.memberId} code={session.code} {reconnecting}
         chatPing={soundPreferences.current.chat} {movieVolume} onvolume={changeMovieVolume}
-        onpeople={() => peopleOpen = true} onprofile={openProfile} onhide={closePanel} />
+        onpeople={() => peopleOpen = true} onprofile={openProfile} onhide={closePanel}
+        oncontinued={() => input?.focus({ preventScroll: true })} />
 
       {#if viewingProfile}<ProfileCard onremove={!reconnecting && viewedMember && room?.hostId === session?.memberId && viewedMember.id !== session?.memberId ? () => sendMessage('sesh:remove', { memberId: viewedMember!.id }) : undefined} name={viewedMember?.name ?? viewingProfile.name} avatar={viewedMember?.avatar ?? null} color={viewedMember?.avatarColor ?? null} status={!viewedMember ? viewingProfile.id === null ? 'Profile unavailable' : 'Left the sesh' : viewedMember.dropped ? 'Away from the sesh' : 'Watching with you'} host={!!viewedMember && viewedMember.id === room?.hostId} onclose={() => viewingProfile = null} />{/if}
       {#if peopleOpen}<PeopleList {members} playerLimit={room?.playerLimit} me={session?.memberId} hostId={room?.hostId} onclose={() => peopleOpen = false} onopen={(id, name) => { peopleOpen = false; openProfile(id, name); }} />{/if}

@@ -196,6 +196,11 @@ const opSchema = z.discriminatedUnion('op', [
     op: z.literal('ready'),
     args: z.object({ seq: z.number().int().min(0) }),
   }),
+  // Stop waiting for the ads holding the change `seq`.
+  z.object({
+    op: z.literal('continue'),
+    args: z.object({ seq: z.number().int().min(0) }),
+  }),
   z.object({
     op: z.literal('control'),
     args: z.object({ control: controlSchema }),
@@ -283,6 +288,8 @@ export const roomViewSchema = z.object({
   callVideoPaused: z.boolean().optional(),
   // Older community servers predate this field and hold four players.
   playerLimit: z.number().int().positive().optional(),
+  // Older community servers cannot end an ad wait early.
+  canContinue: z.boolean().optional(),
   members: z.array(memberViewSchema),
   timeline: timelineSchema,
 });
@@ -348,6 +355,7 @@ export const REPLIES = {
   wait: z.null(),
   measure: z.null(),
   ready: z.null(),
+  continue: z.null(),
   control: z.null(),
   chat: z.null(),
   stopped: z.null(),

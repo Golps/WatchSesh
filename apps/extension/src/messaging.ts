@@ -105,6 +105,8 @@ interface Messages {
   'sesh:chat'(message: ChatSubmission): void;
   'sesh:profile'(profile: ArgsOf<'profile'>): void;
   'sesh:control'(control: Control): void;
+  /** Play on without the viewers whose ads hold the change `seq`. */
+  'sesh:continue'(seq: number): void;
   'sesh:password'(request: { password: string | null }): void;
   'sesh:remove'(request: { memberId: string }): void;
   'sesh:leave'(): void;

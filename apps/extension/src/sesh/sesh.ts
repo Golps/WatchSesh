@@ -632,6 +632,10 @@ export class Sesh {
     await this.#require('control', { control });
   }
 
+  async continuePastAds(seq: number): Promise<void> {
+    await this.#require('continue', { seq });
+  }
+
   /** Relative skips need the preceding result. Never block a join or a native press. */
   async remote(press: RemotePress, expectedCode: string): Promise<void> {
     const lobby = this.#lobby;
@@ -1077,7 +1081,7 @@ export class Sesh {
     }
   }
 
-  async #require<Name extends 'chat' | 'control' | 'profile' | 'remove' | 'password'>(
+  async #require<Name extends 'chat' | 'continue' | 'control' | 'profile' | 'remove' | 'password'>(
     op: Name,
     args: ArgsOf<Name>,
   ): Promise<ReplyOf<Name>> {

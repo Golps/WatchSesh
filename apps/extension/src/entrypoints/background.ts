@@ -295,6 +295,7 @@ function listenToPopupAndChat(sesh: Sesh): void {
   onMessage('sesh:profile', ({ data }) => sesh.profile(data));
   onMessage('sesh:chat', ({ data }) => sesh.chat(data));
   onMessage('sesh:control', ({ data }) => sesh.control(data));
+  onMessage('sesh:continue', ({ data }) => sesh.continuePastAds(data));
   onMessage('sesh:password', ({ data }) => sesh.password(data.password));
   onMessage('sesh:remove', ({ data }) => sesh.remove(data.memberId));
   onMessage('sesh:leave', () => sesh.leave());

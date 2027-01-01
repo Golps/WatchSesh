@@ -30,7 +30,7 @@ export const RECONNECT_GRACE = 60_000;
 export const DROP_OUT_AFTER = 10_000;
 
 /** The longest one player may hold everyone, by reason. */
-export const WAIT_LIMIT: Readonly<Record<Wait, number>> = { buffering: 20_000, ad: 120_000 };
+export const WAIT_LIMIT: Readonly<Record<Wait, number>> = { buffering: 20_000, ad: 300_000 };
 
 /** Netflix may fire a pause right before it shows a stopped-stream screen. */
 export const STOP_PAUSE_WINDOW = 3_000;
@@ -180,6 +180,7 @@ export type RoomInput =
   | { readonly kind: 'wait'; readonly id: string; readonly wait: Wait | null }
   | { readonly kind: 'measure'; readonly id: string; readonly roundTrip: number }
   | { readonly kind: 'ready'; readonly id: string; readonly seq: number }
+  | { readonly kind: 'continue'; readonly id: string; readonly seq: number }
   | { readonly kind: 'control'; readonly control: Control }
   | { readonly kind: 'call'; readonly id: string; readonly call: MemberCall | null }
   | { readonly kind: 'stopped'; readonly id: string }
@@ -261,6 +262,8 @@ function applyInput(room: Room, input: RoomInput, now: number): Room {
       return measure(room, input.id, input.roundTrip);
     case 'ready':
       return cueReady(room, input.id, input.seq, now);
+    case 'continue':
+      return continuePastAds(room, input.id, input.seq, now);
     case 'control':
       return room.control === input.control ? room : { ...room, control: input.control };
     case 'call':
@@ -339,6 +342,7 @@ export function viewOf(room: Room, rev: number, now: number): RoomView {
     ...(room.controlSeq !== undefined && { controlSeq: room.controlSeq }),
     hostId: hostOf(room),
     playerLimit: PLAYER_LIMIT,
+    canContinue: true,
     members: room.members.map((each) => ({
       id: each.id,
       name: each.name,
@@ -757,12 +761,11 @@ function settleGone(room: Room, now: number): Room {
   return next;
 }
 
-/** Releases players that held the room longer than their wait allows. */
-function expireWaits(room: Room, now: number): Room {
+/** Stops waiting for the matching players, who catch up by themselves. */
+function releaseWaits(room: Room, spent: (member: Member) => boolean, now: number): Room {
   let next = room;
   for (const each of room.members) {
-    if (each.wait === null || each.waitSince === null) continue;
-    if (each.waitSince + WAIT_LIMIT[each.wait] > now) continue;
+    if (!spent(each)) continue;
     next = updateMember(next, each.id, (m) => ({
       ...m,
       wait: null,
@@ -772,6 +775,27 @@ function expireWaits(room: Room, now: number): Room {
     }));
   }
   return next === room ? room : resumeIfClear(next, now);
+}
+
+/** Releases players that held the room longer than their wait allows. */
+function expireWaits(room: Room, now: number): Room {
+  return releaseWaits(
+    room,
+    (each) =>
+      each.wait !== null &&
+      each.waitSince !== null &&
+      each.waitSince + WAIT_LIMIT[each.wait] <= now,
+    now,
+  );
+}
+
+/**
+ * Plays on without the viewers in an ad. `seq` is the hold the sender saw, so a
+ * late press cannot end a later break. Anyone still buffering keeps the room held.
+ */
+function continuePastAds(room: Room, id: string, seq: number, now: number): Room {
+  if (!mayControl(room, id) || !room.timeline.hold || room.timeline.seq !== seq) return room;
+  return releaseWaits(room, (each) => each.wait === 'ad', now);
 }
 
 /** Keeps a room open while someone is connected to it, up to its lifetime. */
