@@ -689,6 +689,13 @@ test('three installed viewers create, join, seek and recover from an ad', async 
     await expect.poll(async () => (await room(0))?.timeline.hold, { timeout: 15_000 }).toBe(false);
     await checkSpread('ad recovery', 400, 15_000);
     expect((await room(0))!.timeline).toMatchObject({ seq: held.seq + 1, rate: 1 });
+    // The clip lasts 30 seconds. Rewind it so the ad checks below cannot reach its end.
+    await viewers[0]!.video
+      .locator('.ytp-progress-bar')
+      .evaluate((b) => b.setAttribute('data-seek', '5'));
+    await viewers[0]!.video.locator('.ytp-progress-bar').click();
+    await expect.poll(async () => (await room(1))?.timeline.pos).toBeLessThan(7);
+    await checkSpread('rewind before the ads', 400, 15_000);
     // A marker-only ad can reuse the already decoded content and its duration.
     const summary = typingChat.locator('header .summary');
     const chatPosition = () =>
