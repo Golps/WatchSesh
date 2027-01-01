@@ -539,10 +539,10 @@ function wait(room: Room, id: string, reason: Wait | null, now: number): Room {
 }
 
 /**
- * Who is holding the room. A wait holds only when someone else is watching
- * (pausing a lone viewer for their own buffering helps nobody). A drop-out
- * holds only when one person is left watching, who would otherwise watch
- * alone; while two or more still watch, they keep playing and are just told.
+ * A lost peer still counts for sync until marked dropped. Keep a live viewer's
+ * wait through that blip or their player will seek past the missed movie when
+ * it recovers. A truly solo viewer follows their own player. A dropout itself
+ * only holds the last viewer, never two people still watching together.
  */
 function isHeld(room: Room): boolean {
   let connected = 0;
@@ -554,7 +554,7 @@ function isHeld(room: Room): boolean {
     connected += 1;
     if (each.wait !== null) waiting = true;
   }
-  if (waiting && connected > 1) return true;
+  if (waiting && room.members.length > 1) return true;
   return dropped && connected === 1;
 }
 

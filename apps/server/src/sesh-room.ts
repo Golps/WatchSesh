@@ -609,8 +609,9 @@ export class SeshRoom extends Server<Env> {
         return done(this.#view(this.#room!, this.#rev, now));
       }
       case 'wait':
-        // The sender hears the result too: a hold or restart applies to its player.
         await this.#apply({ kind: 'wait', id, wait: request.args.wait });
+        // An identical retry can repair the alarm without renewing the wait.
+        if (this.#room === room) await this.#planAlarm();
         return done();
       case 'measure':
         // Only the start lead uses this, so nobody needs to hear about it.
@@ -913,15 +914,21 @@ export class SeshRoom extends Server<Env> {
     const usage = await this.#store(next, undefined, retiring);
     try {
       if (retiring !== extra) this.#retireAt = await nextRetirement(this.ctx.storage);
-      // The room is already saved. Repeating a wait is a no-op, so a
-      // client retry cannot restore its deadline or notify the other players.
-      // Retry only the alarm, recomputing it from the current deadlines.
+      // Retry only the alarm. The room is already saved.
       try {
         await this.#planAlarm();
       } catch {
-        await this.#planAlarm();
+        // If an existing alarm still covers the deadline, let it wake us
+        // early. Rejecting a saved join can strand the seat without its
+        // token, and a saved pause would never reach the other players.
+        await this.#planAlarm(announce && sender !== undefined);
+      } finally {
+        // A saved wait or timeout has no second transition to announce, even
+        // if both alarm writes fail. The players still need the new clock.
+        if (announce && !sender) this.#announce(before, next);
       }
-      if (announce) this.#announce(before, next, sender);
+      // A join or intent still needs to succeed before excluding its sender.
+      if (announce && sender) this.#announce(before, next, sender);
     } finally {
       // An expiring seat can change the rate just as a report is due. Send
       // playback first, then enforce that report without asking a second time.
@@ -972,7 +979,7 @@ export class SeshRoom extends Server<Env> {
     return { bytes: (previousRate * (now - since)) / 1000, due: since + USAGE_REPORT_EVERY <= now };
   }
 
-  async #planAlarm(): Promise<void> {
+  async #planAlarm(keepEarlier = false): Promise<void> {
     let next = this.#room ? nextDeadline(this.#room) : Infinity;
     for (const connection of this.getConnections<Seat>()) {
       if (awaitsAdmission(connection.state)) next = Math.min(next, connection.state.admitBy);
@@ -983,6 +990,8 @@ export class SeshRoom extends Server<Env> {
       next = Math.min(next, this.#callLiveness.nextDeadline(this.#room, Date.now()) ?? Infinity);
     const at = Number.isFinite(next) ? next : null;
     if (at === this.#alarmAt) return;
+    if (keepEarlier && this.#alarmAt != null && this.#alarmAt > Date.now() && this.#alarmAt < next)
+      return;
     if (at === null) await this.ctx.storage.deleteAlarm();
     else await this.ctx.storage.setAlarm(at);
     this.#alarmAt = at;

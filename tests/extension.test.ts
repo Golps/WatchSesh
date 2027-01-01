@@ -1726,15 +1726,25 @@ test('a lone viewer sees why play is held until a dropped friend returns or expi
   assert.deepEqual(say(ad, step(ad, { kind: 'tick' }, expiry), expiry), ['Sam left']);
 });
 
-test('a dropout during a solo wait explains the pause without blaming the friend for a seek', () => {
+test('a dropout during a wait never blames the friend for a seek or repeats the pause', () => {
   const playing = play(sesh(), 'me', 40, 1_000);
   const lost = step(playing, { kind: 'lost', id: 'sam' }, 2_000);
   const at = 2_000 + DROP_OUT_AFTER;
   for (const wait of ['ad', 'buffering'] as const) {
     const waiting = step(lost, { kind: 'wait', id: 'me', wait }, 3_000);
     const held = step(waiting, { kind: 'tick' }, at);
-    assert.deepEqual(say(waiting, held, at), ['Sam dropped out', 'Paused until Sam is back']);
+    assert.deepEqual(say(lost, waiting, 3_000), [
+      wait === 'ad' ? 'Waiting for your ad to finish' : 'Waiting for you to catch up',
+    ]);
+    assert.deepEqual(say(waiting, held, at), ['Sam dropped out']);
     assert.deepEqual(say(held, play(held, 'me', 5, at + 1), at + 1), ['You went back to 0:05']);
+
+    // Older rooms kept the movie clock running through this wait until the dropout.
+    const restored = { ...waiting, timeline: lost.timeline };
+    assert.deepEqual(say(restored, step(restored, { kind: 'tick' }, at), at), [
+      'Sam dropped out',
+      'Paused until Sam is back',
+    ]);
   }
 });
 
