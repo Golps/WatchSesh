@@ -9,9 +9,11 @@ import { deferred, flush, loadRuntime } from './helpers/runtime';
 function session(
   t: TestContext,
   deliver: (wait: shared.Wait | null, mediaId: string | null) => Promise<void>,
+  preloaded = false,
 ) {
   t.mock.timers.enable({ apis: ['Date', 'setInterval'], now: 10_000 });
-  let ad = true;
+  let ad = !preloaded;
+  let adopted = false;
   let follow!: (message: { data: Follow }) => void;
   let room = shared.openRoom(
     'QA234DEFGH',
@@ -27,6 +29,7 @@ function session(
   );
   for (const id of ['host', 'guest'])
     room = shared.step(room, { kind: 'join', id, name: id, key: id }, Date.now());
+  if (preloaded) room = shared.step(room, { kind: 'wait', id: 'guest', wait: 'ad' }, Date.now());
   const globals = {
     document: { documentElement: {}, visibilityState: 'visible' },
     window: {},
@@ -56,7 +59,7 @@ function session(
           if (name === 'sync:follow') follow = callback;
         },
         async sendMessage(name: string, data: PlayerWait) {
-          if (name !== 'player:wait') return;
+          if (name !== 'player:wait' || !adopted) return;
           const { wait, mediaId } = data;
           await deliver(wait, mediaId);
           room = shared.step(room, { kind: 'wait', id: 'guest', wait }, Date.now());
@@ -74,16 +77,21 @@ function session(
     ad: () => ad,
     controls: () => ({ play() {}, pause() {}, seek() {}, setRate() {} }),
   });
-  follow({
-    data: {
-      line: room.timeline,
-      service: 'youtube',
-      offset: 0,
-      mayControl: false,
-      alone: false,
-    },
-  });
+  const sync = () => {
+    adopted = true;
+    follow({
+      data: {
+        line: room.timeline,
+        service: 'youtube',
+        offset: 0,
+        mayControl: false,
+        alone: false,
+      },
+    });
+  };
+  if (!preloaded) sync();
   return {
+    sync,
     get room() {
       return room;
     },
@@ -100,6 +108,27 @@ function session(
     },
   };
 }
+
+test('a preloaded replacement reports its first clear once the room follows it', async (t) => {
+  const writes: (shared.Wait | null)[] = [];
+  const h = session(
+    t,
+    async (wait) => {
+      writes.push(wait);
+    },
+    true,
+  );
+  await h.advance(1_000);
+  assert.equal(h.room.timeline.hold, true);
+  assert.deepEqual(writes, []);
+
+  h.sync();
+  await h.advance(250);
+  assert.equal(h.room.timeline.hold, false);
+  h.sync();
+  await h.advance(10_000);
+  assert.deepEqual(writes, [null]);
+});
 
 for (const missed of ['ad', null] as const) {
   test(`a temporarily unreachable background receives the current wait ${missed}`, async (t) => {

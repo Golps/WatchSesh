@@ -1109,7 +1109,7 @@ test('a different service in the watch tab cannot report a title or hold the roo
   let moved!: () => void;
   let read!: () => unknown;
   let deliver!: (message: { data: Follow }) => void;
-  let waits!: { ad(): boolean };
+  let waits: { ad(): boolean } | undefined;
   let ad = false;
   const page = loadSource(
     '../apps/extension/src/player/watch-page.ts',
@@ -1155,11 +1155,12 @@ test('a different service in the watch tab cannot report a title or hold the roo
   );
   deliver({ data: { ...youtubeFollow, service: 'primevideo' } });
   ad = true;
-  assert.equal(waits.ad(), false);
+  assert.equal(typeof waits, 'undefined');
   assert.deepEqual(messages, ['page:loaded']);
 
   ad = false;
   deliver({ data: { ...youtubeFollow, service: 'youtube' } });
+  assert.ok(waits);
   assert.deepEqual(messages, ['page:loaded', 'player:arrived']);
   const solo = { ...youtubeFollow, service: 'youtube' as const, alone: true };
   deliver({ data: { ...solo, alone: false, resumeControlSeq: 7 } });
