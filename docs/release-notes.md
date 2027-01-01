@@ -1,3 +1,8 @@
+# WatchSesh 1.7.11 · Ads and short disconnects
+
+- When the room has played on without someone in an ad, a short connection drop on their side no longer pauses everyone again for the same ad. Their next ad holds the room as usual.
+- The fix is in the site you connect to, so the 1.7.10 extension gets it without an update. If you host a site, [update it](railway.md#update-your-site). Versions 1.7.10 and 1.7.11 work together. New [Railway installations](railway.md#what-the-preview-covers) use 1.7.11.
+
 # WatchSesh 1.7.10 · More patience for ads
 
 - The room now waits up to five minutes for someone's ad, instead of two. Whoever can control playback gets a **Continue without** button in the chat to play on sooner, and the viewer in the ad catches up afterwards. Ads on Netflix still aren't detected.
