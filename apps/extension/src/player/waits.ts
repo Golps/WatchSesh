@@ -1,4 +1,5 @@
 import type { Wait } from '@watchsesh/shared';
+import type { WaitReply } from '../messaging';
 
 const HAVE_FUTURE_DATA = 3;
 const CHECK_EVERY = 250;
@@ -109,7 +110,8 @@ export function watchWaits(deps: {
   loading?: () => boolean;
   seeking?: () => boolean;
   media?: () => string | null;
-  report: (wait: Wait | null) => void | Promise<void>;
+  pulse?: () => number;
+  report: (wait: Wait | null) => void | Promise<WaitReply>;
 }): () => void {
   let state = notWaiting;
   // Nothing reported yet: the first reading is always told. A page that
@@ -118,6 +120,7 @@ export function watchWaits(deps: {
   let reportedMedia: string | null | undefined;
   let reportVersion = 0;
   let retryAt: number | undefined;
+  let pendingPulse: number | undefined;
   let holds: number[] = [];
   const timer = setInterval(() => {
     // Switching away is never a reason to hold the room.
@@ -142,20 +145,29 @@ export function watchWaits(deps: {
     }
     // A continuous ad can span an in-page title change. Report it for the new title too.
     const media = deps.media?.();
-    if (wait !== reported || media !== reportedMedia) {
-      reported = wait;
-      reportedMedia = media;
-      const version = ++reportVersion;
-      retryAt = undefined;
-      void Promise.resolve(deps.report(wait)).catch(() => {
-        if (version === reportVersion) retryAt = Date.now() + REPORT_RETRY_AFTER;
-      });
-    } else if (retryAt !== undefined && now >= retryAt) {
-      // A worker waking from suspension can miss one message. Retry only the
-      // current state and let normal transitions supersede any failed report.
-      retryAt = undefined;
-      void Promise.resolve(deps.report(wait)).catch(() => undefined);
-    }
+    const changed = wait !== reported || media !== reportedMedia;
+    const retry =
+      (retryAt !== undefined && now >= retryAt) ||
+      (pendingPulse !== undefined && deps.pulse?.() !== pendingPulse);
+    if (!changed && !retry) return;
+    reported = wait;
+    reportedMedia = media;
+    const version = ++reportVersion;
+    retryAt = undefined;
+    pendingPulse = undefined;
+    void Promise.resolve(deps.report(wait)).then(
+      (reply) => {
+        if (version !== reportVersion || reply !== 'navigating') return;
+        // Only an uncommitted navigation may outlast the first retry.
+        // Recheck the current reading once per existing page heartbeat.
+        if (changed) retryAt = Date.now() + REPORT_RETRY_AFTER;
+        else pendingPulse = deps.pulse?.();
+      },
+      () => {
+        // A waking background may miss a message. Retry it just once.
+        if (changed && version === reportVersion) retryAt = Date.now() + REPORT_RETRY_AFTER;
+      },
+    );
   }, CHECK_EVERY);
   return () => clearInterval(timer);
 }

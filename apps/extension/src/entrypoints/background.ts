@@ -196,13 +196,13 @@ function listenToWatchPages(sesh: Sesh): (tabId: number, url: string) => void {
         return;
       if (!matches(page)) {
         // If the viewer cancels a title change, the original player may
-        // have no further transition to report. Let it retry once.
+        // have no further transition to report. Ask it to check again.
         if (tab.pendingUrl && current?.service.id === data.service && matches(servicePage(tab.url)))
-          throw new WatchSeshError('P02');
+          return 'navigating' as const;
         return;
       }
       acceptedWait = order;
-      await sesh.wait(data.wait);
+      return await sesh.wait(data.wait);
     } finally {
       checkingWaits.delete(checking);
     }

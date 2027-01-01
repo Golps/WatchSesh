@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test, { type TestContext } from 'node:test';
 import * as shared from '../packages/shared/src/index';
-import type { PlayerWait } from '../apps/extension/src/messaging';
+import type { PlayerWait, WaitReply } from '../apps/extension/src/messaging';
 import type { WatchTab } from '../apps/extension/src/sesh/watch-tab';
 import { deferred, flush, loadRuntime } from './helpers/runtime';
 
@@ -54,7 +54,7 @@ function harness(t: TestContext) {
   let lookupFails = false;
   let pausedLookup: ReturnType<typeof deferred<void>> | undefined;
   let afterLookup: (() => void) | undefined;
-  const handlers = new Map<string, (message: WaitMessage) => Promise<void>>();
+  const handlers = new Map<string, (message: WaitMessage) => Promise<WaitReply>>();
   const browser = {
     tabs: {
       onRemoved: { addListener() {} },
@@ -110,7 +110,7 @@ function harness(t: TestContext) {
     'wxt/browser': { browser },
     'wxt/utils/define-background': { defineBackground: (init: () => void) => init() },
     '../messaging': {
-      onMessage: (name: string, handler: (message: WaitMessage) => Promise<void>) =>
+      onMessage: (name: string, handler: (message: WaitMessage) => Promise<WaitReply>) =>
         handlers.set(name, handler),
     },
     '../storage/host': { onHostChange() {}, hostRevision: () => 0 },
@@ -300,7 +300,7 @@ test('a canceled title navigation can retry the original player’s wait change'
   await flush();
   for (const wait of ['ad', null] as const) {
     h.pending(nextMovie);
-    await assert.rejects(h.report(wait), { code: 'P02' });
+    assert.equal(await h.report(wait), 'navigating');
     assert.equal(h.room.timeline.hold, wait === null);
     h.pending(undefined);
     await h.report(wait);

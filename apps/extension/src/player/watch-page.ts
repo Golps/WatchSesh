@@ -277,8 +277,10 @@ export function runWatchPage(
     port?.disconnect();
     port = null;
   };
+  let pulse = 0;
   ctx.setInterval(() => {
     if (!follow) return;
+    pulse++;
     holdPort();
     void sendMessage('page:alive', undefined).catch(() => undefined);
   }, ALIVE_EVERY);
@@ -360,6 +362,7 @@ export function runWatchPage(
       hidden,
       ad: () => follow !== null && pageMedia() !== null && (service.ad?.() ?? false),
       media: pageMedia,
+      pulse: () => pulse,
       seeking: () => sync.seeking,
       loading: () =>
         waitingOnRoomMedia() &&

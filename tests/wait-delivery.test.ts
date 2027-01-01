@@ -1,14 +1,14 @@
 import assert from 'node:assert/strict';
 import test, { type TestContext } from 'node:test';
 import * as shared from '../packages/shared/src/index';
-import type { Follow, PlayerWait } from '../apps/extension/src/messaging';
+import type { Follow, PlayerWait, WaitReply } from '../apps/extension/src/messaging';
 import { PlayerSync } from '../apps/extension/src/player/player-sync';
 import { loadingShow, watchWaits } from '../apps/extension/src/player/waits';
 import { deferred, flush, loadRuntime } from './helpers/runtime';
 
 function session(
   t: TestContext,
-  deliver: (wait: shared.Wait | null, mediaId: string | null) => Promise<void>,
+  deliver: (wait: shared.Wait | null, mediaId: string | null) => Promise<WaitReply>,
   preloaded = false,
 ) {
   t.mock.timers.enable({ apis: ['Date', 'setInterval'], now: 10_000 });
@@ -61,8 +61,9 @@ function session(
         async sendMessage(name: string, data: PlayerWait) {
           if (name !== 'player:wait' || !adopted) return;
           const { wait, mediaId } = data;
-          await deliver(wait, mediaId);
-          room = shared.step(room, { kind: 'wait', id: 'guest', wait }, Date.now());
+          const reply = await deliver(wait, mediaId);
+          if (!reply) room = shared.step(room, { kind: 'wait', id: 'guest', wait }, Date.now());
+          return reply;
         },
       },
       './player-sync': { PlayerSync },
@@ -70,7 +71,13 @@ function session(
       './waits': { watchWaits, loadingShow },
     },
   );
-  const ctx = { onInvalidated() {}, addEventListener() {}, setInterval() {} };
+  const ctx = {
+    onInvalidated() {},
+    addEventListener() {},
+    setInterval(tick: () => void, interval: number) {
+      if (interval === 10_000) setInterval(tick, interval);
+    },
+  };
   runWatchPage(ctx as never, {
     id: 'youtube',
     video: () => null,
@@ -187,4 +194,62 @@ test('a continuous ad is reported with the new SPA title', async (t) => {
     ['ad', 'aqz-KE-bpKQ'],
     ['ad', 'dQw4w9WgXcQ'],
   ]);
+});
+
+for (const wait of ['ad', null] as const) {
+  test(`a canceled title change delivers the current wait on a later page pulse (${wait})`, async (t) => {
+    let pending = true;
+    const writes: (shared.Wait | null)[] = [];
+    const h = session(
+      t,
+      async (sample) => {
+        writes.push(sample);
+        return pending ? 'navigating' : undefined;
+      },
+      wait === null,
+    );
+    if (wait === null) h.sync();
+    await h.advance(250);
+    await h.advance(1_000);
+    await h.advance(8_500);
+    assert.deepEqual(writes, [wait, wait]);
+    await h.advance(500);
+    assert.deepEqual(writes, [wait, wait, wait]);
+    assert.equal(h.room.timeline.hold, wait === null);
+    pending = false;
+    await h.advance(10_000);
+    assert.equal(h.room.timeline.hold, wait === 'ad');
+    await h.advance(20_000);
+    assert.deepEqual(writes, [wait, wait, wait, wait]);
+  });
+}
+
+test('a superseded navigation reply does not trigger another report', async (t) => {
+  const late = deferred<'navigating'>();
+  const writes: (shared.Wait | null)[] = [];
+  const h = session(t, async (wait) => {
+    writes.push(wait);
+    if (wait !== 'ad') return;
+    return writes.length === 1 ? 'navigating' : late.promise;
+  });
+  await h.advance(250);
+  await h.advance(1_000);
+  h.browseAway();
+  await h.advance(250);
+  late.resolve('navigating');
+  await flush();
+  await h.advance(20_000);
+  assert.deepEqual(writes, ['ad', 'ad', null]);
+});
+
+test('ordinary delivery failures still stop after one retry', async (t) => {
+  let attempts = 0;
+  const h = session(t, async () => {
+    attempts++;
+    throw new Error('Background unavailable');
+  });
+  await h.advance(250);
+  await h.advance(1_000);
+  await h.advance(20_000);
+  assert.equal(attempts, 2);
 });
