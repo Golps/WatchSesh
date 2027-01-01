@@ -10,9 +10,9 @@
     <link rel="icon" href="/assets/favicon-aAo18J6E.png" type="image/png" sizes="64x64" />
     <link rel="icon" href="/assets/favicon-CCnNHBgW.svg" type="image/svg+xml" />
     <link rel="apple-touch-icon" href="/assets/apple-touch-icon-CUgBIQZl.png" />
-    <script type="module" crossorigin src="/assets/main-D2pA6SwP.js"></script>
-    <link rel="modulepreload" crossorigin href="/assets/robot-CSKvlmyr.js">
-    <link rel="stylesheet" crossorigin href="/assets/main-C7EOixo_.css">
+    <script type="module" crossorigin src="/assets/main-m8_NxKfv.js"></script>
+    <link rel="modulepreload" crossorigin href="/assets/robot-CaEtC3nZ.js">
+    <link rel="stylesheet" crossorigin href="/assets/main-D1ZTWMik.css">
   
   <!-- watchsesh:seo:start -->
     <title>Set up WatchSesh — Watch together with friends</title>
@@ -840,10 +840,9 @@
                     <svg viewBox="0 0 24 24" aria-hidden="true">
                       <use href="#fact-wait" />
                     </svg>
-                    <h4>The sesh waits for ads</h4>
+                    <h4>Ad-free plans work best</h4>
                     <p>
-                      If someone gets an ad, the sesh waits. Ad-free plans stay in sync most
-                      tightly.
+                      WatchSesh can miss ads. When it spots one, the sesh waits up to five minutes.
                     </p>
                   </li>
                 </ul>
@@ -878,10 +877,9 @@
                     <svg viewBox="0 0 24 24" aria-hidden="true">
                       <use href="#fact-wait" />
                     </svg>
-                    <h4>The sesh waits for ads</h4>
+                    <h4>Ad-free plans work best</h4>
                     <p>
-                      If someone gets an ad, the sesh waits. Ad-free plans stay in sync most
-                      tightly.
+                      WatchSesh can miss ads. When it spots one, the sesh waits up to five minutes.
                     </p>
                   </li>
                 </ul>
@@ -916,10 +914,9 @@
                     <svg viewBox="0 0 24 24" aria-hidden="true">
                       <use href="#fact-wait" />
                     </svg>
-                    <h4>The sesh waits for ads</h4>
+                    <h4>Ad-free plans work best</h4>
                     <p>
-                      If someone gets an ad, the sesh waits. Ad-free plans stay in sync most
-                      tightly.
+                      WatchSesh can miss ads. When it spots one, the sesh waits up to five minutes.
                     </p>
                   </li>
                 </ul>
@@ -954,10 +951,9 @@
                     <svg viewBox="0 0 24 24" aria-hidden="true">
                       <use href="#fact-wait" />
                     </svg>
-                    <h4>The sesh waits for ads</h4>
+                    <h4>Ad-free plans work best</h4>
                     <p>
-                      If someone gets an ad, the sesh waits. Ad-free plans stay in sync most
-                      tightly.
+                      WatchSesh can miss ads. When it spots one, the sesh waits up to five minutes.
                     </p>
                   </li>
                 </ul>
@@ -992,10 +988,9 @@
                     <svg viewBox="0 0 24 24" aria-hidden="true">
                       <use href="#fact-wait" />
                     </svg>
-                    <h4>The sesh waits for ads</h4>
+                    <h4>Ad-free plans work best</h4>
                     <p>
-                      If someone gets an ad, the sesh waits. Ad-free plans stay in sync most
-                      tightly.
+                      WatchSesh can miss ads. When it spots one, the sesh waits up to five minutes.
                     </p>
                   </li>
                 </ul>
@@ -1030,10 +1025,9 @@
                     <svg viewBox="0 0 24 24" aria-hidden="true">
                       <use href="#fact-wait" />
                     </svg>
-                    <h4>The sesh waits for ads</h4>
+                    <h4>Ad-free plans work best</h4>
                     <p>
-                      If someone gets an ad, the sesh waits. Ad-free plans stay in sync most
-                      tightly.
+                      WatchSesh can miss ads. When it spots one, the sesh waits up to five minutes.
                     </p>
                   </li>
                 </ul>
@@ -1177,7 +1171,7 @@
       </section>
 
       <section id="host" class="view container hosting" aria-labelledby="host-title" hidden>
-        <div class="host-welcome" id="railway-instance" data-revision="8ee820c">
+        <div class="host-welcome" id="railway-instance" data-revision="4aab986">
           <h1 id="host-title" tabindex="-1">Host or <span>join?</span></h1>
           <article class="host-start" aria-labelledby="host-start-title">
             <h2 id="host-start-title">Host a movie night</h2>
@@ -1232,8 +1226,8 @@
             required
           />
           <p class="help" id="owner-key-help">
-            Enter the dashboard password you saved during setup. This form sends it only to this
-            site.
+            <span>Use <code>SERVICE_ADMIN_KEY</code> from WatchSesh → Variables on Railway.</span>
+            This form sends it only to this site.
             <a href="/privacy">How your key is handled</a>
           </p>
           <button class="button button-accent" type="submit" disabled>Unlock</button>
@@ -1417,7 +1411,7 @@
             </g>
             <path class="art-leg" d="M60 122 l-14 36 M130 122 l14 36" />
           </svg>
-          <h1 id="loading-title" class="display-m">Getting you into the room…</h1>
+          <h1 id="loading-title" class="display-m" tabindex="-1">Getting you into the room…</h1>
           <p class="muted">This usually takes a second.</p>
         </div>
       </section>
@@ -1469,10 +1463,7 @@
 
         <div id="reconnect-banner" class="reconnect-banner" role="status" hidden>
           <span class="spinner" aria-hidden="true"></span>
-          <span
-            ><strong>Connection dropped. Reconnecting…</strong> Chat is paused until you’re back.
-            Your video tab keeps playing on its own.</span
-          >
+          <span><strong>Reconnecting to chat…</strong> Your draft stays here.</span>
         </div>
 
         <div class="room-tabs" role="tablist" aria-label="Room panels">
@@ -1513,10 +1504,7 @@
                   </svg>
                 </button>
               </div>
-              <p>
-                Connect your video first to take the host controls. Then share this link with your
-                friends.
-              </p>
+              <p id="invite-guidance"></p>
               <p id="invite-password-note" class="help" hidden>
                 Send the room password separately. Keep your dashboard password private.
               </p>
@@ -2297,7 +2285,10 @@
       aria-describedby="manual-invite-help"
     >
       <h2 id="manual-invite-title">Copy your invite</h2>
-      <p id="manual-invite-help">Copy the selected link and share it only with people you trust.</p>
+      <p id="manual-invite-help">
+        Copy the selected link and share it only with people you trust.
+        <span id="manual-invite-password" hidden>Send the room password separately.</span>
+      </p>
       <label class="sr-only" for="manual-invite-link">Room invite link</label>
       <input id="manual-invite-link" class="input mono" readonly />
       <form method="dialog">
