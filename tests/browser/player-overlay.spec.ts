@@ -346,8 +346,20 @@ test('YouTube returns keyboard focus on close and protects a draft behind a site
     await chat.getByRole('button', { name: 'Hide chat' }).press('Enter');
     const launcher = chatButton(page, player, /^Show chat/);
     await expect(launcher).toBeFocused();
-    // Entering fullscreen while the panel closes must not strand the keyboard.
+    // A press on the page while the panel closes keeps the keyboard there.
     await page.evaluate(() => document.exitFullscreen());
+    await page.keyboard.press('Space');
+    await expect(message).toBeFocused();
+    await expect(frame).toHaveCSS('opacity', '1');
+    const box = (await page.locator('video').boundingBox())!;
+    await page.mouse.move(box.x + 60, box.y + 60);
+    await chat.getByRole('button', { name: 'Hide chat' }).press('Enter');
+    await page.mouse.down();
+    await page.mouse.up();
+    await expect(launcher).toBeVisible();
+    await expect(launcher).not.toBeFocused();
+    await launcher.focus();
+    // Entering fullscreen while the panel closes must not strand the keyboard.
     await page.keyboard.press('Space');
     await expect(message).toBeFocused();
     await chat.getByRole('button', { name: 'Hide chat' }).focus();
