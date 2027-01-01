@@ -351,8 +351,8 @@ test('YouTube returns keyboard focus on close and protects a draft behind a site
     await page.keyboard.press('Space');
     await expect(message).toBeFocused();
     await expect(frame).toHaveCSS('opacity', '1');
-    const box = (await page.locator('video').boundingBox())!;
-    await page.mouse.move(box.x + 60, box.y + 60);
+    const videoBox = (await page.locator('video').boundingBox())!;
+    await page.mouse.move(videoBox.x + 60, videoBox.y + 60);
     await chat.getByRole('button', { name: 'Hide chat' }).press('Enter');
     await page.mouse.down();
     await page.mouse.up();
