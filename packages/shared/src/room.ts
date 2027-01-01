@@ -32,6 +32,9 @@ export const DROP_OUT_AFTER = 10_000;
 /** The longest one player may hold everyone, by reason. */
 export const WAIT_LIMIT: Readonly<Record<Wait, number>> = { buffering: 20_000, ad: 300_000 };
 
+/** A rejoining player repeats a wait it is still in within this long. */
+export const WAIT_REPEAT_WINDOW = 5_000;
+
 /** Netflix may fire a pause right before it shows a stopped-stream screen. */
 export const STOP_PAUSE_WINDOW = 3_000;
 
@@ -77,6 +80,11 @@ export type Member = {
   readonly waitStartedAt?: number | null;
   /** This wait outlasted its limit; the player can't hold again until it recovers. */
   readonly waitSpent: boolean;
+  /**
+   * The connection was lost during a spent wait. Until this time the first wait
+   * reported is that same one. Absent in older rooms.
+   */
+  readonly waitSpentUntil?: number | null;
   readonly call: MemberCall | null;
   /** Best measured round trip to the room, ms. */
   readonly roundTrip: number | null;
@@ -424,6 +432,8 @@ function join(
     wait: null,
     waitSince: null,
     waitSpent: false,
+    // The wait may have ended offline. Only a repeated one is still spent.
+    waitSpentUntil: known && wasSpent(known, now) ? now + WAIT_REPEAT_WINDOW : null,
     // The call runs in the watch page, not on the room connection, so a
     // reconnect leaves it up.
     call: known?.call ?? null,
@@ -443,6 +453,10 @@ function join(
   const waiting = waitingPlayer(joined, now);
   if (!waiting) return settleMembership(room, joined, now);
   return holdOrResume(room, joined, waiting.id, now);
+}
+
+function wasSpent(player: Member, now: number): boolean {
+  return player.waitSpent || (player.waitSpentUntil ?? 0) > now;
 }
 
 function profile(
@@ -507,6 +521,7 @@ function lost(room: Room, ids: readonly string[], now: number): Room {
       waitStartedAt: null,
       waitSince: null,
       waitSpent: false,
+      waitSpentUntil: wasSpent(each, now) ? now + RECONNECT_GRACE : null,
     };
   });
   return changed ? settleMembership(room, { ...room, members }, now) : room;
@@ -530,7 +545,16 @@ function wait(room: Room, id: string, reason: Wait | null, now: number): Room {
   if (!player) return room;
   // A spent wait can only be cleared, and repeating a wait changes nothing.
   if (reason !== null && player.waitSpent) return room;
-  if (player.wait === reason && !player.waitSpent) return room;
+  const unresolved = (player.waitSpentUntil ?? 0) > now;
+  if (reason !== null && unresolved) {
+    // A reconnect cannot hold the room again for a wait it already gave up on.
+    return updateMember(room, id, (each) => ({
+      ...each,
+      waitSpent: true,
+      waitSpentUntil: null,
+    }));
+  }
+  if (player.wait === reason && !player.waitSpent && !unresolved) return room;
   const next = updateMember(room, id, (each) => ({
     ...each,
     wait: reason,
@@ -538,6 +562,7 @@ function wait(room: Room, id: string, reason: Wait | null, now: number): Room {
     // Each reason has its own limit, counted from when that reason began.
     waitSince: reason === null ? null : each.wait === reason ? (each.waitSince ?? now) : now,
     waitSpent: false,
+    waitSpentUntil: null,
   }));
   return holdOrResume(room, next, id, now);
 }

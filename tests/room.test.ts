@@ -11,6 +11,7 @@ import {
   START_LEAD,
   STOP_PAUSE_WINDOW,
   WAIT_LIMIT,
+  WAIT_REPEAT_WINDOW,
   hostOf,
   isOver,
   mayControl,
@@ -751,6 +752,49 @@ test('continuing past an ad plays on, and only its viewer catches up', () => {
   assert.equal(later.timeline.hold, true);
   // A press meant for the first break arrives too late for the second.
   assert.equal(step(later, { kind: 'continue', id: 'host', seq }, 90_100), later);
+});
+
+for (const release of ['continue', 'limit'] as const) {
+  const released = (now: number) => {
+    const room = step(playingRoom('a', 'b', 'c'), { kind: 'wait', id: 'b', wait: 'ad' }, 0);
+    return release === 'limit'
+      ? step(room, { kind: 'tick' }, now)
+      : step(room, { kind: 'continue', id: 'a', seq: room.timeline.seq }, now);
+  };
+
+  test(`a reconnect cannot hold the room again for the same ad after its ${release}`, () => {
+    const at = WAIT_LIMIT.ad;
+    const rejoin = { kind: 'join', id: 'b', name: 'b', key: 'next' } as const;
+    const ad = { kind: 'wait', id: 'b', wait: 'ad' } as const;
+    const clear = { kind: 'wait', id: 'b', wait: null } as const;
+
+    // Two drops in a row, the second before the ad was repeated, and a rejoin
+    // that reaches the room before the old connection is known to be lost.
+    let room = step(released(at), { kind: 'lost', id: 'b' }, at + 1_000);
+    room = step(room, rejoin, at + 9_000);
+    room = step(room, { kind: 'lost', id: 'b' }, at + 9_500);
+    for (const back of [step(room, rejoin, at + 15_000), step(released(at), rejoin, at + 15_000)]) {
+      const repeated = step(back, ad, at + 15_100);
+      assert.equal(repeated.timeline.rate, 1);
+      assert.equal(viewOf(repeated, 1, at + 15_100).members[1]?.behind, true);
+      assert.equal(step(repeated, ad, at + 40_000), repeated);
+      // The next ad holds as usual.
+      const next = step(step(repeated, clear, at + 50_000), ad, at + 51_000);
+      assert.equal(next.timeline.hold, true);
+      // The ad can also end while offline. A later one is a new wait, and the
+      // viewer isn't shown as behind in the meantime.
+      assert.equal(viewOf(back, 1, at + 15_000).members[1]?.behind, undefined);
+      assert.equal(step(back, ad, at + 15_000 + WAIT_REPEAT_WINDOW).timeline.hold, true);
+      assert.equal(step(step(back, clear, at + 15_100), ad, at + 15_200).timeline.hold, true);
+    }
+  });
+}
+
+test('an ad that was not given up on holds again after a reconnect', () => {
+  let room = step(playingRoom('a', 'b', 'c'), { kind: 'wait', id: 'b', wait: 'ad' }, 1_000);
+  room = step(room, { kind: 'lost', id: 'b' }, 2_000);
+  room = step(room, { kind: 'join', id: 'b', name: 'b', key: 'next' }, 3_000);
+  assert.equal(step(room, { kind: 'wait', id: 'b', wait: 'ad' }, 3_100).timeline.hold, true);
 });
 
 test('continuing past ads keeps waiting for a viewer who is still buffering', () => {

@@ -911,6 +911,26 @@ test('continuing past an ad needs playback control and resumes for everyone', as
   assert.equal(room().members[1]?.waitSpent, true);
 });
 
+test('a viewer who reconnects during an ad the room continued past cannot pause it again', async () => {
+  const { server, host, peer, token, sockets, room, press } = await playbackRoom();
+  await press(host, true);
+  await send(server, peer, 'wait', { wait: 'ad' });
+  await send(server, host, 'continue', { seq: room().timeline.seq });
+  peer.readyState = 3;
+  await server.onClose(peer as never);
+  const back = new FakeSocket(newSeat(Date.now()), 'back');
+  sockets.push(back);
+  const join = { code: 'QA234DEFGH', name: 'Guest', token };
+  assert.equal((await send(server, back, 'join', join))?.['ok'], true);
+  // The extension repeats the wait it is still in after every rejoin.
+  assert.equal((await send(server, back, 'wait', { wait: 'ad' }))?.['ok'], true);
+  assert.deepEqual([room().timeline.rate, room().timeline.hold], [1, false]);
+  assert.equal(room().members[1]?.waitSpent, true);
+  await send(server, back, 'wait', { wait: null });
+  await send(server, back, 'wait', { wait: 'ad' });
+  assert.equal(room().timeline.hold, true);
+});
+
 test('a wait that fails to save never pauses another player', async (t) => {
   const { server, host, peer, storage, room, press } = await playbackRoom();
   await press(host, true);
